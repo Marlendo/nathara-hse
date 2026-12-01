@@ -6,7 +6,7 @@ import { superDb, type Database } from './client'
 //   tenant_id = current_setting('app.tenant_id')::uuid
 // Application code runs every tenant query inside withTenant(), which sets
 // app.tenant_id for the transaction. Cross-tenant / super-admin access uses a
-// dedicated BYPASSRLS role (beaconhs_super) via withSuperAdmin() — the bypass is
+// dedicated BYPASSRLS role (hse_super) via withSuperAdmin() — the bypass is
 // a ROLE attribute now, not a GUC, so the policy carries no "OR bypass" branch
 // (an OR against a session setting is not index-usable and forces a seq scan).
 
@@ -22,7 +22,7 @@ export async function withTenant<T>(
 }
 
 // Cross-tenant / super-admin access. Always runs on the dedicated BYPASSRLS pool
-// (superDb / beaconhs_super). The first parameter is retained so existing call
+// (superDb / hse_super). The first parameter is retained so existing call
 // sites — withSuperAdmin(db, fn) — keep compiling unchanged; the connection
 // itself always comes from superDb, never the passed handle.
 export async function withSuperAdmin<T>(
@@ -41,14 +41,14 @@ export async function withSuperAdmin<T>(
 // non-owner DML role, while a separate NOLOGIN role owns application objects.
 // FORCE ensures even the owner cannot accidentally query tenant rows outside
 // the policy. Cross-tenant access goes through the dedicated BYPASSRLS role
-// (beaconhs_super); a PostgreSQL superuser still bypasses regardless.
+// (hse_super); a PostgreSQL superuser still bypasses regardless.
 //
 // The normal predicate is a SINGLE equality on purpose:
 // `tenant_id = current_setting('app.tenant_id')`.
 // current_setting() is STABLE, so the planner can push this into an index Cond and use the
 // (tenant_id, …) composite indexes. The previous "OR current_setting('app.bypass_rls') = 'on'"
 // branch made the whole predicate non-sargable — every RLS-only query degraded to a Seq Scan.
-// Bypass is now a ROLE attribute (beaconhs_super), so it needs no branch in the policy.
+// Bypass is now a ROLE attribute (hse_super), so it needs no branch in the policy.
 //
 // DROP POLICY IF EXISTS makes this idempotent, so re-running migrate cleanly re-applies the policy
 // + FORCE flag instead of erroring on "policy already exists".

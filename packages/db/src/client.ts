@@ -140,14 +140,14 @@ export function createClient(opts?: { max?: number; url?: string }) {
 }
 
 // Client for seed + one-off maintenance scripts that read/write ACROSS tenants.
-// Connects as the dedicated BYPASSRLS role (beaconhs_super) — the tenant RLS
+// Connects as the dedicated BYPASSRLS role (hse_super) — the tenant RLS
 // policy is a single `tenant_id = current_setting('app.tenant_id')` equality
 // under FORCE ROW LEVEL SECURITY with no bypass-GUC branch (see rls.ts), so
-// `set_config('app.bypass_rls','on')` does nothing; only the beaconhs_super role
+// `set_config('app.bypass_rls','on')` does nothing; only the hse_super role
 // bypasses RLS. Prefer SUPERADMIN_DATABASE_URL; fall back to the direct URL for
 // local dev, where the default connection may be a superuser.
 // If SUPERADMIN_DATABASE_URL is unset against a real DB, cross-tenant writes fail
-// the WITH CHECK loudly rather than corrupting data — point it at beaconhs_super.
+// the WITH CHECK loudly rather than corrupting data — point it at hse_super.
 export function createSuperClient(opts?: { max?: number }) {
   return createClient({
     url: superAdminDatabaseUrl(),

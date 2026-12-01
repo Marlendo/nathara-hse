@@ -21,68 +21,6 @@ services:
   # hse-postgres-data) tetap HIDUP di luar file ini. Jangan definisikan ulang
   # di sini agar `up/down` compose tidak pernah menyentuhnya.
 
-  redis:
-    image: redis:7-alpine
-    container_name: hse-redis
-    ports:
-      - '6380:6379'
-    volumes:
-      - hse-redis-data:/data
-    healthcheck:
-      test: ['CMD', 'redis-cli', 'ping']
-      interval: 5s
-      timeout: 5s
-      retries: 10
-    networks:
-      - hse-staging
-
-  minio:
-    image: minio/minio:latest
-    container_name: hse-minio
-    command: server /data --console-address ":9001"
-    environment:
-      MINIO_ROOT_USER: ${HSE_MINIO_ROOT_USER:?wajib}
-      MINIO_ROOT_PASSWORD: ${HSE_MINIO_ROOT_PASSWORD:?wajib}
-    ports:
-      - '9100:9000'
-      - '9101:9001'
-    volumes:
-      - hse-minio-data:/data
-    healthcheck:
-      test: ['CMD', 'curl', '-f', 'http://localhost:9000/minio/health/live']
-      interval: 5s
-      timeout: 5s
-      retries: 10
-    networks:
-      - hse-staging
-
-  mailpit:
-    image: axllent/mailpit:latest
-    container_name: hse-mailpit
-    ports:
-      - '1025:1025'
-      - '8025:8025'
-    networks:
-      - hse-staging
-
-  # In-browser PowerPoint editor (sama seperti dev; WOPI callback + framing
-  # diselaraskan ke APP_URL saat web staging hijau — Fase 4 verifikasi login).
-  collabora:
-    image: collabora/code:latest
-    container_name: hse-collabora
-    environment:
-      - aliasgroup1=http://host.docker.internal:3000
-      - extra_params=--o:ssl.enable=false --o:ssl.termination=false --o:net.frame_ancestors=http://localhost:3000 --o:welcome.enable=false --o:home_mode.enable=true --o:storage.wopi.max_file_size=1073741824
-    ports:
-      - '9980:9980'
-    extra_hosts:
-      - 'host.docker.internal:host-gateway'
-    volumes:
-      - ./deploy/collabora-branding.js:/usr/share/coolwsd/browser/dist/branding.js:ro
-    networks:
-      - hse-staging
-    restart: unless-stopped
-
   web:
     build:
       context: .
@@ -102,8 +40,8 @@ services:
       APP_VERSION: ${APP_VERSION:-staging}
       # Fase B: DB = cluster SHARED staging-postgres-18 (DB hse).
       # Password HSE_SHARED_* disalin runtime dari /home/marlendo/staging/docker/.env.
-      DATABASE_URL: postgresql://beaconhs_app:${HSE_SHARED_DB_APP_PASSWORD:?wajib}@staging-postgres-18:5432/hse
-      SUPERADMIN_DATABASE_URL: postgresql://beaconhs_super:${HSE_SHARED_DB_SUPER_PASSWORD:?wajib}@staging-postgres-18:5432/hse
+      DATABASE_URL: postgresql://hse_app:${HSE_SHARED_DB_APP_PASSWORD:?wajib}@staging-postgres-18:5432/hse
+      SUPERADMIN_DATABASE_URL: postgresql://hse_super:${HSE_SHARED_DB_SUPER_PASSWORD:?wajib}@staging-postgres-18:5432/hse
       REDIS_URL: ${HSE_RUNTIME_REDIS_URL:?wajib}
       HSE_APP_SECRET: ${HSE_APP_SECRET:?wajib}
       HSE_INVITE_SECRET: ${HSE_INVITE_SECRET:?wajib}
@@ -117,9 +55,6 @@ services:
       - hse-staging
       - siakad-network
       - staging-shared
-    depends_on:
-      redis:
-        condition: service_healthy
     healthcheck:
       test: ['CMD', 'curl', '--fail', '--silent', 'http://127.0.0.1:3000/api/health/ready']
       interval: 15s
@@ -142,7 +77,3 @@ secrets:
 volumes:
   hse-postgres-data:
     name: hse-postgres-data
-  hse-redis-data:
-    name: hse-redis-data
-  hse-minio-data:
-    name: hse-minio-data

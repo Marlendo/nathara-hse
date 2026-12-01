@@ -51,6 +51,15 @@ services:
       SUPABASE_ANON_KEY: ${SUPABASE_ANON_KEY:?wajib — minta ke PM/human, jangan karang}
       COLLABORA_URL: ${COLLABORA_URL:-}
       COLLABORA_WOPI_URL: ${COLLABORA_WOPI_URL:-}
+      # R2 runtime (Cloudflare R2 PROD, bucket nathara-hse) — follow-up G-R2-RUNTIME:
+      # nilai dari .env.staging (file-to-file Fase 2a), diteruskan via interpolasi.
+      R2_ENDPOINT: ${R2_ENDPOINT:?wajib — R2 copy Fase 2a}
+      R2_ACCOUNT_ID: ${R2_ACCOUNT_ID:-}
+      R2_ACCESS_KEY_ID: ${R2_ACCESS_KEY_ID:?wajib — R2 copy Fase 2a}
+      R2_SECRET_ACCESS_KEY: ${R2_SECRET_ACCESS_KEY:?wajib — R2 copy Fase 2a}
+      R2_BUCKET: ${R2_BUCKET:-nathara-hse}
+      R2_PRIVATE_BUCKET_CONFIRMED: ${R2_PRIVATE_BUCKET_CONFIRMED:-false}
+      R2_PUBLIC_URL: ${R2_PUBLIC_URL:-}
     networks:
       - hse-staging
       - siakad-network

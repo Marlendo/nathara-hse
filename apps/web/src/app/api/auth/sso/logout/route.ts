@@ -10,7 +10,7 @@ export const dynamic = 'force-dynamic'
  */
 export async function GET() {
   const { logoutUrl } = getSsoConfig()
-  const response = NextResponse.redirect(logoutUrl, { status: 303 })
+  const response = NextResponse.redirect(logoutUrl, { status: 302 })
   response.headers.append('Set-Cookie', clearSsoSessionCookie())
   for (const cookie of clearSsoFlowCookies()) response.headers.append('Set-Cookie', cookie)
   return response

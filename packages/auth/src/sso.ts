@@ -3,8 +3,8 @@
 // Kontrak PROD FINAL (PM Production, PM-HSE-0001 lanjutan 2026-11-23):
 //   - SSO_CLIENT_ID=smk3, SSO_PORTAL_URL=https://sso.nathara.ac.id
 //   - JWKS_URL=https://api.nathara.ac.id/functions/v1/sso-jwks (RS256)
-//   - iss exact https://sso.nathara.ac.id; aud = GAP B2 (hanya divalidasi bila
-//     SSO_AUDIENCE diisi — JANGAN karang nilai)
+//   - iss exact https://sso.nathara.ac.id; AUD DICABUT TOTAL (SOP 2026-12-07):
+//     TIDAK ada field, env, atau cabang validasi AUD — jangan baca nilai AUD.
 //   - klaim `role` + `scopes` (kanonis `admin` + `HSE`, exact match)
 //   - JWT TANPA email/name — provisi via sub + OTP-linking (JANGAN asumsi field
 //     email pada JWT; email terverifikasi diambil dari hasil code-exchange
@@ -161,7 +161,6 @@ export type SsoConfig = {
   tokenUrl: string | null
   callbackUrl: string
   logoutUrl: string
-  audience: string
   supabaseUrl: string
   /** Anon key — dibaca HANYA di server saat runtime, jangan pernah di-log. */
   anonKey: string
@@ -199,8 +198,6 @@ export function getSsoConfig(): SsoConfig {
     tokenUrl: process.env.SSO_TOKEN_URL?.trim() || null,
     callbackUrl: ssoCallbackUrl(),
     logoutUrl: process.env.SSO_LOGOUT_URL?.trim() || portalUrl,
-    // GAP B2: aud hanya divalidasi bila kontrak B2 FINAL dan env diisi eksplisit.
-    audience: process.env.SSO_AUDIENCE?.trim() || '',
     supabaseUrl: trimTrailingSlash(
       process.env.SUPABASE_URL?.trim() || 'https://api.nathara.ac.id',
     ),
@@ -295,18 +292,17 @@ export function extractRoleScope(payload: JWTPayload): { role: string; scope: st
 }
 
 /**
- * Verifikasi JWT Supabase prod (RS256 via JWKS prod + cek `iss`/`aud`/expiry).
- * `aud` hanya dicek bila SSO_AUDIENCE diisi (GAP B2 — jangan karang nilai).
+ * Verifikasi JWT Supabase prod (RS256 via JWKS prod + cek `iss`/expiry).
+ * AUD DICABUT TOTAL — TIDAK ada env, field, atau cabang validasi AUD.
  */
 export async function verifySupabaseJwt(token: string): Promise<SsoClaims> {
   const config = getSsoConfig()
   const verifyOnce = async (forceRefresh: boolean) => {
     const keys = await getJwksKeys(config, forceRefresh)
-    const verifyOpts: { issuer: string; clockTolerance: number; audience?: string } = {
+    const verifyOpts: { issuer: string; clockTolerance: number } = {
       issuer: config.issuer,
       clockTolerance: CLOCK_SKEW_S,
     }
-    if (config.audience) verifyOpts.audience = config.audience
     const { payload } = await jwtVerify(token, createLocalJWKSet({ keys }), verifyOpts)
     return payload
   }

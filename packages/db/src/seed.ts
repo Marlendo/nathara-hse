@@ -98,23 +98,36 @@ import { seedToolboxTemplate } from './seed/toolbox-template'
 import { seedTrainingClassBookingEmail } from './seed/training-class-email'
 
 async function main() {
+  // GAP-SEED (SOP refactor auth): demo tenant + sample data DEFAULT-OFF.
+  // Tanpa SEED_DEMO=true persis, TIDAK ada koneksi DB dan TIDAK ada penulisan.
+  if (process.env.SEED_DEMO?.trim().toLowerCase() !== 'true') {
+    console.log('⏭ Seed demo dilewati (SEED_DEMO tidak true — default-off).')
+    return
+  }
+  // Admin = identitas dari SSO pusat (role admin + scope HSE, auto-provision).
+  // TIDAK ADA akun/password buatan. Data human WAJIB disediakan via file VPS;
+  // placeholder DILARANG — fail-closed bila nama/email belum ada.
+  const adminEmail = process.env.SEED_ADMIN_EMAIL?.trim() ?? ''
+  const adminName = process.env.SEED_ADMIN_NAME?.trim() ?? ''
+  if (!adminEmail || !adminName) {
+    throw new Error(
+      'SEED_DEMO=true butuh SEED_ADMIN_EMAIL + SEED_ADMIN_NAME dari data human (tanpa password)',
+    )
+  }
   const { db, sql: pg } = createSuperClient()
   console.log('▶ Seeding…')
 
   await db.transaction(async (tx) => {
     // --- Super-admin ----------------------------------------------------
-    // PM-HSE-0001: akun seed awal staging TANPA password (login password mati).
-    // Email dari SEED_ADMIN_EMAIL (TODO-BRAND-2 dari human); default placeholder
-    // yang eksplisit bukan alamat asli. `supabase_sub` diisi saat first SSO
-    // login (atau pre-fill bila sub sudah diketahui).
+    // Seed admin TANPA password: email+nama dari data human (env file VPS).
+    // `supabase_sub` diisi pada first-SSO-login oleh adapter, bukan di seed.
     const adminId = randomUUID()
-    const adminEmail = (process.env.SEED_ADMIN_EMAIL ?? 'admin@nathara-hse.local').trim()
     const inserted = await tx
       .insert(user)
       .values({
         id: adminId,
         email: adminEmail,
-        name: 'Super Admin',
+        name: adminName,
         emailVerified: true,
         isSuperAdmin: true,
       })
@@ -154,7 +167,7 @@ async function main() {
         userId: admin.id,
         status: 'active',
         joinedAt: new Date(),
-        displayName: 'Super Admin',
+        displayName: adminName,
       })
       .returning()
     if (!membership) throw new Error('Failed to create membership')
@@ -1402,7 +1415,7 @@ async function main() {
     await seedPeopleGroupsAndTitles(tx, tenant.id)
 
     console.log(`  · tenant: ${tenant.name} (${tenant.slug})`)
-    console.log(`  · super-admin: ${admin.email} (tanpa password — login via SSO Nathara)`)
+    console.log('  · super-admin: tanpa password — login via SSO Nathara (identitas human)')
     console.log(
       `  · seeded: ${insertedPeople.length} people, ${courses.length} courses, 4 incidents (1 rich), ${caRows.length} CAs, ${docDefs.length} documents w/ versions+acks, 8 equipment, 6 harnesses w/ inspections, 5 toolbox talks`,
     )

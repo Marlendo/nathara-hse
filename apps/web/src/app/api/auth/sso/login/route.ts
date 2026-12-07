@@ -35,7 +35,7 @@ export async function GET(req: Request) {
   } catch {
     const login = new URL('/login', appBaseUrl())
     login.searchParams.set('sso', 'unavailable')
-    return NextResponse.redirect(login, { status: 303 })
+    return NextResponse.redirect(login, { status: 302 })
   }
   const url = new URL(req.url)
   const next = authContinuationPath(pickString(url.searchParams.get('next') ?? undefined))
@@ -53,9 +53,9 @@ export async function GET(req: Request) {
   } catch {
     const login = new URL('/login', appBaseUrl())
     login.searchParams.set('sso', 'unavailable')
-    return NextResponse.redirect(login, { status: 303 })
+    return NextResponse.redirect(login, { status: 302 })
   }
-  const response = NextResponse.redirect(authorizeUrl, { status: 303 })
+  const response = NextResponse.redirect(authorizeUrl, { status: 302 })
   for (const cookie of createSsoFlowCookies({ state, nonce, verifier: pkce.verifier, next })) {
     response.headers.append('Set-Cookie', cookie)
   }

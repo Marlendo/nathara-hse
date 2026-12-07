@@ -23,7 +23,7 @@ export const dynamic = 'force-dynamic'
 function loginUnavailable(): NextResponse {
   const login = new URL('/login', appBaseUrl())
   login.searchParams.set('sso', 'unavailable')
-  const response = NextResponse.redirect(login, { status: 303 })
+  const response = NextResponse.redirect(login, { status: 302 })
   for (const cookie of clearSsoFlowCookies()) response.headers.append('Set-Cookie', cookie)
   return response
 }
@@ -36,7 +36,7 @@ function loginUnavailable(): NextResponse {
  * migrasi koreksi PM Production.
  *
  * Alur: validasi state → tukar code via anon key → verifikasi JWT RS256
- * (iss/aud/expiry) → guard admin/HSE → provision → cookie `hse-session`
+ * (iss/expiry; AUD dicabut total) → guard admin/HSE → provision → cookie `hse-session`
  * → redirect `next`. Tanpa email terverifikasi → OTP-linking (/sso/link).
  */
 export async function GET(req: Request) {
@@ -79,7 +79,7 @@ export async function GET(req: Request) {
       role: claims.role,
       scope: claims.scope,
     })
-    const response = NextResponse.redirect(new URL(flow.next, appBaseUrl()), { status: 303 })
+    const response = NextResponse.redirect(new URL(flow.next, appBaseUrl()), { status: 302 })
     response.headers.append(
       'Set-Cookie',
       createSsoSessionCookie({
@@ -96,7 +96,7 @@ export async function GET(req: Request) {
   } catch (err) {
     if (err instanceof SsoEmailLinkRequiredError) {
       const response = NextResponse.redirect(new URL('/sso/link', appBaseUrl()), {
-        status: 303,
+        status: 302,
       })
       response.headers.append(
         'Set-Cookie',
@@ -112,7 +112,7 @@ export async function GET(req: Request) {
         scope: err.scope,
         reason: err.message,
       })
-      const denied = NextResponse.redirect(new URL('/no-access', appBaseUrl()), { status: 303 })
+      const denied = NextResponse.redirect(new URL('/no-access', appBaseUrl()), { status: 302 })
       for (const cookie of clearSsoFlowCookies()) denied.headers.append('Set-Cookie', cookie)
       return denied
     }

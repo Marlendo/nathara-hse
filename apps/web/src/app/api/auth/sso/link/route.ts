@@ -21,7 +21,7 @@ function linkPage(error?: string): NextResponse {
   const url = new URL('/sso/link', appBaseUrl())
   url.searchParams.set('stage', 'code')
   if (error) url.searchParams.set('error', error)
-  return NextResponse.redirect(url, { status: 303 })
+  return NextResponse.redirect(url, { status: 302 })
 }
 
 /**
@@ -43,7 +43,7 @@ export async function POST(req: Request) {
   if (!pending) {
     const login = new URL('/login', appBaseUrl())
     login.searchParams.set('sso', 'unavailable')
-    return NextResponse.redirect(login, { status: 303 })
+    return NextResponse.redirect(login, { status: 302 })
   }
   let form: FormData
   try {
@@ -91,7 +91,7 @@ export async function POST(req: Request) {
         scope: pending.scope,
       })
       const response = NextResponse.redirect(new URL('/auth/continue', appBaseUrl()), {
-        status: 303,
+        status: 302,
       })
       response.headers.append(
         'Set-Cookie',
@@ -118,7 +118,7 @@ export async function POST(req: Request) {
         scope: err.scope ?? pending.scope,
         reason: err.message,
       })
-      return NextResponse.redirect(new URL('/no-access', appBaseUrl()), { status: 303 })
+      return NextResponse.redirect(new URL('/no-access', appBaseUrl()), { status: 302 })
     }
     return linkPage('invalid')
   }

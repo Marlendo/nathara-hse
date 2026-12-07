@@ -74,7 +74,6 @@ async function signJwt(
 describe('konfigurasi SSO prod', () => {
   beforeEach(() => {
     vi.stubEnv('APP_URL', 'https://smk3.nathara.ac.id')
-    vi.stubEnv('SSO_AUDIENCE', '')
   })
   afterEach(() => vi.unstubAllEnvs())
 
@@ -93,7 +92,7 @@ describe('konfigurasi SSO prod', () => {
     expect(config.issuer).toBe(ISS)
     expect(config.jwksUrl).toBe(JWKS_URL)
     expect(config.supabaseUrl).toBe('https://api.nathara.ac.id')
-    expect(config.audience).toBe('')
+    expect(Object.keys(config).filter((k) => k.toLowerCase().startsWith('aud'))).toEqual([])
   })
 
   it('mempertahankan path callback exact allowlist portal', () => {
@@ -165,7 +164,6 @@ describe('verifySupabaseJwt (JWKS mock)', () => {
 
   beforeEach(async () => {
     vi.stubEnv('APP_URL', 'https://smk3.nathara.ac.id')
-    vi.stubEnv('SSO_AUDIENCE', '')
     vi.stubEnv('SUPABASE_ANON_KEY', 'test-anon-key')
     __testResetJwksCache()
     keys = await makeKeys('sso-test-1')
@@ -243,7 +241,7 @@ describe('verifySupabaseJwt (JWKS mock)', () => {
     expect(calls).toBe(2)
   })
 
-  it('memvalidasi aud hanya bila SSO_AUDIENCE diisi (GAP B2)', async () => {
+  it('AUD dicabut total — klaim AUD berapa pun tetap diabaikan', async () => {
     const withAud = new SignJWT({ sub: 'a', role: 'admin', scopes: ['HSE'] })
       .setProtectedHeader({ alg: 'RS256', kid: 'sso-test-1' })
       .setIssuer(ISS)
@@ -251,12 +249,8 @@ describe('verifySupabaseJwt (JWKS mock)', () => {
       .setIssuedAt(Math.floor(Date.now() / 1000))
       .setExpirationTime(Math.floor(Date.now() / 1000) + 900)
     const token = await withAud.sign(keys.privateKey)
-    // aud diabaikan bila env kosong.
     await expect(verifySupabaseJwt(token)).resolves.toMatchObject({ sub: 'a' })
-    vi.stubEnv('SSO_AUDIENCE', 'other-app')
-    await expect(verifySupabaseJwt(token)).rejects.toBeInstanceOf(SsoJwtError)
-    vi.stubEnv('SSO_AUDIENCE', 'my-app')
-    await expect(verifySupabaseJwt(token)).resolves.toMatchObject({ sub: 'a' })
+    expect(Object.keys(getSsoConfig()).filter((k) => k.toLowerCase().startsWith('aud'))).toEqual([])
   })
 })
 
@@ -359,7 +353,6 @@ describe('authorize URL + code exchange (mock)', () => {
   beforeEach(async () => {
     vi.stubEnv('APP_URL', 'https://smk3.nathara.ac.id')
     vi.stubEnv('SUPABASE_ANON_KEY', 'test-anon-key')
-    vi.stubEnv('SSO_AUDIENCE', '')
     vi.stubEnv('HSE_APP_SECRET', 'test-secret-untuk-unit-sesi-hse-1234567890')
     __testResetJwksCache()
     keys = await makeKeys('sso-test-1')

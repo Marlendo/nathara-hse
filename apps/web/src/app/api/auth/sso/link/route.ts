@@ -6,6 +6,7 @@ import {
   clientIpFromHeaders,
   createSsoLinkCookie,
   createSsoSessionCookie,
+  logSsoAuthReject,
   provisionUser,
   readSsoLinkCookie,
   requestEmailOtp,
@@ -14,6 +15,13 @@ import {
   verifyEmailOtp,
 } from '@beaconhs/auth/sso'
 import { appBaseUrl } from '@/lib/app-base-url'
+import { assertSameOrigin } from '@/lib/same-origin'
+import {
+  ssoAccessDenied,
+  ssoError,
+  ssoMethodNotAllowed,
+  ssoRateLimited,
+} from '@/lib/sso-api-error'
 
 export const dynamic = 'force-dynamic'
 
@@ -26,19 +34,23 @@ function linkPage(error?: string): NextResponse {
 
 /**
  * POST /api/auth/sso/link — OTP-linking untuk sub terverifikasi tanpa email.
- * Body form: stage=request {email} | stage=verify {code}.
- * Email TIDAK pernah dipercaya dari input — user.id hasil verify WAJIB sama
- * dengan sub pada pending-link cookie, baru provision + sesi app.
+ * GAP-OTP: mekanisme GoTrue (`/auth/v1/otp` + `/auth/v1/verify`,
+ * `create_user:false`) DIPERTAHANKAN fail-closed sampai jawaban PM Production —
+ * DILARANG diubah/dihapus menebak. Email input TIDAK pernah dipercaya:
+ * user.id hasil verify WAJIB sama dengan sub pending-cookie.
  */
 export async function POST(req: Request) {
+  // L-2: route state-changing wajib same-origin (SameSite=Lax tetap aktif).
+  if (!assertSameOrigin(req)) {
+    return ssoError('CSRF_REJECTED', 'Permintaan tidak berasal dari aplikasi ini.', 403)
+  }
   const headers = req.headers
   const limit = checkSsoRateLimit(`sso-link:${clientIpFromHeaders(headers)}`, 5)
   if (!limit.ok) {
-    return NextResponse.json(
-      { error: 'Terlalu banyak percobaan. Coba lagi nanti.' },
-      { status: 429, headers: { 'Retry-After': String(limit.retryAfterS) } },
-    )
+    logSsoAuthReject('throttle-429')
+    return ssoRateLimited(req, limit.retryAfterS, 'link')
   }
+
   const pending = readSsoLinkCookie(headers)
   if (!pending) {
     const login = new URL('/login', appBaseUrl())
@@ -68,7 +80,10 @@ export async function POST(req: Request) {
     if (stage === 'verify') {
       const email = (String(form.get('email') ?? '').trim().toLowerCase() || pending.email || '')
       const code = String(form.get('code') ?? '')
-      if (!email || (pending.email && pending.email !== email)) return linkPage('mismatch')
+      if (!email || (pending.email && pending.email !== email)) {
+        logSsoAuthReject('state-mismatch')
+        return linkPage('mismatch')
+      }
       const verified = await verifyEmailOtp({ email, code })
       if (verified.sub !== pending.sub) {
         await auditSsoEvent({
@@ -79,10 +94,10 @@ export async function POST(req: Request) {
           scope: pending.scope,
           reason: 'OTP valid tetapi sub tidak cocok dengan pending-link',
         })
+        logSsoAuthReject('sub-mismatch')
         return linkPage('mismatch')
       }
-      // Klaim dari pending cookie sudah exact admin/HSE (dijamin callback);
-      // verifikasi ulang murah sebelum provision.
+      // Klaim pending cookie sudah exact admin/HSE (dijamin callback).
       const { userId } = await provisionUser({
         sub: pending.sub,
         email: verified.email,
@@ -93,6 +108,8 @@ export async function POST(req: Request) {
       const response = NextResponse.redirect(new URL('/auth/continue', appBaseUrl()), {
         status: 302,
       })
+      // (a) sapu cookie alur DULU, baru append cookie sesi.
+      for (const cookie of clearSsoFlowCookies()) response.headers.append('Set-Cookie', cookie)
       response.headers.append(
         'Set-Cookie',
         createSsoSessionCookie({
@@ -104,7 +121,6 @@ export async function POST(req: Request) {
           scope: pending.scope,
         }),
       )
-      for (const cookie of clearSsoFlowCookies()) response.headers.append('Set-Cookie', cookie)
       return response
     }
     return linkPage('invalid')
@@ -118,7 +134,8 @@ export async function POST(req: Request) {
         scope: err.scope ?? pending.scope,
         reason: err.message,
       })
-      return NextResponse.redirect(new URL('/no-access', appBaseUrl()), { status: 302 })
+      logSsoAuthReject('jwt-invalid')
+      return ssoAccessDenied()
     }
     return linkPage('invalid')
   }
@@ -126,5 +143,5 @@ export async function POST(req: Request) {
 
 // GET tidak dipakai (halaman /sso/link yang me-render form).
 export async function GET() {
-  return NextResponse.json({ error: 'Method Not Allowed' }, { status: 405 })
+  return ssoMethodNotAllowed()
 }

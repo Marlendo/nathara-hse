@@ -3,7 +3,9 @@ import { exportJWK, generateKeyPair, SignJWT } from 'jose'
 import {
   auditSsoEvent,
   buildSsoAuthorizeUrl,
+  buildSsoLogoutUrl,
   checkSsoRateLimit,
+  claimState,
   clearSsoSessionCookie,
   CLOCK_SKEW_S,
   createPkcePair,
@@ -17,12 +19,15 @@ import {
   getSsoSession,
   guardAdminHse,
   HSE_REQUIRED_ROLE,
+  logSsoAuthReject,
+  maybeReissueSsoSessionCookie,
   HSE_REQUIRED_SCOPE,
   JWKS_CACHE_TTL_MS,
   readSsoFlowCookies,
   readSsoLinkCookie,
   requestEmailOtp,
   ssoCallbackUrl,
+  ssoRejectBranchFromError,
   SSO_SESSION_COOKIE,
   SsoAccessDeniedError,
   SsoJwtError,
@@ -30,14 +35,16 @@ import {
   SSO_SESSION_MAX_AGE_S,
   verifyEmailOtp,
   verifySupabaseJwt,
+  __testResetClaimState,
   __testResetJwksCache,
   __testResetRateLimit,
   type SsoSession,
 } from './sso'
 
-// Adapter SSO REAL (kontrak PROD FINAL PM-HSE-0001 2026-11-23): PKCE penuh,
-// JWKS prod (mock fetch di sini), guard admin/HSE exact, sesi HMAC ~12 jam,
-// OTP-linking tanpa asumsi email pada JWT. Tanpa DB/network asli.
+// Adapter SSO (B) FINAL PM-HSE-0002: PKCE + exchange HANYA via edge `sso-token`
+// (JSON + apikey), scope kosong, endpoint env-driven (kosong = fail-closed),
+// JWKS prod (mock fetch di sini), guard admin/HSE exact, sesi HMAC ~12 jam +
+// sliding, claimState anti-replay. Tanpa DB/network asli.
 
 const ISS = 'https://sso.nathara.ac.id'
 const JWKS_URL = 'https://api.nathara.ac.id/functions/v1/sso-jwks'
@@ -93,6 +100,20 @@ describe('konfigurasi SSO prod', () => {
     expect(config.jwksUrl).toBe(JWKS_URL)
     expect(config.supabaseUrl).toBe('https://api.nathara.ac.id')
     expect(Object.keys(config).filter((k) => k.toLowerCase().startsWith('aud'))).toEqual([])
+    // K-19: endpoint model B TANPA default/tebakan — kosong = fail-closed.
+    expect(config.authorizationUrl).toBeNull()
+    expect(config.tokenUrl).toBeNull()
+    expect(config.logoutUrl).toBe('')
+  })
+
+  it('logout URL env-driven + param kontrak, kosong = fail-closed', () => {
+    expect(buildSsoLogoutUrl(getSsoConfig())).toBeNull()
+    vi.stubEnv('SSO_LOGOUT_URL', 'https://sso.nathara.ac.id/logout')
+    const built = buildSsoLogoutUrl(getSsoConfig())
+    expect(built).toContain('client_id=smk3')
+    expect(built).toContain(
+      `post_logout_redirect_uri=${encodeURIComponent('https://smk3.nathara.ac.id/login')}`,
+    )
   })
 
   it('mempertahankan path callback exact allowlist portal', () => {
@@ -292,6 +313,23 @@ describe('sesi aplikasi HMAC (~12 jam)', () => {
   it('null tanpa cookie', async () => {
     await expect(getSsoSession(new Headers())).resolves.toBeNull()
   })
+
+  it('sliding: sisa umur < 6 jam di-sign ulang +12 jam, identitas SAMA', async () => {
+    const value = createSsoSessionCookie(session).split(';')[0]!.split('=')[1]!
+    expect(maybeReissueSsoSessionCookie(value)).toBeNull()
+    try {
+      vi.useFakeTimers()
+      vi.setSystemTime(Date.now() + 7 * 60 * 60 * 1000)
+      const reissued = maybeReissueSsoSessionCookie(value)
+      expect(reissued).not.toBeNull()
+      expect(reissued).toContain('Max-Age=43200')
+      const newValue = reissued!.split(';')[0]!.split('=')[1]!
+      const got = await getSsoSession(new Headers({ cookie: `${SSO_SESSION_COOKIE}=${newValue}` }))
+      expect(got).toMatchObject({ userId: 'u-1', supabaseSub: 'sub-1', name: 'A' })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })
 
 describe('flow cookies (state/verifier/link)', () => {
@@ -316,6 +354,18 @@ describe('flow cookies (state/verifier/link)', () => {
     const linkValue = link.split(';')[0]!.split('=')[1]!
     const pending = readSsoLinkCookie(new Headers({ cookie: `hse-sso-link=${linkValue}` }))
     expect(pending).toMatchObject({ sub: 'sub-1', role: 'admin', scope: 'HSE' })
+  })
+
+  it('L-1: cookie next absolut yang disuntik ditolak → fallback /auth/continue', () => {
+    const cookies = createSsoFlowCookies({ state: 's', nonce: 'n', verifier: 'v', next: '/x' })
+    const jar = new Map<string, string>()
+    for (const c of cookies) {
+      const [name, rest] = c.split('=', 2)
+      jar.set(name!, rest!.split(';')[0]!)
+    }
+    jar.set('hse-sso-next', encodeURIComponent('https://evil.example/steal'))
+    const header = [...jar.entries()].map(([k, v]) => `${k}=${v}`).join('; ')
+    expect(readSsoFlowCookies(new Headers({ cookie: header }))?.next).toBe('/auth/continue')
   })
 })
 
@@ -347,27 +397,29 @@ describe('decideProvision (murni, tanpa DB)', () => {
   })
 })
 
-describe('authorize URL + code exchange (mock)', () => {
+describe('authorize URL + code exchange edge (mock)', () => {
   let keys: KeyMaterial
+  let lastExchange: { url: string; init?: RequestInit } | null
+  let tokenField: 'access_token' | 'token' | 'id_token'
 
   beforeEach(async () => {
     vi.stubEnv('APP_URL', 'https://smk3.nathara.ac.id')
     vi.stubEnv('SUPABASE_ANON_KEY', 'test-anon-key')
     vi.stubEnv('HSE_APP_SECRET', 'test-secret-untuk-unit-sesi-hse-1234567890')
+    vi.stubEnv('SSO_AUTHORIZATION_URL', 'https://sso.nathara.ac.id/login')
+    vi.stubEnv('SSO_TOKEN_URL', 'https://api.nathara.ac.id/functions/v1/sso-token')
     __testResetJwksCache()
+    __testResetClaimState()
+    lastExchange = null
+    tokenField = 'access_token'
     keys = await makeKeys('sso-test-1')
     vi.stubGlobal(
       'fetch',
-      vi.fn(async (url: unknown) => {
+      vi.fn(async (url: unknown, init?: RequestInit) => {
         const u = String(url)
         if (u === JWKS_URL) return { ok: true, json: async () => ({ keys: [keys.jwk] }) } as Response
-        if (u.endsWith('/.well-known/openid-configuration')) {
-          return {
-            ok: true,
-            json: async () => ({ authorization_endpoint: 'https://sso.nathara.ac.id/authorize' }),
-          } as Response
-        }
-        if (u.includes('/auth/v1/token?grant_type=pkce')) {
+        if (u === 'https://api.nathara.ac.id/functions/v1/sso-token') {
+          lastExchange = { url: u, init }
           const access = await signJwt(keys.privateKey, 'sso-test-1', {
             sub: 'sub-7',
             role: 'admin',
@@ -376,7 +428,7 @@ describe('authorize URL + code exchange (mock)', () => {
           return {
             ok: true,
             json: async () => ({
-              access_token: access,
+              [tokenField]: access,
               refresh_token: 'r',
               expires_in: 900,
               user: { id: 'sub-7', email: 'granted@example.org' },
@@ -398,23 +450,73 @@ describe('authorize URL + code exchange (mock)', () => {
   afterEach(() => {
     vi.unstubAllGlobals()
     vi.unstubAllEnvs()
+    vi.restoreAllMocks()
   })
 
-  it('membangun authorize URL portal exact (client smk3 + callback exact)', async () => {
+  it('membangun authorize URL env-driven (scope kosong, callback exact, PKCE S256)', async () => {
     const url = await buildSsoAuthorizeUrl({ state: 'st', nonce: 'no', codeChallenge: 'ch' })
-    expect(url.startsWith('https://sso.nathara.ac.id/authorize?')).toBe(true)
+    expect(url.startsWith('https://sso.nathara.ac.id/login?')).toBe(true)
     expect(url).toContain('client_id=smk3')
     expect(url).toContain(
       `redirect_uri=${encodeURIComponent('https://smk3.nathara.ac.id/api/auth/sso/callback')}`,
     )
+    expect(url).toContain('scope=')
+    expect(url).not.toContain('openid')
     expect(url).toContain('code_challenge=ch')
     expect(url).toContain('code_challenge_method=S256')
   })
 
-  it('PKCE round-trip mock: code → JWT valid + email exchange', async () => {
+  it('K-16/K-20: exchange HANYA POST edge JSON+apikey, body 1:1 kontrak', async () => {
     const result = await exchangeAuthCode({ code: 'code-1', codeVerifier: 'ver-1' })
     expect(result.user).toEqual({ id: 'sub-7', email: 'granted@example.org' })
     expect(result.accessToken).toBe(result.idToken)
+    expect(lastExchange?.url).toBe('https://api.nathara.ac.id/functions/v1/sso-token')
+    expect(lastExchange?.init?.method).toBe('POST')
+    expect(lastExchange?.init?.headers).toMatchObject({
+      apikey: 'test-anon-key',
+      'content-type': 'application/json',
+    })
+    expect(JSON.parse(String(lastExchange?.init?.body))).toEqual({
+      grant_type: 'authorization_code',
+      client_id: 'smk3',
+      redirect_uri: 'https://smk3.nathara.ac.id/api/auth/sso/callback',
+      code: 'code-1',
+      code_verifier: 'ver-1',
+    })
+  })
+
+  it('toleran access_token ?? token ?? id_token', async () => {
+    tokenField = 'token'
+    const result = await exchangeAuthCode({ code: 'c', codeVerifier: 'v' })
+    expect(result.idToken.length).toBeGreaterThan(0)
+    expect(result.user.id).toBe('sub-7')
+  })
+
+  it('SSO_TOKEN_URL kosong = fail-closed (tanpa hardcode endpoint)', async () => {
+    vi.stubEnv('SSO_TOKEN_URL', '')
+    await expect(exchangeAuthCode({ code: 'c', codeVerifier: 'v' })).rejects.toBeInstanceOf(
+      SsoNotConfiguredError,
+    )
+  })
+
+  it('claimState anti-replay: satu state hanya diklaim sekali', () => {
+    expect(claimState('state-1').ok).toBe(true)
+    expect(claimState('state-1').ok).toBe(false)
+    expect(claimState('state-2').ok).toBe(true)
+  })
+
+  it('label sso-auth-reject TANPA token/code/verifier/key/email/body', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    logSsoAuthReject('idp-reject', 401)
+    logSsoAuthReject('sub-mismatch')
+    expect(warn).toHaveBeenCalledWith('[sso-auth-reject] branch=idp-reject status=401')
+    expect(warn).toHaveBeenCalledWith('[sso-auth-reject] branch=sub-mismatch')
+    for (const call of warn.mock.calls) {
+      expect(call[0]).not.toMatch(/code-1|test-anon-key|granted@example|ver-1|error_description/)
+    }
+    expect(ssoRejectBranchFromError(new SsoJwtError('sub hasil exchange tidak cocok'))).toBe(
+      'sub-mismatch',
+    )
   })
 
   it('OTP request + verify mock mengembalikan sub terikat', async () => {

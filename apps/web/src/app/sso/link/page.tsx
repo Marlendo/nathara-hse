@@ -14,6 +14,8 @@ export async function generateMetadata() {
 const ERROR_COPY: Record<string, string> = {
   mismatch: 'The code does not match this login attempt. Request a new code.',
   invalid: 'Something went wrong. Please try again.',
+  'rate-limited':
+    'Terlalu banyak permintaan, tunggu ±60 detik lalu 1x initiate baru. Jangan refresh/klik berulang.',
 }
 
 /**

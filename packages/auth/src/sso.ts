@@ -1,6 +1,6 @@
 // Nathara HSE — SSO adapter REAL (Supabase PROD IdP).
 //
-// Kontrak PROD FINAL (PM Production, PM-HSE-0001 lanjutan 2026-11-23):
+// Kontrak PROD — SSO (B) FINAL (PM-HSE-0002, APPROVE human 2026-12-08):
 //   - SSO_CLIENT_ID=smk3, SSO_PORTAL_URL=https://sso.nathara.ac.id
 //   - JWKS_URL=https://api.nathara.ac.id/functions/v1/sso-jwks (RS256)
 //   - iss exact https://sso.nathara.ac.id; AUD DICABUT TOTAL (SOP 2026-12-07):
@@ -10,14 +10,26 @@
 //     email pada JWT; email terverifikasi diambil dari hasil code-exchange
 //     atau alur OTP Supabase, bukan dari klaim mentah)
 //   - callback prod allowlist exact: https://smk3.nathara.ac.id/api/auth/sso/callback
+//   - MODEL B (K-16): tukar code HANYA via EDGE RESMI `{SSO_TOKEN_URL}` —
+//     JSON `{grant_type,client_id,redirect_uri,code,code_verifier}` + `apikey`
+//     anon. JALUR GoTrue LANGSUNG (`/auth/v1/token` grant_type `pkce`) DIHAPUS
+//     TOTAL (bypass guard edge → 404 flow_state_not_found). DILARANG retry
+//     code lama — tiap retry = initiate baru.
+//   - `SSO_AUTHORIZATION_URL` / `SSO_TOKEN_URL` / `SSO_LOGOUT_URL` WAJIB via
+//     file VPS, TANPA hardcode tebakan endpoint; kosong = fail-closed.
+//     Nomor/param kontrak final masih TODO-SSO (STOP) — contoh pola di
+//     `.env.example` BUKAN nilai. Scope authorize DIKOSONGKAN (K-17).
 //   - anon key (public) via file VPS: HANYA dibaca dari env saat runtime,
 //     TIDAK PERNAH di-log/print/di-commit
-//   - service_role DILARANG total — tidak ada referensi di file ini
+//   - Role layanan istimewa (service role) DILARANG total — tidak ada
+//     kredensial istimewa aktif di file ini
 //
 // Desain (SA-HSE): validasi JWT RS256 via JWKS prod + cache kunci TTL 10 mnt
 // (tunable SSO_JWKS_TTL_MS) + skew ±60 dtk → guard admin/HSE → auto-provision
-// via users.supabase_sub → sesi app cookie hse-* (~12 jam) → logout hapus sesi
-// + redirect portal. Audit sso.login.success/denied (best-effort).
+// via users.supabase_sub → sesi app cookie hse-* (~12 jam, sliding re-issue
+// saat sisa umur < 6 jam) → logout hapus sesi DULU baru redirect IdP.
+// Audit sso.login.success/denied + label `sso-auth-reject` TANPA nilai
+// token/code/verifier/key/email/body upstream (best-effort).
 
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import { createHash } from 'node:crypto'
@@ -157,9 +169,12 @@ export type SsoConfig = {
   jwksUrl: string
   clientId: string
   portalUrl: string
+  /** Endpoint initiate — WAJIB env (`SSO_AUTHORIZATION_URL`); kosong = fail-closed. */
   authorizationUrl: string | null
+  /** Endpoint tukar-code edge — WAJIB env (`SSO_TOKEN_URL`); kosong = fail-closed. */
   tokenUrl: string | null
   callbackUrl: string
+  /** Endpoint logout IdP — WAJIB env (`SSO_LOGOUT_URL`); kosong = fail-closed. */
   logoutUrl: string
   supabaseUrl: string
   /** Anon key — dibaca HANYA di server saat runtime, jangan pernah di-log. */
@@ -194,10 +209,11 @@ export function getSsoConfig(): SsoConfig {
       'https://api.nathara.ac.id/functions/v1/sso-jwks',
     clientId: process.env.SSO_CLIENT_ID?.trim() || 'smk3',
     portalUrl,
+    // Model B: TANTA discovery/fallback endpoint — tebakan = 1-kontrak-merah.
     authorizationUrl: process.env.SSO_AUTHORIZATION_URL?.trim() || null,
     tokenUrl: process.env.SSO_TOKEN_URL?.trim() || null,
     callbackUrl: ssoCallbackUrl(),
-    logoutUrl: process.env.SSO_LOGOUT_URL?.trim() || portalUrl,
+    logoutUrl: process.env.SSO_LOGOUT_URL?.trim() || '',
     supabaseUrl: trimTrailingSlash(
       process.env.SUPABASE_URL?.trim() || 'https://api.nathara.ac.id',
     ),
@@ -210,6 +226,29 @@ export function getSsoConfig(): SsoConfig {
 function requireAnonKey(config: SsoConfig): string {
   if (!config.anonKey) throw new SsoNotConfiguredError()
   return config.anonKey
+}
+
+/** Endpoint initiate WAJIB dikonfigurasi (fail-closed, TANPA fallback/tebakan). */
+function requireAuthorizationUrl(config: SsoConfig): string {
+  if (!config.authorizationUrl) throw new SsoNotConfiguredError()
+  return config.authorizationUrl
+}
+
+/**
+ * URL logout IdP + param kontrak. Nama param mengikuti kontrak SSOT
+ * (`client_id`, `post_logout_redirect_uri`); nilai exact masih TODO-SSO-1c —
+ * kosong = fail-closed (route akan redirect ke `/login?sso=unavailable`).
+ */
+export function buildSsoLogoutUrl(config: SsoConfig): string | null {
+  if (!config.logoutUrl) return null
+  try {
+    const url = new URL(config.logoutUrl)
+    url.searchParams.set('client_id', config.clientId)
+    url.searchParams.set('post_logout_redirect_uri', `${appBase()}/login`)
+    return url.toString()
+  } catch {
+    return null
+  }
 }
 
 // ── JWKS fetch + cache (hanya kunci, TTL tunable) ────────────────────────────
@@ -370,26 +409,14 @@ export function createPkcePair(): PkcePair {
   return { verifier, challenge }
 }
 
-async function resolveAuthorizationUrl(config: SsoConfig): Promise<string> {
-  if (config.authorizationUrl) return config.authorizationUrl
-  try {
-    const res = await fetch(
-      `${trimTrailingSlash(config.portalUrl)}/.well-known/openid-configuration`,
-      { headers: { accept: 'application/json' } },
-    )
-    if (res.ok) {
-      const data = (await res.json()) as { authorization_endpoint?: unknown }
-      if (typeof data.authorization_endpoint === 'string' && data.authorization_endpoint) {
-        return data.authorization_endpoint
-      }
-    }
-  } catch {
-    // Fallback ke path portal baku di bawah.
-  }
-  return `${trimTrailingSlash(config.portalUrl)}/authorize`
-}
-
-/** URL redirect login SSO (response_type=code + PKCE S256 + state + nonce). */
+/**
+ * URL redirect login SSO (response_type=code + PKCE S256 + state + nonce).
+ * K-19: endpoint TUNGGAL dari `SSO_AUTHORIZATION_URL` — discovery
+ * `/.well-known/openid-configuration` dan fallback `/authorize` DIHAPUS
+ * (menebak endpoint = 1-kontrak-merah). K-17: `scope` DIKOSONGKAN — otorisasi
+ * model B memakai klaim JWT, bukan param authorize. `redirect_uri` literal
+ * SAMA-PERSIS dengan yang dikirim saat exchange (K-20, edge menolak mismatch).
+ */
 export async function buildSsoAuthorizeUrl(input: {
   state: string
   nonce: string
@@ -397,12 +424,12 @@ export async function buildSsoAuthorizeUrl(input: {
   redirectUri?: string
 }): Promise<string> {
   const config = getSsoConfig()
-  const endpoint = await resolveAuthorizationUrl(config)
+  const endpoint = requireAuthorizationUrl(config)
   const params = new URLSearchParams({
     response_type: 'code',
     client_id: config.clientId,
     redirect_uri: input.redirectUri ?? config.callbackUrl,
-    scope: 'openid profile email',
+    scope: '',
     state: input.state,
     nonce: input.nonce,
     code_challenge: input.codeChallenge,
@@ -421,9 +448,14 @@ export type CodeExchangeResult = {
 }
 
 /**
- * Tukar authorization `code` via anon key. Jalur utama: Supabase PKCE
- * (`/auth/v1/token?grant_type=pkce` + `apikey`). Bila SSO_TOKEN_URL diisi
- * eksplisit, pakai OIDC form exchange (client_id + secret opsional).
+ * Tukar authorization `code` HANYA via EDGE RESMI `{SSO_TOKEN_URL}` (K-16).
+ * Jalur GoTrue LANGSUNG (`/auth/v1/token` grant_type `pkce`) DIHAPUS TOTAL.
+ * Kontrak (SSOT, env-driven): header `apikey` anon + `content-type: json`;
+ * body `{grant_type:"authorization_code", client_id, redirect_uri, code,
+ * code_verifier}`; ekstraksi toleran `access_token ?? token ?? id_token`.
+ * SATU code = SATU POST — DILARANG double-exchange/retry code lama (tiap retry
+ * = initiate baru). `SSO_TOKEN_URL` kosong = fail-closed, JANGAN hardcode
+ * tebakan endpoint.
  */
 export async function exchangeAuthCode(input: {
   code: string
@@ -432,59 +464,34 @@ export async function exchangeAuthCode(input: {
 }): Promise<CodeExchangeResult> {
   const config = getSsoConfig()
   const anonKey = requireAnonKey(config)
+  const tokenUrl = config.tokenUrl
+  if (!tokenUrl) throw new SsoNotConfiguredError()
   const redirectUri = input.redirectUri ?? config.callbackUrl
-  if (config.tokenUrl) {
-    const body = new URLSearchParams({
+  const res = await fetch(tokenUrl, {
+    method: 'POST',
+    headers: { apikey: anonKey, 'content-type': 'application/json' },
+    body: JSON.stringify({
       grant_type: 'authorization_code',
-      code: input.code,
-      redirect_uri: redirectUri,
       client_id: config.clientId,
+      redirect_uri: redirectUri,
+      code: input.code,
       code_verifier: input.codeVerifier,
-    })
-    const res = await fetch(config.tokenUrl, {
-      method: 'POST',
-      headers: { 'content-type': 'application/x-www-form-urlencoded' },
-      body: body.toString(),
-    })
-    if (!res.ok) throw new SsoJwtError(`token endpoint HTTP ${res.status}`)
-    const data = (await res.json()) as {
-      id_token?: unknown
-      access_token?: unknown
-      refresh_token?: unknown
-      expires_in?: unknown
-    }
-    if (typeof data.id_token !== 'string' || !data.id_token) {
-      throw new SsoJwtError('token endpoint tanpa id_token')
-    }
-    const claims = await verifySupabaseJwt(data.id_token)
-    return {
-      idToken: data.id_token,
-      accessToken: typeof data.access_token === 'string' ? data.access_token : data.id_token,
-      refreshToken: typeof data.refresh_token === 'string' ? data.refresh_token : undefined,
-      expiresIn: typeof data.expires_in === 'number' ? data.expires_in : undefined,
-      user: { id: claims.sub, email: claims.email },
-    }
-  }
-  const res = await fetch(
-    `${config.supabaseUrl}/auth/v1/token?grant_type=pkce`,
-    {
-      method: 'POST',
-      headers: { apikey: anonKey, 'content-type': 'application/json' },
-      body: JSON.stringify({ auth_code: input.code, code_verifier: input.codeVerifier }),
-    },
-  )
-  if (!res.ok) throw new SsoJwtError(`pertukaran code HTTP ${res.status}`)
+    }),
+  })
+  if (!res.ok) throw new SsoJwtError(`sso-token edge HTTP ${res.status}`)
   const data = (await res.json()) as {
     access_token?: unknown
+    token?: unknown
+    id_token?: unknown
     refresh_token?: unknown
     expires_in?: unknown
     user?: { id?: unknown; email?: unknown }
   }
-  if (typeof data.access_token !== 'string' || !data.access_token) {
-    throw new SsoJwtError('pertukaran code tanpa access_token')
+  const token = data.access_token ?? data.token ?? data.id_token
+  if (typeof token !== 'string' || !token) {
+    throw new SsoJwtError('sso-token tanpa access_token/token/id_token')
   }
-  // Access token Supabase = JWT prod (RS256, iss portal) — verifikasi penuh.
-  const claims = await verifySupabaseJwt(data.access_token)
+  const claims = await verifySupabaseJwt(token)
   const exchangeUser = data.user ?? {}
   const exchangeSub = typeof exchangeUser.id === 'string' ? exchangeUser.id : claims.sub
   if (exchangeSub !== claims.sub) {
@@ -492,12 +499,45 @@ export async function exchangeAuthCode(input: {
   }
   const exchangeEmail = typeof exchangeUser.email === 'string' ? exchangeUser.email : ''
   return {
-    idToken: data.access_token,
-    accessToken: data.access_token,
+    idToken: token,
+    accessToken: token,
     refreshToken: typeof data.refresh_token === 'string' ? data.refresh_token : undefined,
     expiresIn: typeof data.expires_in === 'number' ? data.expires_in : undefined,
     user: { id: claims.sub, email: exchangeEmail || claims.email },
   }
+}
+
+/** Cabang label log `sso-auth-reject` — TANPA nilai sensitif. */
+export type SsoRejectBranch =
+  | 'idp-reject'
+  | 'jwt-invalid'
+  | 'sub-mismatch'
+  | 'state-mismatch'
+  | 'throttle-429'
+
+/** Status HTTP numerik dari error (TANPA body/error_description upstream). */
+export function ssoRejectStatus(err: unknown): number | null {
+  if (!(err instanceof Error)) return null
+  const match = err.message.match(/\bHTTP\s+(\d{3})\b/)
+  return match ? Number(match[1]) : null
+}
+
+export function ssoRejectBranchFromError(err: unknown): SsoRejectBranch {
+  if (!(err instanceof Error)) return 'idp-reject'
+  if (err instanceof SsoAccessDeniedError) return 'jwt-invalid'
+  if (/sub hasil exchange/.test(err.message)) return 'sub-mismatch'
+  if (/token SSO tidak valid|klaim .* hilang|jwt/i.test(err.message)) return 'jwt-invalid'
+  return 'idp-reject'
+}
+
+/**
+ * Label kanonis `sso-auth-reject`: HANYA cabang + status HTTP numerik.
+ * DILARANG mencatat token/code/verifier/key/email/body/error_description.
+ */
+export function logSsoAuthReject(branch: SsoRejectBranch, status?: number | null): void {
+  console.warn(
+    `[sso-auth-reject] branch=${branch}${typeof status === 'number' ? ` status=${status}` : ''}`,
+  )
 }
 
 // ── OTP-linking (email BUKAN dari JWT — via Supabase Auth + anon key) ─────────
@@ -611,7 +651,7 @@ export function createSsoSessionCookie(session: Omit<SsoSession, 'sessionToken'>
   return `${SSO_SESSION_COOKIE}=${value}; ${cookieFlags(SSO_SESSION_MAX_AGE_S)}`
 }
 
-/** Cookie sementara login (state + verifier + next). */
+/** Cookie sementara login (state + verifier + next). L-1: `next` JUGA signed. */
 export function createSsoFlowCookies(input: {
   state: string
   nonce: string
@@ -621,11 +661,43 @@ export function createSsoFlowCookies(input: {
   return [
     `${SSO_STATE_COOKIE}=${encodeSessionPayload({ state: input.state, nonce: input.nonce, iat: Date.now() })}; ${cookieFlags(SSO_FLOW_MAX_AGE_S)}`,
     `${SSO_VERIFIER_COOKIE}=${encodeSessionPayload({ verifier: input.verifier, state: input.state, iat: Date.now() })}; ${cookieFlags(SSO_FLOW_MAX_AGE_S)}`,
-    `${SSO_NEXT_COOKIE}=${encodeURIComponent(input.next)}; ${cookieFlags(SSO_FLOW_MAX_AGE_S)}`,
+    `${SSO_NEXT_COOKIE}=${encodeSessionPayload({ next: input.next, iat: Date.now() })}; ${cookieFlags(SSO_FLOW_MAX_AGE_S)}`,
   ]
 }
 
-export function readSsoFlowCookies(headers: Headers): {
+/** Guard path internal untuk `next` bila pemanggil tidak menyediakan validator. */
+function defaultSafeNext(value: string): boolean {
+  if (!value || value.length > 2048) return false
+  try {
+    const url = new URL(value, 'https://nathara-hse.invalid')
+    if (url.origin !== 'https://nathara-hse.invalid') return false
+    const decoded = decodeURIComponent(url.pathname)
+    if (decoded.startsWith('//') || decoded.includes('\\')) return false
+    if (/[\u0000-\u0020\u007f]/.test(decoded)) return false
+    if (/^\/(?:login|auth|api)(?:\/|$)/.test(url.pathname) && url.pathname !== '/auth/continue') {
+      return false
+    }
+    if (url.pathname === '/auth/continue') {
+      const inner = url.searchParams.get('next')
+      if (inner && !defaultSafeNext(inner)) return false
+    }
+    return true
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Baca cookie alur login. L-1: `next` didekode dari payload bertanda-tangan
+ * (bukan `decodeURIComponent` mentah) dan divalidasi sebelum dipakai callback.
+ * Pemanggil (callback) menyuntik `authReturnPath` sebagai validator; default
+ * internal dipakai test/caller lain. URL absolut / `//host` / `/auth/*` selain
+ * `/auth/continue` ditolak → fallback `/auth/continue` (open-redirect defense).
+ */
+export function readSsoFlowCookies(
+  headers: Headers,
+  validateNext: (value: string) => boolean = defaultSafeNext,
+): {
   state: string
   nonce: string
   verifier: string
@@ -645,7 +717,28 @@ export function readSsoFlowCookies(headers: Headers): {
   let next = '/auth/continue'
   try {
     const raw = jar.get(SSO_NEXT_COOKIE)
-    if (raw) next = decodeURIComponent(raw)
+    if (raw) {
+      const payload = decodeSessionPayload<{ next: unknown; iat: number }>(raw)
+      if (
+        payload &&
+        typeof payload.next === 'string' &&
+        typeof payload.iat === 'number' &&
+        Date.now() - payload.iat <= SSO_FLOW_MAX_AGE_S * 1000
+      ) {
+        const candidate = payload.next
+        const url = new URL(candidate, 'https://nathara-hse.invalid')
+        if (url.origin === 'https://nathara-hse.invalid') {
+          const inner = url.pathname === '/auth/continue' ? url.searchParams.get('next') : null
+          const ok =
+            inner !== null
+              ? validateNext(inner)
+              : url.pathname === '/auth/continue'
+                ? true
+                : validateNext(candidate)
+          if (ok && !/^\/(?:login|api)(?:\/|$)/.test(url.pathname)) next = candidate
+        }
+      }
+    }
   } catch {
     next = '/auth/continue'
   }
@@ -751,6 +844,54 @@ export async function getSsoSession(headers: Headers): Promise<SsoSession | null
 }
 
 /**
+ * Sliding re-issue (pelajaran SIMRS e): sesi valid dengan sisa umur < 6 jam
+ * diterbitkan ulang (`exp = now + 12 jam`) dengan payload identitas SAMA,
+ * di-sign ulang. Gagal → null, sesi lama tetap berlaku sampai exp (fail-open
+ * TERBATAS pada umur sisa, BUKAN bypass). Dipanggil di `proxy.ts` yang
+ * meng-append Set-Cookie mentah ke respons.
+ */
+export function maybeReissueSsoSessionCookie(cookieValue: string | undefined): string | null {
+  if (!cookieValue) return null
+  try {
+    const payload = decodeSessionPayload<{
+      userId: unknown
+      supabaseSub: unknown
+      email: unknown
+      name: unknown
+      role: unknown
+      scope: unknown
+      iat: unknown
+      exp: unknown
+    }>(cookieValue)
+    if (
+      !payload ||
+      typeof payload.exp !== 'number' ||
+      typeof payload.userId !== 'string' ||
+      typeof payload.supabaseSub !== 'string' ||
+      typeof payload.email !== 'string'
+    ) {
+      return null
+    }
+    const nowS = Math.floor(Date.now() / 1000)
+    if (payload.exp * 1000 <= Date.now()) return null
+    if (payload.exp - nowS >= SSO_SESSION_MAX_AGE_S / 2) return null
+    const value = encodeSessionPayload({
+      userId: payload.userId,
+      supabaseSub: payload.supabaseSub,
+      email: payload.email,
+      name: typeof payload.name === 'string' ? payload.name : '',
+      role: typeof payload.role === 'string' ? payload.role : '',
+      scope: typeof payload.scope === 'string' ? payload.scope : '',
+      iat: nowS,
+      exp: nowS + SSO_SESSION_MAX_AGE_S,
+    })
+    return `${SSO_SESSION_COOKIE}=${value}; ${cookieFlags(SSO_SESSION_MAX_AGE_S)}`
+  } catch {
+    return null
+  }
+}
+
+/**
  * Guard kanonis: `role == 'admin' AND scope == 'HSE'` (exact, case-sensitive),
  * default deny 403 jelas. Dipanggil dari `getRequestContext()` pengganti dan
  * setiap route terproteksi.
@@ -813,6 +954,30 @@ export type ProvisionInput = {
   name?: string | null
   role: string
   scope: string
+}
+
+/**
+ * Fallback nama (pelajaran SIMRS-0017): FE menampilkan NAMA SAJA. Fallback
+ * dipakai HANYA bila klaim nama kosong/sintetis DAN kolom DB masih kosong/
+ * fallback. Nama baik hasil koreksi admin TIDAK PERNAH ditimpa fallback.
+ */
+export const SSO_NAME_FALLBACK = 'Pengguna Nathara HSE'
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+function isFallbackName(value: string | null | undefined): boolean {
+  if (!value) return true
+  const v = value.trim()
+  if (!v || v === 'SSO User' || v === SSO_NAME_FALLBACK) return true
+  if (v.includes('@') || /\(.*@sso\.local\)/.test(v) || UUID_RE.test(v)) return true
+  return false
+}
+
+function deriveDisplayName(name: string | null | undefined, email: string): string {
+  const claimed = typeof name === 'string' ? name.trim() : ''
+  if (claimed && !isFallbackName(claimed)) return claimed
+  const local = (email.split('@')[0] ?? '').trim()
+  if (local && !UUID_RE.test(local) && !isFallbackName(local)) return local
+  return SSO_NAME_FALLBACK
 }
 
 async function resolveAuditTenantId(
@@ -935,6 +1100,17 @@ export async function provisionUser(input: ProvisionInput): Promise<{ userId: st
         .from(users)
         .where(eq(users.id, decision.userId))
         .limit(1)
+      // SIMRS-0017: perbaiki nama HANYA bila kolom masih fallback/kosong dan
+      // klaim membawa nama asli. Nama baik (hasil koreksi admin) tidak disentuh.
+      if (isFallbackName(row?.name)) {
+        const newName = deriveDisplayName(input.name, row?.email ?? input.email)
+        if (!isFallbackName(newName)) {
+          await tx
+            .update(users)
+            .set({ name: newName, updatedAt: new Date() })
+            .where(eq(users.id, decision.userId))
+        }
+      }
       await auditSsoEvent({
         event: 'sso.login.success',
         sub: input.sub,
@@ -949,10 +1125,7 @@ export async function provisionUser(input: ProvisionInput): Promise<{ userId: st
     // create — HANYA klaim admin/HSE (dijamin decideProvision).
     const { randomUUID } = await import('node:crypto')
     const email = input.email.trim().toLowerCase()
-    const name =
-      (typeof input.name === 'string' && input.name.trim()) ||
-      email.split('@')[0] ||
-      'SSO User'
+    const name = deriveDisplayName(input.name, email)
     try {
       const [created] = await tx
         .insert(users)
@@ -988,6 +1161,30 @@ export async function provisionUser(input: ProvisionInput): Promise<{ userId: st
       throw err
     }
   })
+}
+
+// ── Anti-replay state (in-memory, TTL 60 dtk) ─────────────────────────────────
+// Satu code = satu POST edge. state yang sudah diklaim TIDAK boleh ditukar
+// ulang (double-exchange). HSE = 1 container web → Map cukup; scale-out >1
+// butuh store sentral = eskalasi (R-B-4).
+
+const CLAIM_TTL_MS = 60_000
+const claimedStates = new Map<string, number>()
+
+/** Klaim state SEBELUM fetch edge. `ok:false` = replay (dalam 60 dtk). */
+export function claimState(state: string): { ok: boolean } {
+  const now = Date.now()
+  for (const [key, at] of claimedStates) {
+    if (now - at > CLAIM_TTL_MS) claimedStates.delete(key)
+  }
+  if (claimedStates.has(state)) return { ok: false }
+  claimedStates.set(state, now)
+  return { ok: true }
+}
+
+/** Reset claim state (untuk test). */
+export function __testResetClaimState(): void {
+  claimedStates.clear()
 }
 
 // ── Rate limit ringan (in-memory, per instance staging) ───────────────────────

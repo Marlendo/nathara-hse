@@ -11,6 +11,11 @@ export async function generateMetadata() {
 }
 
 // 403 kanonis guard SSO: role == 'admin' AND scope == 'HSE' tidak terpenuhi.
+//
+// Warisan L-3 — putusan PM 2026-12-08: penolakan pada ROUTE API memakai 403
+// JSON kanonis `{error:{code:'ACCESS_DENIED',message}}` (lihat callback/link),
+// sedangkan HALAMAN ini sengaja dirender HTTP 200 agar UX redirect tetap
+// jelas. Status semantik untuk klien/monitor berasal dari respons API.
 export default function NoAccessPage() {
   return (
     <main className="grid min-h-screen place-items-center bg-slate-50 px-4 dark:bg-slate-950">

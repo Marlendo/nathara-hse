@@ -13,6 +13,7 @@ import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from
 import { Link, useParams, useSearch } from "@tanstack/react-router";
 import { apiFetch } from "../lib/api";
 import { listEntity } from "../lib/data";
+import { DetailExport, ListExport, SpecialExport } from "./batch2-b26";
 
 type Row = Record<string, unknown>;
 const EMPTY = "—";
@@ -272,6 +273,7 @@ function DomainListPage({ spec }: { spec: ListSpec }) {
         ) : undefined}
       />
       <SubNav items={spec.nav} />
+      <ListExport basePath={spec.basePath} />
       {showCreate && (
         <section className="card">
           <h2 className="text-lg font-semibold">{spec.createLabel ?? "New"} · {spec.title}</h2>
@@ -362,6 +364,7 @@ function DomainDetailPage({
   return (
     <div className="space-y-5">
       <PageHead title={row ? titleOf(row) : title} actions={<Link to={basePath as never} className="btn">Back</Link>} />
+      <DetailExport basePath={basePath} id={id} />
       {loading ? (
         <Notice>Memuat…</Notice>
       ) : !row ? (
@@ -672,7 +675,19 @@ function rptListSpec(basePath = "/reports", title = "Reports"): ListSpec {
 export function ReportsPage() { return <DomainListPage spec={rptListSpec()} />; }
 export function ReportDefinitionsPage() { return <DomainListPage spec={rptListSpec("/reports/definitions", "Report definitions")} />; }
 export function ReportDefinitionNewPage() { return <NewRedirect to="/reports/definitions?drawer=new" />; }
-export function ReportDefinitionDetailPage() { return <DomainDetailPage entity="reports" basePath="/reports/definitions" title="Report definition" fields={["name", "slug", "category", "description", "state", "query", "layout", "tags", "seedKey"]} workflow={{ field: "state", statuses: RPT_STATES.filter((s) => s !== "all") }} />; }
+export function ReportDefinitionDetailPage() {
+  const params = useParams({ strict: false }) as { id?: string };
+  return (
+    <div className="space-y-5">
+      <DomainDetailPage entity="reports" basePath="/reports/definitions" title="Report definition" fields={["name", "slug", "category", "description", "state", "query", "layout", "tags", "seedKey"]} workflow={{ field: "state", statuses: RPT_STATES.filter((s) => s !== "all") }} />
+      <SpecialExport title="Ekspor definisi laporan (via BE)" items={[
+        { label: "CSV", href: `/reports/definitions/${params.id ?? ""}/export?format=csv` },
+        { label: "XLSX", href: `/reports/definitions/${params.id ?? ""}/export?format=xlsx` },
+        { label: "PDF", href: `/reports/definitions/${params.id ?? ""}/export?format=pdf` },
+      ]} />
+    </div>
+  );
+}
 export function ReportDefinitionEditPage() { return <DomainDetailPage entity="reports" basePath="/reports/definitions" title="Edit report definition" fields={["name", "slug", "category", "description", "state", "query", "layout", "tags"]} workflow={{ field: "state", statuses: RPT_STATES.filter((s) => s !== "all") }} />; }
 export function ReportSchedulesPage() {
   return <DomainListPage spec={{ title: "Report schedules", description: "Jadwal pengiriman laporan.", entity: "report-schedules", basePath: "/reports/schedules", columns: [{ key: "name", label: "Schedule", link: true }, { key: "cadence", label: "Cadence" }, { key: "nextRunAt", label: "Next run" }, { key: "active", label: "Active" }], nav: RPT_NAV }} />;
@@ -681,8 +696,11 @@ export function ReportScheduleDetailPage() {
   return <DomainDetailPage entity="report-schedules" basePath="/reports/schedules" title="Report schedule" fields={["name", "definitionId", "cadence", "repeatEvery", "hour", "minute", "timezone", "startsOn", "endsOn", "nextRunAt", "lastRunAt", "recipientEmails"]} toggle={{ field: "active", label: "Active" }} />;
 }
 export function ReportScheduleRunDetailPage() {
-  const params = useParams({ strict: false }) as { runId?: string };
-  return <ModulePage title="Report run" description={`Run laporan ${str(params.runId)} — metadata dibaca same-origin dari /v1/report-runs.`} back="/reports/schedules" nav={RPT_NAV} extra={<a className="text-teal-700 underline dark:text-teal-300" href={`/v1/report-runs/${params.runId ?? ""}`}>Lihat metadata run (JSON)</a>} />;
+  const params = useParams({ strict: false }) as { id?: string; runId?: string };
+  return <ModulePage title="Report run" description={`Run laporan ${str(params.runId)} — metadata dibaca same-origin dari /v1/report-runs.`} back="/reports/schedules" nav={RPT_NAV} extra={<div className="flex flex-wrap gap-3 text-sm">
+    <a className="text-teal-700 underline dark:text-teal-300" href={`/v1/report-runs/${params.runId ?? ""}`}>Lihat metadata run (JSON)</a>
+    <a className="text-teal-700 underline dark:text-teal-300" href={`/v1/reports/schedules/${params.id ?? ""}/runs/${params.runId ?? ""}/pdf`}>Unduh PDF run</a>
+  </div>} />;
 }
 export function ReportBriefsPage() { return <ModulePage title="AI briefs" description="Ringkasan AI non-aktif sampai batch AI; tombol akan disabled bila AI_API_* tidak tersedia." back="/reports" nav={RPT_NAV} />; }
 export function ReportBriefDetailPage() {

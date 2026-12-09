@@ -36,6 +36,27 @@ export function auditDocumentExport(action: "master" | "version", id: string, ve
   console.log(`[${parts.join(" ")}]`);
 }
 
+/**
+ * B2-6 — audit ekspor massal (kontrak `action: 'export'` lama). Hanya
+ * keluarga ekspor + id yang sudah divalidasi uuid; TIDAK ada filename,
+ * query filter, token, secret, atau isi dokumen yang dicatat.
+ */
+export function auditExport(
+  family: string,
+  detail: { id?: string; format?: string; count?: number } = {},
+): void {
+  const parts = [
+    "hse-api",
+    "audit",
+    "action=export",
+    `family=${safeCode(family)}`,
+  ];
+  if (detail.id && /^[A-Za-z0-9-]{1,64}$/.test(detail.id)) parts.push(`id=${detail.id}`);
+  if (detail.format) parts.push(`format=${safeCode(detail.format)}`);
+  if (Number.isInteger(detail.count)) parts.push(`count=${String(detail.count)}`);
+  console.log(`[${parts.join(" ")}]`);
+}
+
 export function auditSsoEvent(
   event: "sso.login.success" | "sso.login.denied",
   detail: { reason?: string } = {},

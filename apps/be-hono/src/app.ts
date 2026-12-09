@@ -18,6 +18,10 @@ import { diagnosticRoutes } from "./routes/v1/diagnostics";
 import { documentDownloadRoutes } from "./routes/v1/document-downloads";
 import { domainEventRoutes } from "./routes/v1/domain-events";
 import { entityRoutes } from "./routes/v1/entity";
+// B2-6 — ekspor massal (statik SEBELUM generik `/:entity/:id`).
+import { exportCsvRoutes } from "./routes/v1/exports-csv";
+import { exportPdfRoutes } from "./routes/v1/exports-pdf";
+import { exportSpecialRoutes } from "./routes/v1/exports-special";
 import { equipmentLabelRoutes } from "./routes/v1/equipment-labels";
 import { hazardSignatureRoutes } from "./routes/v1/hazard-signatures";
 import { metaRoutes } from "./routes/v1/meta";
@@ -77,6 +81,10 @@ app.route("/v1/equipment/qr", equipmentLabelRoutes); // GET "/labels"
 app.route("/v1/people", peopleBadgeRoutes); // GET "/:id/badge"
 // B2-5 — STATIS SEBELUM generik: master + versi/download (R2 via BE).
 app.route("/v1/documents", documentDownloadRoutes);
+// B2-6 — STATIS SEBELUM generik: export.csv/pdf/certificate/badge/qr/labels.
+app.route("/v1", exportCsvRoutes);
+app.route("/v1", exportPdfRoutes);
+app.route("/v1", exportSpecialRoutes);
 app.route("/v1", entityRoutes); // GENERIK TERAKHIR: /:entity, /:entity/:id
 
 app.notFound((c) => errorResponse(c, 404, "not_found", "Tidak ditemukan."));

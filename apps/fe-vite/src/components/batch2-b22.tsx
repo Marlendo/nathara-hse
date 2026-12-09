@@ -9,6 +9,7 @@ import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from
 import { Link, useParams, useSearch } from "@tanstack/react-router";
 import { apiFetch } from "../lib/api";
 import { listEntity, type EntityPage } from "../lib/data";
+import { DetailExport, ListExport } from "./batch2-b26";
 
 type Row = Record<string, unknown>;
 type RosterRow = {
@@ -296,6 +297,7 @@ function DomainListPage({ spec }: { spec: ListSpec }) {
         }
       />
       <SubNav items={spec.nav} />
+      <ListExport basePath={spec.basePath} />
       {showCreate && (
         <section className="card">
           <h2 className="text-lg font-semibold">{spec.createLabel ?? "New"} · {spec.title}</h2>
@@ -372,6 +374,7 @@ function DomainDetailPage({
   return (
     <div className="space-y-5">
       <PageHead title={row ? titleOf(row) : title} actions={<Link to={basePath as never} className="btn">Back</Link>} />
+      <DetailExport basePath={basePath} id={id} />
       {loading ? (
         <Notice>Memuat…</Notice>
       ) : !row ? (
@@ -439,6 +442,7 @@ function DomainReportPage({ spec }: { spec: ReportSpec }) {
     <div className="space-y-5">
       <PageHead title={spec.title} actions={<Link to={spec.basePath as never} className="btn">Back</Link>} />
       <SubNav items={spec.nav} />
+      <ListExport basePath={spec.basePath} />
       <section className="card">
         {loading ? <Notice>Memuat…</Notice> : groups.size === 0 ? <Notice>Tidak ada data.</Notice> : (
           <table className="w-full text-sm">

@@ -10,6 +10,7 @@ export type ErrorStatus =
   | 408
   | 409
   | 413
+  | 422
   | 415
   | 429
   | 500

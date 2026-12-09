@@ -12,6 +12,7 @@ import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from
 import { Link, useParams, useSearch } from "@tanstack/react-router";
 import { apiFetch } from "../lib/api";
 import { listEntity } from "../lib/data";
+import { DetailExport, ListExport, SpecialExport } from "./batch2-b26";
 
 type Row = Record<string, unknown>;
 const EMPTY = "—";
@@ -267,6 +268,7 @@ function DomainListPage({ spec }: { spec: ListSpec }) {
         ) : undefined}
       />
       <SubNav items={spec.nav} />
+      <ListExport basePath={spec.basePath} />
       {showCreate && (
         <section className="card">
           <h2 className="text-lg font-semibold">{spec.createLabel ?? "New"} · {spec.title}</h2>
@@ -355,6 +357,7 @@ function DomainDetailPage({
   return (
     <div className="space-y-5">
       <PageHead title={row ? titleOf(row) : title} actions={<Link to={basePath as never} className="btn">Back</Link>} />
+      <DetailExport basePath={basePath} id={id} />
       {loading ? (
         <Notice>Memuat…</Notice>
       ) : !row ? (
@@ -420,9 +423,16 @@ function EquipmentQrPage() {
   const params = useParams({ strict: false }) as { id?: string };
   const id = params.id ?? "";
   const { row, loading } = useDetail("equipment", id);
+  // Token/ids dari sheet bulk-QR diteruskan apa adanya ke BE; FE tidak
+  // membuat QR/PDF — hanya meneruskan query same-origin.
+  const sheetQuery = typeof window === "undefined" ? "" : window.location.search;
   return (
     <div className="mx-auto max-w-3xl space-y-5">
       <PageHead title="Equipment QR label" actions={<Link to={`/equipment/${id}` as never} className="btn">Back to equipment</Link>} />
+      <SpecialExport title="Cetak label QR (via BE)" items={[
+        { label: "Label PDF", href: `/equipment/qr/labels/pdf${sheetQuery}` },
+        { label: "Label image", href: `/equipment/qr/labels/image${sheetQuery}` },
+      ]} />
       <section className="card space-y-3">
         {loading ? <Notice>Memuat…</Notice> : !row ? <Notice>Data tidak ditemukan.</Notice> : (
           <>

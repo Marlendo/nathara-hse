@@ -13,6 +13,7 @@ import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from
 import { Link, useParams, useSearch } from "@tanstack/react-router";
 import { apiFetch } from "../lib/api";
 import { listEntity } from "../lib/data";
+import { DetailExport, ListExport, PostExportButton, SpecialExport } from "./batch2-b26";
 
 type Row = Record<string, unknown>;
 const EMPTY = "—";
@@ -272,6 +273,7 @@ function DomainListPage({ spec }: { spec: ListSpec }) {
         ) : undefined}
       />
       <SubNav items={spec.nav} />
+      <ListExport basePath={spec.basePath} />
       {showCreate && (
         <section className="card">
           <h2 className="text-lg font-semibold">{spec.createLabel ?? "New"} · {spec.title}</h2>
@@ -360,6 +362,7 @@ function DomainDetailPage({
   return (
     <div className="space-y-5">
       <PageHead title={row ? titleOf(row) : title} actions={<Link to={basePath as never} className="btn">Back</Link>} />
+      <DetailExport basePath={basePath} id={id} />
       {loading ? (
         <Notice>Memuat…</Notice>
       ) : !row ? (
@@ -550,10 +553,20 @@ export function TrainingRecordsPage() {
   }} />;
 }
 export function TrainingRecordDetailPage() {
-  return <DomainDetailPage
-    entity="training" basePath="/training/records" title="Training record"
-    fields={["personId", "courseId", "classId", "source", "score", "grade", "completedOn", "expiresOn", "instructor", "evaluatorPersonId", "certificateType", "issuedByTenantUserId", "details", "notes"]}
-  />;
+  const params = useParams({ strict: false }) as { id?: string };
+  const id = params.id ?? "";
+  return (
+    <div className="space-y-5">
+      <DomainDetailPage
+        entity="training" basePath="/training/records" title="Training record"
+        fields={["personId", "courseId", "classId", "source", "score", "grade", "completedOn", "expiresOn", "instructor", "evaluatorPersonId", "certificateType", "issuedByTenantUserId", "details", "notes"]}
+      />
+      <SpecialExport title="Sertifikat & kartu kredensial (via BE)" items={[
+        { label: "Sertifikat PDF", href: `/training/records/${id}/certificate` },
+      ]} />
+      <PostExportButton path="/training/records/wallet-cards" label="Cetak wallet card" body={{ recordIds: id ? [id] : [] }} />
+    </div>
+  );
 }
 export function TrainingAssessmentsPage() { return <ModulePage title="Training assessments" description="Penilaian kompetensi peserta pelatihan." back="/training" nav={TRAINING_NAV} />; }
 export function TrainingAssessmentDetailPage() {
@@ -562,7 +575,14 @@ export function TrainingAssessmentDetailPage() {
 }
 export function TrainingAssessmentCertificatePage() {
   const params = useParams({ strict: false }) as { id?: string };
-  return <ModulePage title="Assessment certificate" description={`Sertifikat penilaian ${str(params.id)} (PDF) menyusul pada modul ekspor (B2-6).`} back={`/training/assessments/${params.id ?? ""}`} nav={TRAINING_NAV} />;
+  return (
+    <div className="space-y-5">
+      <ModulePage title="Assessment certificate" description={`Sertifikat penilaian ${str(params.id)} dicetak oleh BE.`} back={`/training/assessments/${params.id ?? ""}`} nav={TRAINING_NAV} />
+      <SpecialExport title="Cetak (via BE)" items={[
+        { label: "Assessment PDF", href: `/training/assessments/${params.id ?? ""}/pdf` },
+      ]} />
+    </div>
+  );
 }
 export function TrainingAssessmentTypesPage() { return <ModulePage title="Assessment types" description="Jenis-jenis penilaian pelatihan." back="/training/assessments" nav={TRAINING_NAV} />; }
 export function TrainingAssessmentTypeDetailPage() {

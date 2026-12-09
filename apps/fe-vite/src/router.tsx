@@ -230,6 +230,91 @@ import {
   ReportBriefNewPage,
   ReportBriefRunDetailPage,
 } from "./components/batch2-b25";
+// B2-7 — 82 halaman sisa (URL identik), AI-gate OFF + guard admin ganda.
+import {
+  AccountPage,
+  AdminAiPage,
+  AdminAiUsagePage,
+  AdminApiKeyDetailPage,
+  AdminApiKeysPage,
+  AdminAssistantLogPage,
+  AdminAuditPage,
+  AdminDataSourcesPage,
+  AdminDataSourceDetailPage,
+  AdminEmailPage,
+  AdminEmailLogPage,
+  AdminEmailLogDetailPage,
+  AdminEmailTemplatesPage,
+  AdminEmailTemplateDetailPage,
+  AdminExportPage,
+  AdminIntegrationsPage,
+  AdminIntegrationDetailPage,
+  AdminIntegrationRunDetailPage,
+  AdminIntegrationTrackersPage,
+  AdminIntegrationTrackerDetailPage,
+  AdminOutboundIntegrationDetailPage,
+  AdminNavigationPage,
+  AdminNotificationsPage,
+  AdminPage,
+  AdminPdfTemplatesPage,
+  AdminPdfTemplateDetailPage,
+  AdminPrintingPage,
+  AdminRolesPage,
+  AdminRoleDetailPage,
+  AdminRoleNewPage,
+  AdminSettingsPage,
+  AdminSmsPage,
+  AdminSmsLogPage,
+  AdminSmsLogDetailPage,
+  AdminUsersPage,
+  AdminUserDetailPage,
+  AdminUserInvitePage,
+  AdminWalkthroughsPage,
+  AppResponseDetailPage,
+  AppsPage,
+  AppsResponsesPage,
+  AppSessionsPage,
+  AppTemplateDetailPage,
+  AppTemplateDesignerPage,
+  AppTemplateFillPage,
+  AppTemplateFlowsPage,
+  AppTemplateRecordsPage,
+  AppTemplateNewPage,
+  AppTranscriptsPage,
+  AppTranscriptDetailPage,
+  AssistantPage,
+  AssistantConversationPage,
+  FeedPage,
+  HelpPage,
+  HelpArticlePage,
+  InsightCardDetailPage,
+  InsightCardEditPage,
+  InsightCardNewPage,
+  InsightsPage,
+  InsightsLibraryPage,
+  KioskHistoryPage,
+  NotificationPreferencesPage,
+  NotificationsPage,
+  PlatformPage,
+  PlatformAiPage,
+  PlatformDatabasePage,
+  PlatformEmailPage,
+  PlatformEmailLogPage,
+  PlatformEmailLogDetailPage,
+  PlatformFeedbackPage,
+  PlatformSmsPage,
+  PlatformSmsLogPage,
+  PlatformSmsLogDetailPage,
+  PlatformTenantsPage,
+  PlatformTenantNewPage,
+  PlatformSeedTemplatesPage,
+  PlatformUsersPage,
+  PlatformUserDetailPage,
+  SafeDistancePage,
+  SafeDistanceDetailPage,
+  SafeDistancePrintPage,
+  ToolsPage,
+} from "./components/batch2-b27";
 
 async function requireSsoSession(): Promise<void> {
   const { status } = await fetchMe();
@@ -312,6 +397,32 @@ const appLayout = createRoute({
   beforeLoad: requireSsoSession,
   component: AppShell,
 });
+
+/**
+ * B2-7 — guard ganda FE untuk admin/platform. Guard SEJATI tetap BE Hono
+ * (`/v1/*` default-deny `admin` + `HSE`); FE hanya menerjemahkan `/v1/auth/me`
+ * menjadi redirect 403 (BUKAN keputusan otorisasi).
+ */
+async function requireAdminHseSession(): Promise<void> {
+  const { status, me } = await fetchMe();
+  if (status === 200 && me) {
+    if (me.user.role === "admin" && me.user.scope === "HSE") return;
+    throw redirect({ href: "/403" });
+  }
+  const next = window.location.pathname + window.location.search;
+  if (status === 401) throw redirect({ href: `/login?next=${encodeURIComponent(next)}` });
+  if (status === 403) throw redirect({ href: "/403" });
+  if (status === 503) throw redirect({ href: "/maintenance" });
+  throw redirect({ href: "/login?error=sso-failed" });
+}
+
+const adminLayout = createRoute({
+  getParentRoute: () => appLayout,
+  id: "_admin",
+  beforeLoad: requireAdminHseSession,
+  component: () => <Outlet />,
+});
+
 const dashboardRoute = createRoute({
   getParentRoute: () => appLayout,
   path: "/dashboard",
@@ -568,6 +679,98 @@ const reportSchedulesRoute = createRoute({ getParentRoute: () => appLayout, path
 const reportScheduleDetailRoute = createRoute({ getParentRoute: () => appLayout, path: "/reports/schedules/$id", component: ReportScheduleDetailPage });
 const reportScheduleRunDetailRoute = createRoute({ getParentRoute: () => appLayout, path: "/reports/schedules/$id/runs/$runId", component: ReportScheduleRunDetailPage });
 
+/* ---------------- B2-7 — apps (12 rute, URL identik) ----------------------- */
+const appsRoute = createRoute({ getParentRoute: () => appLayout, path: "/apps", component: AppsPage });
+const appsResponsesRoute = createRoute({ getParentRoute: () => appLayout, path: "/apps/responses", component: AppsResponsesPage });
+const appResponseDetailRoute = createRoute({ getParentRoute: () => appLayout, path: "/apps/responses/$id", component: AppResponseDetailPage });
+const appSessionsRoute = createRoute({ getParentRoute: () => appLayout, path: "/apps/sessions", component: AppSessionsPage });
+const appTemplateDetailRoute = createRoute({ getParentRoute: () => appLayout, path: "/apps/templates/$id", component: AppTemplateDetailPage });
+const appTemplateDesignerRoute = createRoute({ getParentRoute: () => appLayout, path: "/apps/templates/$id/designer", component: AppTemplateDesignerPage });
+const appTemplateFillRoute = createRoute({ getParentRoute: () => appLayout, path: "/apps/templates/$id/fill", component: AppTemplateFillPage });
+const appTemplateFlowsRoute = createRoute({ getParentRoute: () => appLayout, path: "/apps/templates/$id/flows", component: AppTemplateFlowsPage });
+const appTemplateRecordsRoute = createRoute({ getParentRoute: () => appLayout, path: "/apps/templates/$id/records", component: AppTemplateRecordsPage });
+const appTemplateNewRoute = createRoute({ getParentRoute: () => appLayout, path: "/apps/templates/new", component: AppTemplateNewPage });
+const appTranscriptsRoute = createRoute({ getParentRoute: () => appLayout, path: "/apps/transcripts", component: AppTranscriptsPage });
+const appTranscriptDetailRoute = createRoute({ getParentRoute: () => appLayout, path: "/apps/transcripts/$personId", component: AppTranscriptDetailPage });
+
+/* ---------------- B2-7 — assistant (2) + insights (5) ---------------------- */
+const assistantRoute = createRoute({ getParentRoute: () => appLayout, path: "/assistant", component: AssistantPage });
+const assistantConversationRoute = createRoute({ getParentRoute: () => appLayout, path: "/assistant/$id", component: AssistantConversationPage });
+const insightsRoute = createRoute({ getParentRoute: () => appLayout, path: "/insights", component: InsightsPage });
+const insightCardDetailRoute = createRoute({ getParentRoute: () => appLayout, path: "/insights/cards/$id", component: InsightCardDetailPage });
+const insightCardEditRoute = createRoute({ getParentRoute: () => appLayout, path: "/insights/cards/$id/edit", component: InsightCardEditPage });
+const insightCardNewRoute = createRoute({ getParentRoute: () => appLayout, path: "/insights/cards/new", component: InsightCardNewPage });
+const insightsLibraryRoute = createRoute({ getParentRoute: () => appLayout, path: "/insights/library", component: InsightsLibraryPage });
+
+/* ---------------- B2-7 — admin (37 rute, guard ganda) ---------------------- */
+const adminRoute = createRoute({ getParentRoute: () => adminLayout, path: "/admin", component: AdminPage });
+const adminAiRoute = createRoute({ getParentRoute: () => adminLayout, path: "/admin/ai", component: AdminAiPage });
+const adminAiUsageRoute = createRoute({ getParentRoute: () => adminLayout, path: "/admin/ai/usage", component: AdminAiUsagePage });
+const adminApiKeysRoute = createRoute({ getParentRoute: () => adminLayout, path: "/admin/api-keys", component: AdminApiKeysPage });
+const adminApiKeyDetailRoute = createRoute({ getParentRoute: () => adminLayout, path: "/admin/api-keys/$id", component: AdminApiKeyDetailPage });
+const adminAssistantLogRoute = createRoute({ getParentRoute: () => adminLayout, path: "/admin/assistant-log", component: AdminAssistantLogPage });
+const adminAuditRoute = createRoute({ getParentRoute: () => adminLayout, path: "/admin/audit", component: AdminAuditPage });
+const adminDataSourcesRoute = createRoute({ getParentRoute: () => adminLayout, path: "/admin/data-sources", component: AdminDataSourcesPage });
+const adminDataSourceDetailRoute = createRoute({ getParentRoute: () => adminLayout, path: "/admin/data-sources/$id", component: AdminDataSourceDetailPage });
+const adminEmailRoute = createRoute({ getParentRoute: () => adminLayout, path: "/admin/email", component: AdminEmailPage });
+const adminEmailLogRoute = createRoute({ getParentRoute: () => adminLayout, path: "/admin/email-log", component: AdminEmailLogPage });
+const adminEmailLogDetailRoute = createRoute({ getParentRoute: () => adminLayout, path: "/admin/email-log/$id", component: AdminEmailLogDetailPage });
+const adminEmailTemplatesRoute = createRoute({ getParentRoute: () => adminLayout, path: "/admin/email-templates", component: AdminEmailTemplatesPage });
+const adminEmailTemplateDetailRoute = createRoute({ getParentRoute: () => adminLayout, path: "/admin/email-templates/$id", component: AdminEmailTemplateDetailPage });
+const adminExportRoute = createRoute({ getParentRoute: () => adminLayout, path: "/admin/export", component: AdminExportPage });
+const adminIntegrationsRoute = createRoute({ getParentRoute: () => adminLayout, path: "/admin/integrations", component: AdminIntegrationsPage });
+const adminIntegrationDetailRoute = createRoute({ getParentRoute: () => adminLayout, path: "/admin/integrations/$id", component: AdminIntegrationDetailPage });
+const adminIntegrationRunDetailRoute = createRoute({ getParentRoute: () => adminLayout, path: "/admin/integrations/$id/runs/$runId", component: AdminIntegrationRunDetailPage });
+const adminIntegrationTrackersRoute = createRoute({ getParentRoute: () => adminLayout, path: "/admin/integrations/$id/trackers", component: AdminIntegrationTrackersPage });
+const adminIntegrationTrackerDetailRoute = createRoute({ getParentRoute: () => adminLayout, path: "/admin/integrations/$id/trackers/$trackerId", component: AdminIntegrationTrackerDetailPage });
+const adminOutboundIntegrationDetailRoute = createRoute({ getParentRoute: () => adminLayout, path: "/admin/integrations/outbound/$id", component: AdminOutboundIntegrationDetailPage });
+const adminNavigationRoute = createRoute({ getParentRoute: () => adminLayout, path: "/admin/navigation", component: AdminNavigationPage });
+const adminNotificationsRoute = createRoute({ getParentRoute: () => adminLayout, path: "/admin/notifications", component: AdminNotificationsPage });
+const adminPdfTemplatesRoute = createRoute({ getParentRoute: () => adminLayout, path: "/admin/pdf-templates", component: AdminPdfTemplatesPage });
+const adminPdfTemplateDetailRoute = createRoute({ getParentRoute: () => adminLayout, path: "/admin/pdf-templates/$id", component: AdminPdfTemplateDetailPage });
+const adminPrintingRoute = createRoute({ getParentRoute: () => adminLayout, path: "/admin/printing", component: AdminPrintingPage });
+const adminRolesRoute = createRoute({ getParentRoute: () => adminLayout, path: "/admin/roles", component: AdminRolesPage });
+const adminRoleDetailRoute = createRoute({ getParentRoute: () => adminLayout, path: "/admin/roles/$id", component: AdminRoleDetailPage });
+const adminRoleNewRoute = createRoute({ getParentRoute: () => adminLayout, path: "/admin/roles/new", component: AdminRoleNewPage });
+const adminSettingsRoute = createRoute({ getParentRoute: () => adminLayout, path: "/admin/settings", component: AdminSettingsPage });
+const adminSmsRoute = createRoute({ getParentRoute: () => adminLayout, path: "/admin/sms", component: AdminSmsPage });
+const adminSmsLogRoute = createRoute({ getParentRoute: () => adminLayout, path: "/admin/sms-log", component: AdminSmsLogPage });
+const adminSmsLogDetailRoute = createRoute({ getParentRoute: () => adminLayout, path: "/admin/sms-log/$id", component: AdminSmsLogDetailPage });
+const adminUsersRoute = createRoute({ getParentRoute: () => adminLayout, path: "/admin/users", component: AdminUsersPage });
+const adminUserDetailRoute = createRoute({ getParentRoute: () => adminLayout, path: "/admin/users/$id", component: AdminUserDetailPage });
+const adminUserInviteRoute = createRoute({ getParentRoute: () => adminLayout, path: "/admin/users/invite", component: AdminUserInvitePage });
+const adminWalkthroughsRoute = createRoute({ getParentRoute: () => adminLayout, path: "/admin/walkthroughs", component: AdminWalkthroughsPage });
+
+/* ---------------- B2-7 — platform (15 rute, guard ganda) ------------------ */
+const platformRoute = createRoute({ getParentRoute: () => adminLayout, path: "/platform", component: PlatformPage });
+const platformAiRoute = createRoute({ getParentRoute: () => adminLayout, path: "/platform/ai", component: PlatformAiPage });
+const platformDatabaseRoute = createRoute({ getParentRoute: () => adminLayout, path: "/platform/database", component: PlatformDatabasePage });
+const platformEmailRoute = createRoute({ getParentRoute: () => adminLayout, path: "/platform/email", component: PlatformEmailPage });
+const platformEmailLogRoute = createRoute({ getParentRoute: () => adminLayout, path: "/platform/email-log", component: PlatformEmailLogPage });
+const platformEmailLogDetailRoute = createRoute({ getParentRoute: () => adminLayout, path: "/platform/email-log/$id", component: PlatformEmailLogDetailPage });
+const platformFeedbackRoute = createRoute({ getParentRoute: () => adminLayout, path: "/platform/feedback", component: PlatformFeedbackPage });
+const platformSmsRoute = createRoute({ getParentRoute: () => adminLayout, path: "/platform/sms", component: PlatformSmsPage });
+const platformSmsLogRoute = createRoute({ getParentRoute: () => adminLayout, path: "/platform/sms-log", component: PlatformSmsLogPage });
+const platformSmsLogDetailRoute = createRoute({ getParentRoute: () => adminLayout, path: "/platform/sms-log/$id", component: PlatformSmsLogDetailPage });
+const platformTenantsRoute = createRoute({ getParentRoute: () => adminLayout, path: "/platform/tenants", component: PlatformTenantsPage });
+const platformTenantNewRoute = createRoute({ getParentRoute: () => adminLayout, path: "/platform/tenants/new", component: PlatformTenantNewPage });
+const platformSeedTemplatesRoute = createRoute({ getParentRoute: () => adminLayout, path: "/platform/tenants/seed-templates", component: PlatformSeedTemplatesPage });
+const platformUsersRoute = createRoute({ getParentRoute: () => adminLayout, path: "/platform/users", component: PlatformUsersPage });
+const platformUserDetailRoute = createRoute({ getParentRoute: () => adminLayout, path: "/platform/users/$id", component: PlatformUserDetailPage });
+
+/* -------------- B2-7 — notif/feed/tools/help/account/kiosk ---------------- */
+const notificationsRoute = createRoute({ getParentRoute: () => appLayout, path: "/notifications", component: NotificationsPage });
+const notificationPreferencesRoute = createRoute({ getParentRoute: () => appLayout, path: "/notifications/preferences", component: NotificationPreferencesPage });
+const feedRoute = createRoute({ getParentRoute: () => appLayout, path: "/feed", component: FeedPage });
+const toolsRoute = createRoute({ getParentRoute: () => appLayout, path: "/tools", component: ToolsPage });
+const safeDistanceRoute = createRoute({ getParentRoute: () => appLayout, path: "/tools/safe-distance", component: SafeDistancePage });
+const safeDistanceDetailRoute = createRoute({ getParentRoute: () => appLayout, path: "/tools/safe-distance/$id", component: SafeDistanceDetailPage });
+const safeDistancePrintRoute = createRoute({ getParentRoute: () => appLayout, path: "/tools/safe-distance/$id/print", component: SafeDistancePrintPage });
+const helpRoute = createRoute({ getParentRoute: () => appLayout, path: "/help", component: HelpPage });
+const helpArticleRoute = createRoute({ getParentRoute: () => appLayout, path: "/help/$slug", component: HelpArticlePage });
+const accountRoute = createRoute({ getParentRoute: () => appLayout, path: "/account", component: AccountPage });
+const kioskHistoryRoute = createRoute({ getParentRoute: () => appLayout, path: "/kiosk-history", component: KioskHistoryPage });
+
 const routeTree = rootRoute.addChildren([
   indexRoute,
   loginRoute,
@@ -795,6 +998,95 @@ const routeTree = rootRoute.addChildren([
     reportSchedulesRoute,
     reportScheduleDetailRoute,
     reportScheduleRunDetailRoute,
+    // B2-7 — apps (12)
+    appsRoute,
+    appsResponsesRoute,
+    appResponseDetailRoute,
+    appSessionsRoute,
+    appTemplateDetailRoute,
+    appTemplateDesignerRoute,
+    appTemplateFillRoute,
+    appTemplateFlowsRoute,
+    appTemplateRecordsRoute,
+    appTemplateNewRoute,
+    appTranscriptsRoute,
+    appTranscriptDetailRoute,
+    // B2-7 — assistant (2) + insights (5)
+    assistantRoute,
+    assistantConversationRoute,
+    insightsRoute,
+    insightCardDetailRoute,
+    insightCardEditRoute,
+    insightCardNewRoute,
+    insightsLibraryRoute,
+    // B2-7 — notif/feed/tools/help/account/kiosk (12)
+    notificationsRoute,
+    notificationPreferencesRoute,
+    feedRoute,
+    toolsRoute,
+    safeDistanceRoute,
+    safeDistanceDetailRoute,
+    safeDistancePrintRoute,
+    helpRoute,
+    helpArticleRoute,
+    accountRoute,
+    kioskHistoryRoute,
+    // B2-7 — admin (37) + platform (15) di BALIK guard ganda.
+    adminLayout.addChildren([
+      adminRoute,
+      adminAiRoute,
+      adminAiUsageRoute,
+      adminApiKeysRoute,
+      adminApiKeyDetailRoute,
+      adminAssistantLogRoute,
+      adminAuditRoute,
+      adminDataSourcesRoute,
+      adminDataSourceDetailRoute,
+      adminEmailRoute,
+      adminEmailLogRoute,
+      adminEmailLogDetailRoute,
+      adminEmailTemplatesRoute,
+      adminEmailTemplateDetailRoute,
+      adminExportRoute,
+      adminIntegrationsRoute,
+      adminIntegrationDetailRoute,
+      adminIntegrationRunDetailRoute,
+      adminIntegrationTrackersRoute,
+      adminIntegrationTrackerDetailRoute,
+      adminOutboundIntegrationDetailRoute,
+      adminNavigationRoute,
+      adminNotificationsRoute,
+      adminPdfTemplatesRoute,
+      adminPdfTemplateDetailRoute,
+      adminPrintingRoute,
+      adminRolesRoute,
+      adminRoleDetailRoute,
+      adminRoleNewRoute,
+      adminSettingsRoute,
+      adminSmsRoute,
+      adminSmsLogRoute,
+      adminSmsLogDetailRoute,
+      adminUsersRoute,
+      adminUserDetailRoute,
+      adminUserInviteRoute,
+      adminWalkthroughsRoute,
+      // platform (15)
+      platformRoute,
+      platformAiRoute,
+      platformDatabaseRoute,
+      platformEmailRoute,
+      platformEmailLogRoute,
+      platformEmailLogDetailRoute,
+      platformFeedbackRoute,
+      platformSmsRoute,
+      platformSmsLogRoute,
+      platformSmsLogDetailRoute,
+      platformTenantsRoute,
+      platformTenantNewRoute,
+      platformSeedTemplatesRoute,
+      platformUsersRoute,
+      platformUserDetailRoute,
+    ]),
   ]),
 ]);
 

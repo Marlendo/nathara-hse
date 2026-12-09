@@ -57,6 +57,27 @@ export function auditExport(
   console.log(`[${parts.join(" ")}]`);
 }
 
+/**
+ * B2-7 — audit gate AI/apps (chat, journals/ai, feedback/turn, draft/fill).
+ * Hanya nama endpoint/status/alasan yang sudah disanitasi; TIDAK ada prompt,
+ * conversation id, email, token, atau isi body yang masuk log.
+ */
+export function auditGate(
+  endpoint: string,
+  status: number,
+  reason: string,
+): void {
+  const parts = [
+    "hse-api",
+    "audit",
+    "action=feature-gate",
+    `endpoint=${safeCode(endpoint)}`,
+    `status=${String(status)}`,
+    `reason=${safeCode(reason)}`,
+  ];
+  console.log(`[${parts.join(" ")}]`);
+}
+
 export function auditSsoEvent(
   event: "sso.login.success" | "sso.login.denied",
   detail: { reason?: string } = {},

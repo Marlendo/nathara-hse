@@ -415,7 +415,8 @@ function NewRedirect({ to }: { to: string }) {
   );
 }
 
-function ModulePage({ title, description, nav, back, extra }: {
+/** Dipakai ulang B2-7 untuk halaman konfigurasi/modul tanpa endpoint entity baru. */
+export function ModulePage({ title, description, nav, back, extra }: {
   title: string;
   description: string;
   nav?: { label: string; href: string }[];

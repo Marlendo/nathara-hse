@@ -6,6 +6,10 @@
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { entityDiscovery } from "./lib/entity-registry";
+// B2-7 — modul sisa + AI-gate OFF (handler statis SEBELUM `/:entity`).
+import { appsDraftRoutes } from "./routes/apps-draft";
+import { assistantRoutes } from "./routes/assistant";
+import { fillRoutes } from "./routes/fill";
 import { errorResponse, type ErrorStatus } from "./lib/errors";
 import { requestContext } from "./middlewares/request";
 import { authRoutes } from "./routes/auth";
@@ -85,6 +89,10 @@ app.route("/v1/documents", documentDownloadRoutes);
 app.route("/v1", exportCsvRoutes);
 app.route("/v1", exportPdfRoutes);
 app.route("/v1", exportSpecialRoutes);
+// B2-7 — STATIS SEBELUM generik: chat/ai/turn + draft-save + by-key/fill.
+app.route("/v1", assistantRoutes);
+app.route("/v1", appsDraftRoutes);
+app.route("/v1", fillRoutes);
 app.route("/v1", entityRoutes); // GENERIK TERAKHIR: /:entity, /:entity/:id
 
 app.notFound((c) => errorResponse(c, 404, "not_found", "Tidak ditemukan."));

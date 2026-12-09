@@ -1,6 +1,7 @@
 /**
- * B2-2 — zod edge untuk tiga domain kritis K3 (SA-HSE-0012 §7.2):
- * incidents → corrective-actions → hazard-assessments (+ signatures).
+ * B2-2/B2-3 — zod edge untuk domain bisnis (SA-HSE-0012 §7.2):
+ * incidents → corrective-actions → hazard-assessments (+ signatures);
+ * B2-3: inspections → equipment → locations.
  *
  * Kontrak method/body/query TETAP vs `apps/web/src/lib/api/write.ts`
  * (`incidentCreate`, `incidentPatch`, `correctiveActionCreate`,
@@ -153,22 +154,144 @@ export const hazidAssessmentWriteSchema = z.looseObject({
   reviewNote: nullableText(5000),
 });
 
-/** Peta entitas B2-2 → validator. Entitas lain memakai `entityWriteBody` (B2-1). */
-const B2_2_SCHEMAS: Record<string, z.ZodType> = {
+/* ---------------------------------------------------------------- inspections */
+export const INSPECTION_STATUSES = ["draft", "in_progress", "submitted", "closed"] as const;
+
+export const inspectionWriteSchema = z.looseObject({
+  reference: text(120).optional(),
+  typeId: uuid.optional(),
+  status: z.enum(INSPECTION_STATUSES).optional(),
+  locked: z.boolean().optional(),
+  occurredAt: z.coerce.date().optional(),
+  siteOrgUnitId: uuid.nullish(),
+  locationOnSite: nullableText(500),
+  inspectorTenantUserId: uuid.nullish(),
+  supervisorTenantUserId: uuid.nullish(),
+  foremanPersonIds: z.array(uuid).max(100).optional(),
+  foremanText: nullableText(500),
+  customerOrgUnitId: uuid.nullish(),
+  customerContactPersonId: uuid.nullish(),
+  customerContactName: nullableText(200),
+  customerSignatureAttachmentId: uuid.nullish(),
+  customerSignerName: nullableText(200),
+  customerSignedAt: z.coerce.date().optional(),
+  notes: nullableText(5000),
+  submittedAt: z.coerce.date().optional(),
+  submittedByTenantUserId: uuid.nullish(),
+  closedAt: z.coerce.date().optional(),
+  closedByTenantUserId: uuid.nullish(),
+  metadata: z.looseObject({}).optional(),
+});
+
+/* ------------------------------------------------------------------ equipment */
+export const EQUIPMENT_STATUSES = [
+  "in_service",
+  "out_of_service",
+  "in_repair",
+  "lost",
+  "retired",
+] as const;
+export const EQUIPMENT_OWNERSHIPS = ["owned", "rented", "leased"] as const;
+
+export const equipmentWriteSchema = z.looseObject({
+  typeId: uuid.nullish(),
+  categoryId: uuid.nullish(),
+  departmentId: uuid.nullish(),
+  assetTag: text(240).optional(),
+  serialNumber: nullableText(240),
+  name: text(240).optional(),
+  description: nullableText(5000),
+  notes: nullableText(5000),
+  qrToken: text(240).optional(),
+  status: z.enum(EQUIPMENT_STATUSES).optional(),
+  isDraft: z.boolean().optional(),
+  manufacturer: nullableText(240),
+  model: nullableText(240),
+  modelYear: z.number().int().min(1900).max(2200).nullish(),
+  purchaseDate: isoDate.nullish(),
+  purchasePrice: z.coerce.number().min(0).nullish(),
+  purchaseVendor: nullableText(240),
+  warrantyExpiresOn: isoDate.nullish(),
+  ownership: z.enum(EQUIPMENT_OWNERSHIPS).optional(),
+  rentalProvider: nullableText(240),
+  rentalEndsOn: isoDate.nullish(),
+  vin: nullableText(100),
+  licensePlate: nullableText(100),
+  registrationExpiresOn: isoDate.nullish(),
+  insuranceExpiresOn: isoDate.nullish(),
+  currentHours: z.coerce.number().min(0).nullish(),
+  currentOdometer: z.number().int().min(0).nullish(),
+  metersUpdatedAt: z.coerce.date().optional(),
+  fuelType: nullableText(100),
+  powerRating: nullableText(100),
+  capacity: nullableText(200),
+  weight: nullableText(100),
+  dimensions: nullableText(200),
+  currentSiteOrgUnitId: uuid.nullish(),
+  currentHolderPersonId: uuid.nullish(),
+  photoAttachmentId: uuid.nullish(),
+  manualAttachmentId: uuid.nullish(),
+  requiresPreUseInspection: z.boolean().optional(),
+  preUseInspectionTypeId: uuid.nullish(),
+  lastPreUseInspectionAt: z.coerce.date().optional(),
+  isMissing: z.boolean().optional(),
+  lastSeenAt: z.coerce.date().optional(),
+  lastSeenSiteOrgUnitId: uuid.nullish(),
+  lastSeenHolderPersonId: uuid.nullish(),
+  missingReportedAt: z.coerce.date().optional(),
+  missingLastSeenAt: isoDate.nullish(),
+  missingLastSeenLocation: nullableText(500),
+  missingNotes: nullableText(5000),
+  missingFoundAt: z.coerce.date().optional(),
+  bulkQrToken: text(120).nullish(),
+  bulkQrGeneratedAt: z.coerce.date().optional(),
+  isAvailableForCheckout: z.boolean().optional(),
+  metadata: z.looseObject({}).optional(),
+});
+
+/* ------------------------------------------------------------------ locations */
+export const ORG_UNIT_LEVELS = ["customer", "project", "site", "area"] as const;
+
+export const locationWriteSchema = z.looseObject({
+  parentId: uuid.nullish(),
+  level: z.enum(ORG_UNIT_LEVELS).optional(),
+  name: text(240).optional(),
+  code: text(120).nullish(),
+  lat: z.number().min(-90).max(90).nullish(),
+  lng: z.number().min(-180).max(180).nullish(),
+  geofenceMeters: z.number().int().min(0).max(1_000_000).nullish(),
+  isEquipmentBase: z.boolean().optional(),
+  address: z.looseObject({
+    line1: text(240).optional(),
+    line2: text(240).optional(),
+    city: text(120).optional(),
+    region: text(120).optional(),
+    postal: text(40).optional(),
+    country: text(120).optional(),
+  }).optional(),
+  metadata: z.looseObject({}).optional(),
+});
+
+/** Peta entitas → validator edge. Entitas lain memakai `entityWriteBody` (B2-1). */
+const ENTITY_EDGE_SCHEMAS: Record<string, z.ZodType> = {
   incidents: incidentWriteSchema,
   "corrective-actions": correctiveActionWriteSchema,
   "hazard-assessments": hazidAssessmentWriteSchema,
+  inspections: inspectionWriteSchema,
+  equipment: equipmentWriteSchema,
+  locations: locationWriteSchema,
+  "org-units": locationWriteSchema,
 };
 
 export type BodyValidation = { ok: true } | { ok: false; issues: string[] };
 
 /**
- * Jalankan edge-zod untuk entitas B2-2. Kembalikan `ok` untuk entitas lain
+ * Jalankan edge-zod untuk entitas B2-2/B2-3. Kembalikan `ok` untuk entitas lain
  * (kontrak generik B2-1 tidak diubah). Tidak pernah mengubah body asli —
  * hasil parse DIBUANG, hanya issue yang dipakai untuk error 400 seragam.
  */
 export function validateEntityWriteBody(entity: string, body: unknown): BodyValidation {
-  const schema = B2_2_SCHEMAS[entity];
+  const schema = ENTITY_EDGE_SCHEMAS[entity];
   if (!schema) return { ok: true };
   const parsed = schema.safeParse(body);
   if (parsed.success) return { ok: true };

@@ -70,6 +70,58 @@ import {
   IncidentManagePage,
   IncidentsPage,
 } from "./components/batch2-b22";
+// B2-3 — 49 halaman inspections + equipment + locations (URL identik).
+import {
+  EquipmentAssetsFlowsPage,
+  EquipmentCategoriesPage,
+  EquipmentCustomFieldsPage,
+  EquipmentDetailPage,
+  EquipmentFlowsPage,
+  EquipmentInspectionDetailPage,
+  EquipmentInspectionFlowsPage,
+  EquipmentInspectionNewPage,
+  EquipmentInspectionTypeDetailPage,
+  EquipmentInspectionTypesPage,
+  EquipmentInspectionsPage,
+  EquipmentLabelDesignPage,
+  EquipmentMaintenanceInspectionStatusPage,
+  EquipmentMaintenancePage,
+  EquipmentMaintenanceSettingsPage,
+  EquipmentManagePage,
+  EquipmentMapPage,
+  EquipmentNewPage,
+  EquipmentPage,
+  EquipmentQrPageRoute,
+  EquipmentScanPageRoute,
+  EquipmentStationPage,
+  EquipmentStationSettingsPage,
+  EquipmentTypesPage,
+  EquipmentVehicleLogDetailPage,
+  EquipmentVehicleLogFlowsPage,
+  EquipmentVehicleLogNewPage,
+  EquipmentVehicleLogPage,
+  EquipmentVehicleLogSettingsPage,
+  EquipmentVehicleLogSummaryPage,
+  EquipmentWorkOrderDetailPage,
+  EquipmentWorkOrderNewPage,
+  EquipmentWorkOrdersPage,
+  InspectionBankDetailPage,
+  InspectionBanksPage,
+  InspectionFlowsPage,
+  InspectionManagePage,
+  InspectionRecordDetailPage,
+  InspectionRecordNewPage,
+  InspectionRecordsPage,
+  InspectionTypeDetailPage,
+  InspectionTypesPage,
+  InspectionsPage,
+  LocationCustomFieldsPage,
+  LocationDetailPage,
+  LocationManagePage,
+  LocationNewPage,
+  LocationUnitsPage,
+  LocationsPage,
+} from "./components/batch2-b23";
 
 async function requireSsoSession(): Promise<void> {
   const { status } = await fetchMe();
@@ -237,6 +289,61 @@ const hazardAssessmentTypeDetailRoute = createRoute({ getParentRoute: () => appL
 const hazardAssessmentTypeNewRoute = createRoute({ getParentRoute: () => appLayout, path: "/hazard-assessments/types/new", component: HazardAssessmentTypeNewPage });
 const hazardRiskMatrixRoute = createRoute({ getParentRoute: () => appLayout, path: "/hazard-assessments/risk-matrix", component: HazardRiskMatrixPage });
 
+/* ---------------- B2-3 — inspections (10 rute, URL identik) ---------------- */
+const inspectionsRoute = createRoute({ getParentRoute: () => appLayout, path: "/inspections", component: InspectionsPage });
+const inspectionRecordsRoute = createRoute({ getParentRoute: () => appLayout, path: "/inspections/records", component: InspectionRecordsPage });
+const inspectionRecordNewRoute = createRoute({ getParentRoute: () => appLayout, path: "/inspections/records/new", component: InspectionRecordNewPage });
+const inspectionRecordDetailRoute = createRoute({ getParentRoute: () => appLayout, path: "/inspections/records/$id", component: InspectionRecordDetailPage });
+const inspectionTypesRoute = createRoute({ getParentRoute: () => appLayout, path: "/inspections/types", component: InspectionTypesPage });
+const inspectionTypeDetailRoute = createRoute({ getParentRoute: () => appLayout, path: "/inspections/types/$id", component: InspectionTypeDetailPage });
+const inspectionBanksRoute = createRoute({ getParentRoute: () => appLayout, path: "/inspections/banks", component: InspectionBanksPage });
+const inspectionBankDetailRoute = createRoute({ getParentRoute: () => appLayout, path: "/inspections/banks/$id", component: InspectionBankDetailPage });
+const inspectionFlowsRoute = createRoute({ getParentRoute: () => appLayout, path: "/inspections/flows", component: InspectionFlowsPage });
+const inspectionManageRoute = createRoute({ getParentRoute: () => appLayout, path: "/inspections/manage", component: InspectionManagePage });
+
+/* ---------------- B2-3 — equipment (33 rute, URL identik) ------------------ */
+const equipmentRoute = createRoute({ getParentRoute: () => appLayout, path: "/equipment", component: EquipmentPage });
+const equipmentNewRoute = createRoute({ getParentRoute: () => appLayout, path: "/equipment/new", component: EquipmentNewPage });
+const equipmentDetailRoute = createRoute({ getParentRoute: () => appLayout, path: "/equipment/$id", component: EquipmentDetailPage });
+const equipmentQrRoute = createRoute({ getParentRoute: () => appLayout, path: "/equipment/$id/qr", component: EquipmentQrPageRoute });
+const equipmentLabelDesignRoute = createRoute({ getParentRoute: () => appLayout, path: "/equipment/labels/design", component: EquipmentLabelDesignPage });
+const equipmentScanRoute = createRoute({ getParentRoute: () => appLayout, path: "/equipment/scan/$qrToken", component: EquipmentScanPageRoute });
+const equipmentTypesRoute = createRoute({ getParentRoute: () => appLayout, path: "/equipment/types", component: EquipmentTypesPage });
+const equipmentCategoriesRoute = createRoute({ getParentRoute: () => appLayout, path: "/equipment/categories", component: EquipmentCategoriesPage });
+const equipmentCustomFieldsRoute = createRoute({ getParentRoute: () => appLayout, path: "/equipment/custom-fields", component: EquipmentCustomFieldsPage });
+const equipmentFlowsRoute = createRoute({ getParentRoute: () => appLayout, path: "/equipment/flows", component: EquipmentFlowsPage });
+const equipmentManageRoute = createRoute({ getParentRoute: () => appLayout, path: "/equipment/manage", component: EquipmentManagePage });
+const equipmentMapRoute = createRoute({ getParentRoute: () => appLayout, path: "/equipment/map", component: EquipmentMapPage });
+const equipmentStationRoute = createRoute({ getParentRoute: () => appLayout, path: "/equipment/station", component: EquipmentStationPage });
+const equipmentStationSettingsRoute = createRoute({ getParentRoute: () => appLayout, path: "/equipment/station/settings", component: EquipmentStationSettingsPage });
+const equipmentInspectionTypesRoute = createRoute({ getParentRoute: () => appLayout, path: "/equipment/inspection-types", component: EquipmentInspectionTypesPage });
+const equipmentInspectionTypeDetailRoute = createRoute({ getParentRoute: () => appLayout, path: "/equipment/inspection-types/$id", component: EquipmentInspectionTypeDetailPage });
+const equipmentInspectionsRoute = createRoute({ getParentRoute: () => appLayout, path: "/equipment/inspections", component: EquipmentInspectionsPage });
+const equipmentInspectionNewRoute = createRoute({ getParentRoute: () => appLayout, path: "/equipment/inspections/new", component: EquipmentInspectionNewPage });
+const equipmentInspectionDetailRoute = createRoute({ getParentRoute: () => appLayout, path: "/equipment/inspections/$id", component: EquipmentInspectionDetailPage });
+const equipmentInspectionFlowsRoute = createRoute({ getParentRoute: () => appLayout, path: "/equipment/inspections/flows", component: EquipmentInspectionFlowsPage });
+const equipmentMaintenanceRoute = createRoute({ getParentRoute: () => appLayout, path: "/equipment/maintenance", component: EquipmentMaintenancePage });
+const equipmentMaintenanceInspectionStatusRoute = createRoute({ getParentRoute: () => appLayout, path: "/equipment/maintenance/inspection-status", component: EquipmentMaintenanceInspectionStatusPage });
+const equipmentMaintenanceSettingsRoute = createRoute({ getParentRoute: () => appLayout, path: "/equipment/maintenance/settings", component: EquipmentMaintenanceSettingsPage });
+const equipmentAssetsFlowsRoute = createRoute({ getParentRoute: () => appLayout, path: "/equipment/assets/flows", component: EquipmentAssetsFlowsPage });
+const equipmentVehicleLogRoute = createRoute({ getParentRoute: () => appLayout, path: "/equipment/vehicle-log", component: EquipmentVehicleLogPage });
+const equipmentVehicleLogNewRoute = createRoute({ getParentRoute: () => appLayout, path: "/equipment/vehicle-log/new", component: EquipmentVehicleLogNewPage });
+const equipmentVehicleLogDetailRoute = createRoute({ getParentRoute: () => appLayout, path: "/equipment/vehicle-log/$id", component: EquipmentVehicleLogDetailPage });
+const equipmentVehicleLogFlowsRoute = createRoute({ getParentRoute: () => appLayout, path: "/equipment/vehicle-log/flows", component: EquipmentVehicleLogFlowsPage });
+const equipmentVehicleLogSettingsRoute = createRoute({ getParentRoute: () => appLayout, path: "/equipment/vehicle-log/settings", component: EquipmentVehicleLogSettingsPage });
+const equipmentVehicleLogSummaryRoute = createRoute({ getParentRoute: () => appLayout, path: "/equipment/vehicle-log/summary", component: EquipmentVehicleLogSummaryPage });
+const equipmentWorkOrdersRoute = createRoute({ getParentRoute: () => appLayout, path: "/equipment/work-orders", component: EquipmentWorkOrdersPage });
+const equipmentWorkOrderNewRoute = createRoute({ getParentRoute: () => appLayout, path: "/equipment/work-orders/new", component: EquipmentWorkOrderNewPage });
+const equipmentWorkOrderDetailRoute = createRoute({ getParentRoute: () => appLayout, path: "/equipment/work-orders/$id", component: EquipmentWorkOrderDetailPage });
+
+/* ---------------- B2-3 — locations (6 rute, URL identik) ------------------- */
+const locationsRoute = createRoute({ getParentRoute: () => appLayout, path: "/locations", component: LocationsPage });
+const locationDetailRoute = createRoute({ getParentRoute: () => appLayout, path: "/locations/$id", component: LocationDetailPage });
+const locationNewRoute = createRoute({ getParentRoute: () => appLayout, path: "/locations/new", component: LocationNewPage });
+const locationUnitsRoute = createRoute({ getParentRoute: () => appLayout, path: "/locations/units", component: LocationUnitsPage });
+const locationCustomFieldsRoute = createRoute({ getParentRoute: () => appLayout, path: "/locations/custom-fields", component: LocationCustomFieldsPage });
+const locationManageRoute = createRoute({ getParentRoute: () => appLayout, path: "/locations/manage", component: LocationManagePage });
+
 const routeTree = rootRoute.addChildren([
   indexRoute,
   loginRoute,
@@ -303,6 +410,58 @@ const routeTree = rootRoute.addChildren([
     hazardAssessmentTypeDetailRoute,
     hazardAssessmentTypeNewRoute,
     hazardRiskMatrixRoute,
+    // B2-3 — inspections (10)
+    inspectionsRoute,
+    inspectionRecordsRoute,
+    inspectionRecordNewRoute,
+    inspectionRecordDetailRoute,
+    inspectionTypesRoute,
+    inspectionTypeDetailRoute,
+    inspectionBanksRoute,
+    inspectionBankDetailRoute,
+    inspectionFlowsRoute,
+    inspectionManageRoute,
+    // B2-3 — equipment (33)
+    equipmentRoute,
+    equipmentNewRoute,
+    equipmentDetailRoute,
+    equipmentQrRoute,
+    equipmentLabelDesignRoute,
+    equipmentScanRoute,
+    equipmentTypesRoute,
+    equipmentCategoriesRoute,
+    equipmentCustomFieldsRoute,
+    equipmentFlowsRoute,
+    equipmentManageRoute,
+    equipmentMapRoute,
+    equipmentStationRoute,
+    equipmentStationSettingsRoute,
+    equipmentInspectionTypesRoute,
+    equipmentInspectionTypeDetailRoute,
+    equipmentInspectionsRoute,
+    equipmentInspectionNewRoute,
+    equipmentInspectionDetailRoute,
+    equipmentInspectionFlowsRoute,
+    equipmentMaintenanceRoute,
+    equipmentMaintenanceInspectionStatusRoute,
+    equipmentMaintenanceSettingsRoute,
+    equipmentAssetsFlowsRoute,
+    equipmentVehicleLogRoute,
+    equipmentVehicleLogNewRoute,
+    equipmentVehicleLogDetailRoute,
+    equipmentVehicleLogFlowsRoute,
+    equipmentVehicleLogSettingsRoute,
+    equipmentVehicleLogSummaryRoute,
+    equipmentWorkOrdersRoute,
+    equipmentWorkOrderNewRoute,
+    equipmentWorkOrderDetailRoute,
+    // B2-3 — locations (6)
+    locationsRoute,
+    locationDetailRoute,
+    locationNewRoute,
+    locationUnitsRoute,
+    locationCustomFieldsRoute,
+    locationManageRoute,
   ]),
 ]);
 

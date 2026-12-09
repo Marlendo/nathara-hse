@@ -2,6 +2,12 @@
  * B2-1 — `/v1/:entity` generik (port 1:1 kontrak `app/api/v1/[entity]/*`).
  * Method/body/header/query TETAP; guard default-deny via requirePrincipal;
  * error seragam + audit ringan; NOL secret di log.
+ *
+ * B2-3 — temuan DevOps §9.4: `denyNonHseSession` dipasang SEBELUM
+ * `requirePrincipal` di SEMUA handler generik. Sesi SSO valid non-admin/HSE
+ * kini ditolak 403 jelas + audit `sso.login.denied reason=role-scope`
+ * (bukan 401 default-deny); tanpa sesi tetap 401 jujur. Jalur API-key
+ * tidak tersentuh (middleware hanya memeriksa cookie sesi).
  */
 import { Hono } from "hono";
 import type { Context } from "hono";
@@ -17,6 +23,7 @@ import {
 } from "../../lib/entity-registry";
 import { ApiWriteError, runIdempotentMutation } from "../../lib/idempotency";
 import { apiError, apiHeaders } from "../../lib/http";
+import { denyNonHseSession } from "../../middlewares/guard";
 import { csrfGuard, hasPermission, requirePrincipal, type Principal, type PrincipalEnv } from "../../lib/principal";
 import { validateEntityWriteBody } from "../../schemas/batch2";
 import {
@@ -47,7 +54,7 @@ function guard(c: Context<PrincipalEnv>, required: string | null, label: string)
   return { principal };
 }
 
-entityRoutes.get("/:entity", requirePrincipal, async (c) => {
+entityRoutes.get("/:entity", denyNonHseSession, requirePrincipal, async (c) => {
   try {
     const params = entityParam.safeParse(c.req.param());
     if (!params.success) return apiError(c, 404, "not_found", "Unknown entity");
@@ -67,7 +74,7 @@ entityRoutes.get("/:entity", requirePrincipal, async (c) => {
   }
 });
 
-entityRoutes.post("/:entity", requirePrincipal, csrfGuard, async (c) => {
+entityRoutes.post("/:entity", denyNonHseSession, requirePrincipal, csrfGuard, async (c) => {
   try {
     const params = entityParam.safeParse(c.req.param());
     if (!params.success) return apiError(c, 404, "not_found", "Unknown entity");
@@ -117,7 +124,7 @@ entityRoutes.post("/:entity", requirePrincipal, csrfGuard, async (c) => {
   }
 });
 
-entityRoutes.get("/:entity/:id", requirePrincipal, async (c) => {
+entityRoutes.get("/:entity/:id", denyNonHseSession, requirePrincipal, async (c) => {
   try {
     const params = entityRecordParam.safeParse(c.req.param());
     if (!params.success) return apiError(c, 400, "invalid_request", "Record id must be a uuid");
@@ -136,7 +143,7 @@ entityRoutes.get("/:entity/:id", requirePrincipal, async (c) => {
   }
 });
 
-entityRoutes.patch("/:entity/:id", requirePrincipal, csrfGuard, async (c) => {
+entityRoutes.patch("/:entity/:id", denyNonHseSession, requirePrincipal, csrfGuard, async (c) => {
   try {
     const params = entityRecordParam.safeParse(c.req.param());
     if (!params.success) return apiError(c, 400, "invalid_request", "Record id must be a uuid");
@@ -172,7 +179,7 @@ entityRoutes.patch("/:entity/:id", requirePrincipal, csrfGuard, async (c) => {
   }
 });
 
-entityRoutes.delete("/:entity/:id", requirePrincipal, csrfGuard, async (c) => {
+entityRoutes.delete("/:entity/:id", denyNonHseSession, requirePrincipal, csrfGuard, async (c) => {
   try {
     const params = entityRecordParam.safeParse(c.req.param());
     if (!params.success) return apiError(c, 400, "invalid_request", "Record id must be a uuid");

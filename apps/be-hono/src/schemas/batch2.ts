@@ -1,7 +1,8 @@
 /**
- * B2-2/B2-3 — zod edge untuk domain bisnis (SA-HSE-0012 §7.2):
+ * B2-2/B2-3/B2-4 — zod edge untuk domain bisnis (SA-HSE-0012 §7.2):
  * incidents → corrective-actions → hazard-assessments (+ signatures);
- * B2-3: inspections → equipment → locations.
+ * B2-3: inspections → equipment → locations;
+ * B2-4: people → training → ppe (+ badge read non-PDF).
  *
  * Kontrak method/body/query TETAP vs `apps/web/src/lib/api/write.ts`
  * (`incidentCreate`, `incidentPatch`, `correctiveActionCreate`,
@@ -272,6 +273,95 @@ export const locationWriteSchema = z.looseObject({
   metadata: z.looseObject({}).optional(),
 });
 
+/* -------------------------------------------------------------------- people */
+export const PEOPLE_STATUSES = ["active", "inactive", "terminated"] as const;
+
+export const personWriteSchema = z.looseObject({
+  // users.id = text (bukan uuid) di schema org.ts — ikuti tipe kolom asli.
+  userId: nullableText(200),
+  employeeNo: nullableText(120),
+  externalEmployeeId: nullableText(120),
+  firstName: text(240).optional(),
+  lastName: text(240).optional(),
+  formalName: nullableText(240),
+  dateOfBirth: isoDate.nullish(),
+  hireDate: isoDate.nullish(),
+  terminationDate: isoDate.nullish(),
+  departmentId: uuid.nullish(),
+  tradeId: uuid.nullish(),
+  crewId: uuid.nullish(),
+  locationOrgUnitId: uuid.nullish(),
+  email: nullableText(320),
+  phone: nullableText(80),
+  photoAttachmentId: uuid.nullish(),
+  managerPersonId: uuid.nullish(),
+  signatureAttachmentId: uuid.nullish(),
+  // badgeToken disaring `safeRow`/`insertEntityRow` (SENSITIVE /token/i).
+  badgeToken: nullableText(240),
+  emergencyContactName: nullableText(240),
+  emergencyContactPhone: nullableText(80),
+  notes: nullableText(5000),
+  status: z.enum(PEOPLE_STATUSES).optional(),
+  groupIds: z.array(uuid).max(500).optional(),
+  titleIds: z.array(uuid).max(500).optional(),
+  metadata: z.looseObject({}).optional(),
+});
+
+/* ------------------------------------------------------------------ training */
+export const TRAINING_RECORD_SOURCES = [
+  "class",
+  "self_paced",
+  "evaluator",
+  "external_upload",
+  "migrated",
+] as const;
+export const TRAINING_CERTIFICATE_TYPES = ["auto", "photo"] as const;
+
+export const trainingRecordWriteSchema = z.looseObject({
+  personId: uuid.nullish(),
+  courseId: uuid.nullish(),
+  source: z.enum(TRAINING_RECORD_SOURCES).optional(),
+  classId: uuid.nullish(),
+  score: z.number().int().min(0).max(1000).nullish(),
+  grade: z.number().int().min(0).max(100).nullish(),
+  completedOn: isoDate.optional(),
+  expiresOn: isoDate.nullish(),
+  instructor: nullableText(240),
+  evaluatorPersonId: uuid.nullish(),
+  certificateType: z.enum(TRAINING_CERTIFICATE_TYPES).nullish(),
+  certificateAttachmentId: uuid.nullish(),
+  issuedByTenantUserId: uuid.nullish(),
+  details: nullableText(5000),
+  notes: nullableText(5000),
+});
+
+/* ----------------------------------------------------------------------- ppe */
+export const PPE_ITEM_STATUSES = [
+  "in_stock",
+  "issued",
+  "returned",
+  "out_of_service",
+  "discarded",
+  "expired",
+] as const;
+
+export const ppeItemWriteSchema = z.looseObject({
+  typeId: uuid.optional(),
+  serialNumber: nullableText(200),
+  size: nullableText(80),
+  status: z.enum(PPE_ITEM_STATUSES).optional(),
+  isDraft: z.boolean().optional(),
+  currentHolderPersonId: uuid.nullish(),
+  purchaseDate: isoDate.nullish(),
+  expiresOn: isoDate.nullish(),
+  notes: nullableText(5000),
+  lastInspectionOn: isoDate.nullish(),
+  nextInspectionDue: isoDate.nullish(),
+  lastAnnualInspectionOn: isoDate.nullish(),
+  nextAnnualInspectionDue: isoDate.nullish(),
+  metadata: z.looseObject({}).optional(),
+});
+
 /** Peta entitas → validator edge. Entitas lain memakai `entityWriteBody` (B2-1). */
 const ENTITY_EDGE_SCHEMAS: Record<string, z.ZodType> = {
   incidents: incidentWriteSchema,
@@ -281,12 +371,16 @@ const ENTITY_EDGE_SCHEMAS: Record<string, z.ZodType> = {
   equipment: equipmentWriteSchema,
   locations: locationWriteSchema,
   "org-units": locationWriteSchema,
+  // B2-4 — SDM: people + training + ppe.
+  people: personWriteSchema,
+  training: trainingRecordWriteSchema,
+  ppe: ppeItemWriteSchema,
 };
 
 export type BodyValidation = { ok: true } | { ok: false; issues: string[] };
 
 /**
- * Jalankan edge-zod untuk entitas B2-2/B2-3. Kembalikan `ok` untuk entitas lain
+ * Jalankan edge-zod untuk entitas B2-2/B2-3/B2-4. Kembalikan `ok` untuk entitas lain
  * (kontrak generik B2-1 tidak diubah). Tidak pernah mengubah body asli —
  * hasil parse DIBUANG, hanya issue yang dipakai untuk error 400 seragam.
  */

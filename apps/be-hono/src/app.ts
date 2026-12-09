@@ -21,6 +21,7 @@ import { equipmentLabelRoutes } from "./routes/v1/equipment-labels";
 import { hazardSignatureRoutes } from "./routes/v1/hazard-signatures";
 import { metaRoutes } from "./routes/v1/meta";
 import { moduleRoutes } from "./routes/v1/modules";
+import { peopleBadgeRoutes } from "./routes/v1/people-badges";
 import { pickerRoutes } from "./routes/v1/picker";
 import { recordRoutes } from "./routes/v1/records";
 import { searchRoutes } from "./routes/v1/search";
@@ -71,6 +72,8 @@ app.route("/v1/internal/domain-events", domainEventRoutes); // POST "/:id"
 app.route("/v1/hazard-assessments", hazardSignatureRoutes); // GET "/:id/signatures"
 // B2-3 — STATIS SEBELUM generik: GET /v1/equipment/qr/labels (read JSON, non-PDF).
 app.route("/v1/equipment/qr", equipmentLabelRoutes); // GET "/labels"
+// B2-4 — STATIS SEBELUM generik: GET /v1/people/:id/badge (read JSON, non-PDF).
+app.route("/v1/people", peopleBadgeRoutes); // GET "/:id/badge"
 app.route("/v1", entityRoutes); // GENERIK TERAKHIR: /:entity, /:entity/:id
 
 app.notFound((c) => errorResponse(c, 404, "not_found", "Tidak ditemukan."));

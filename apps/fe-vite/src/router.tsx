@@ -122,6 +122,69 @@ import {
   LocationUnitsPage,
   LocationsPage,
 } from "./components/batch2-b23";
+// B2-4 — 60 halaman people (17) + training (30) + ppe (13), URL identik.
+import {
+  PeoplePage,
+  PersonDetailPage,
+  PersonNewPage,
+  PeopleBadgeDesignPage,
+  PeopleCrewsPage,
+  PeopleCustomFieldsPage,
+  PeopleDepartmentsPage,
+  PeopleGroupsPage,
+  PeopleGroupDetailPage,
+  PeopleManagePage,
+  PeopleOrgChartPage,
+  PeopleTitlesPage,
+  PeopleTitleDetailPage,
+  PeopleTitlePdfPage,
+  PeopleTitleTasksPage,
+  PeopleTitleNewPage,
+  PeopleTradesPage,
+  TrainingPage,
+  TrainingRecordsPage,
+  TrainingRecordDetailPage,
+  TrainingAssessmentsPage,
+  TrainingAssessmentDetailPage,
+  TrainingAssessmentCertificatePage,
+  TrainingAssessmentTypesPage,
+  TrainingAssessmentTypeDetailPage,
+  TrainingAuthoritiesPage,
+  TrainingAuthorityDetailPage,
+  TrainingClassesPage,
+  TrainingClassDetailPage,
+  TrainingClassCalendarPage,
+  TrainingClassFlowsPage,
+  TrainingCoursesPage,
+  TrainingCourseDetailPage,
+  TrainingCourseCompletionsPage,
+  TrainingCourseEvaluationsPage,
+  TrainingCoursePresentPage,
+  TrainingCredentialDesignsPage,
+  TrainingFlowsPage,
+  TrainingLearnPage,
+  TrainingLearnCoursePage,
+  TrainingLibraryPage,
+  TrainingLibraryDetailPage,
+  TrainingManagePage,
+  TrainingSkillsPage,
+  TrainingSkillDetailPage,
+  TrainingSkillTypesPage,
+  TrainingSkillTypeDetailPage,
+  PpePage,
+  PpeNewPage,
+  PpeDetailPage,
+  PpeBanksPage,
+  PpeBankDetailPage,
+  PpeCustomFieldsPage,
+  PpeFlowsPage,
+  PpeInspectionsPage,
+  PpeIssuePage,
+  PpeManagePage,
+  PpeTypesPage,
+  PpeTypeDetailPage,
+  PpeTypeNewPage,
+} from "./components/batch2-b24";
 
 async function requireSsoSession(): Promise<void> {
   const { status } = await fetchMe();
@@ -344,6 +407,72 @@ const locationUnitsRoute = createRoute({ getParentRoute: () => appLayout, path: 
 const locationCustomFieldsRoute = createRoute({ getParentRoute: () => appLayout, path: "/locations/custom-fields", component: LocationCustomFieldsPage });
 const locationManageRoute = createRoute({ getParentRoute: () => appLayout, path: "/locations/manage", component: LocationManagePage });
 
+/* ---------------- B2-4 — people (17 rute, URL identik) -------------------- */
+const peopleRoute = createRoute({ getParentRoute: () => appLayout, path: "/people", component: PeoplePage });
+const personDetailRoute = createRoute({ getParentRoute: () => appLayout, path: "/people/$id", component: PersonDetailPage });
+const personNewRoute = createRoute({ getParentRoute: () => appLayout, path: "/people/new", component: PersonNewPage });
+const peopleBadgeDesignRoute = createRoute({ getParentRoute: () => appLayout, path: "/people/badges/design", component: PeopleBadgeDesignPage });
+const peopleCrewsRoute = createRoute({ getParentRoute: () => appLayout, path: "/people/crews", component: PeopleCrewsPage });
+const peopleCustomFieldsRoute = createRoute({ getParentRoute: () => appLayout, path: "/people/custom-fields", component: PeopleCustomFieldsPage });
+const peopleDepartmentsRoute = createRoute({ getParentRoute: () => appLayout, path: "/people/departments", component: PeopleDepartmentsPage });
+const peopleGroupsRoute = createRoute({ getParentRoute: () => appLayout, path: "/people/groups", component: PeopleGroupsPage });
+const peopleGroupDetailRoute = createRoute({ getParentRoute: () => appLayout, path: "/people/groups/$id", component: PeopleGroupDetailPage });
+const peopleManageRoute = createRoute({ getParentRoute: () => appLayout, path: "/people/manage", component: PeopleManagePage });
+const peopleOrgChartRoute = createRoute({ getParentRoute: () => appLayout, path: "/people/org-chart", component: PeopleOrgChartPage });
+const peopleTitlesRoute = createRoute({ getParentRoute: () => appLayout, path: "/people/titles", component: PeopleTitlesPage });
+const peopleTitleDetailRoute = createRoute({ getParentRoute: () => appLayout, path: "/people/titles/$id", component: PeopleTitleDetailPage });
+const peopleTitlePdfRoute = createRoute({ getParentRoute: () => appLayout, path: "/people/titles/$id/pdf", component: PeopleTitlePdfPage });
+const peopleTitleTasksRoute = createRoute({ getParentRoute: () => appLayout, path: "/people/titles/$id/tasks", component: PeopleTitleTasksPage });
+const peopleTitleNewRoute = createRoute({ getParentRoute: () => appLayout, path: "/people/titles/new", component: PeopleTitleNewPage });
+const peopleTradesRoute = createRoute({ getParentRoute: () => appLayout, path: "/people/trades", component: PeopleTradesPage });
+
+/* ---------------- B2-4 — training (30 rute, URL identik) ------------------ */
+const trainingRoute = createRoute({ getParentRoute: () => appLayout, path: "/training", component: TrainingPage });
+const trainingAssessmentsRoute = createRoute({ getParentRoute: () => appLayout, path: "/training/assessments", component: TrainingAssessmentsPage });
+const trainingAssessmentDetailRoute = createRoute({ getParentRoute: () => appLayout, path: "/training/assessments/$id", component: TrainingAssessmentDetailPage });
+const trainingAssessmentCertificateRoute = createRoute({ getParentRoute: () => appLayout, path: "/training/assessments/$id/certificate", component: TrainingAssessmentCertificatePage });
+const trainingAssessmentTypesRoute = createRoute({ getParentRoute: () => appLayout, path: "/training/assessments/types", component: TrainingAssessmentTypesPage });
+const trainingAssessmentTypeDetailRoute = createRoute({ getParentRoute: () => appLayout, path: "/training/assessments/types/$id", component: TrainingAssessmentTypeDetailPage });
+const trainingAuthoritiesRoute = createRoute({ getParentRoute: () => appLayout, path: "/training/authorities", component: TrainingAuthoritiesPage });
+const trainingAuthorityDetailRoute = createRoute({ getParentRoute: () => appLayout, path: "/training/authorities/$id", component: TrainingAuthorityDetailPage });
+const trainingClassesRoute = createRoute({ getParentRoute: () => appLayout, path: "/training/classes", component: TrainingClassesPage });
+const trainingClassDetailRoute = createRoute({ getParentRoute: () => appLayout, path: "/training/classes/$id", component: TrainingClassDetailPage });
+const trainingClassCalendarRoute = createRoute({ getParentRoute: () => appLayout, path: "/training/classes/calendar", component: TrainingClassCalendarPage });
+const trainingClassFlowsRoute = createRoute({ getParentRoute: () => appLayout, path: "/training/classes/flows", component: TrainingClassFlowsPage });
+const trainingCoursesRoute = createRoute({ getParentRoute: () => appLayout, path: "/training/courses", component: TrainingCoursesPage });
+const trainingCourseDetailRoute = createRoute({ getParentRoute: () => appLayout, path: "/training/courses/$id", component: TrainingCourseDetailPage });
+const trainingCourseCompletionsRoute = createRoute({ getParentRoute: () => appLayout, path: "/training/courses/$id/completions", component: TrainingCourseCompletionsPage });
+const trainingCourseEvaluationsRoute = createRoute({ getParentRoute: () => appLayout, path: "/training/courses/$id/evaluations", component: TrainingCourseEvaluationsPage });
+const trainingCoursePresentRoute = createRoute({ getParentRoute: () => appLayout, path: "/training/courses/$id/present", component: TrainingCoursePresentPage });
+const trainingCredentialDesignsRoute = createRoute({ getParentRoute: () => appLayout, path: "/training/credential-designs", component: TrainingCredentialDesignsPage });
+const trainingFlowsRoute = createRoute({ getParentRoute: () => appLayout, path: "/training/flows", component: TrainingFlowsPage });
+const trainingLearnRoute = createRoute({ getParentRoute: () => appLayout, path: "/training/learn", component: TrainingLearnPage });
+const trainingLearnCourseRoute = createRoute({ getParentRoute: () => appLayout, path: "/training/learn/$courseId", component: TrainingLearnCoursePage });
+const trainingLibraryRoute = createRoute({ getParentRoute: () => appLayout, path: "/training/library", component: TrainingLibraryPage });
+const trainingLibraryDetailRoute = createRoute({ getParentRoute: () => appLayout, path: "/training/library/$id", component: TrainingLibraryDetailPage });
+const trainingManageRoute = createRoute({ getParentRoute: () => appLayout, path: "/training/manage", component: TrainingManagePage });
+const trainingRecordsRoute = createRoute({ getParentRoute: () => appLayout, path: "/training/records", component: TrainingRecordsPage });
+const trainingRecordDetailRoute = createRoute({ getParentRoute: () => appLayout, path: "/training/records/$id", component: TrainingRecordDetailPage });
+const trainingSkillsRoute = createRoute({ getParentRoute: () => appLayout, path: "/training/skills", component: TrainingSkillsPage });
+const trainingSkillDetailRoute = createRoute({ getParentRoute: () => appLayout, path: "/training/skills/$id", component: TrainingSkillDetailPage });
+const trainingSkillTypesRoute = createRoute({ getParentRoute: () => appLayout, path: "/training/skills/types", component: TrainingSkillTypesPage });
+const trainingSkillTypeDetailRoute = createRoute({ getParentRoute: () => appLayout, path: "/training/skills/types/$id", component: TrainingSkillTypeDetailPage });
+
+/* ---------------- B2-4 — ppe (13 rute, URL identik) ----------------------- */
+const ppeRoute = createRoute({ getParentRoute: () => appLayout, path: "/ppe", component: PpePage });
+const ppeNewRoute = createRoute({ getParentRoute: () => appLayout, path: "/ppe/new", component: PpeNewPage });
+const ppeDetailRoute = createRoute({ getParentRoute: () => appLayout, path: "/ppe/$id", component: PpeDetailPage });
+const ppeBanksRoute = createRoute({ getParentRoute: () => appLayout, path: "/ppe/banks", component: PpeBanksPage });
+const ppeBankDetailRoute = createRoute({ getParentRoute: () => appLayout, path: "/ppe/banks/$id", component: PpeBankDetailPage });
+const ppeCustomFieldsRoute = createRoute({ getParentRoute: () => appLayout, path: "/ppe/custom-fields", component: PpeCustomFieldsPage });
+const ppeFlowsRoute = createRoute({ getParentRoute: () => appLayout, path: "/ppe/flows", component: PpeFlowsPage });
+const ppeInspectionsRoute = createRoute({ getParentRoute: () => appLayout, path: "/ppe/inspections", component: PpeInspectionsPage });
+const ppeIssueRoute = createRoute({ getParentRoute: () => appLayout, path: "/ppe/issue", component: PpeIssuePage });
+const ppeManageRoute = createRoute({ getParentRoute: () => appLayout, path: "/ppe/manage", component: PpeManagePage });
+const ppeTypesRoute = createRoute({ getParentRoute: () => appLayout, path: "/ppe/types", component: PpeTypesPage });
+const ppeTypeDetailRoute = createRoute({ getParentRoute: () => appLayout, path: "/ppe/types/$id", component: PpeTypeDetailPage });
+const ppeTypeNewRoute = createRoute({ getParentRoute: () => appLayout, path: "/ppe/types/new", component: PpeTypeNewPage });
+
 const routeTree = rootRoute.addChildren([
   indexRoute,
   loginRoute,
@@ -462,6 +591,69 @@ const routeTree = rootRoute.addChildren([
     locationUnitsRoute,
     locationCustomFieldsRoute,
     locationManageRoute,
+    // B2-4 — people (17)
+    peopleRoute,
+    personDetailRoute,
+    personNewRoute,
+    peopleBadgeDesignRoute,
+    peopleCrewsRoute,
+    peopleCustomFieldsRoute,
+    peopleDepartmentsRoute,
+    peopleGroupsRoute,
+    peopleGroupDetailRoute,
+    peopleManageRoute,
+    peopleOrgChartRoute,
+    peopleTitlesRoute,
+    peopleTitleDetailRoute,
+    peopleTitlePdfRoute,
+    peopleTitleTasksRoute,
+    peopleTitleNewRoute,
+    peopleTradesRoute,
+    // B2-4 — training (30)
+    trainingRoute,
+    trainingAssessmentsRoute,
+    trainingAssessmentDetailRoute,
+    trainingAssessmentCertificateRoute,
+    trainingAssessmentTypesRoute,
+    trainingAssessmentTypeDetailRoute,
+    trainingAuthoritiesRoute,
+    trainingAuthorityDetailRoute,
+    trainingClassesRoute,
+    trainingClassDetailRoute,
+    trainingClassCalendarRoute,
+    trainingClassFlowsRoute,
+    trainingCoursesRoute,
+    trainingCourseDetailRoute,
+    trainingCourseCompletionsRoute,
+    trainingCourseEvaluationsRoute,
+    trainingCoursePresentRoute,
+    trainingCredentialDesignsRoute,
+    trainingFlowsRoute,
+    trainingLearnRoute,
+    trainingLearnCourseRoute,
+    trainingLibraryRoute,
+    trainingLibraryDetailRoute,
+    trainingManageRoute,
+    trainingRecordsRoute,
+    trainingRecordDetailRoute,
+    trainingSkillsRoute,
+    trainingSkillDetailRoute,
+    trainingSkillTypesRoute,
+    trainingSkillTypeDetailRoute,
+    // B2-4 — ppe (13)
+    ppeRoute,
+    ppeNewRoute,
+    ppeDetailRoute,
+    ppeBanksRoute,
+    ppeBankDetailRoute,
+    ppeCustomFieldsRoute,
+    ppeFlowsRoute,
+    ppeInspectionsRoute,
+    ppeIssueRoute,
+    ppeManageRoute,
+    ppeTypesRoute,
+    ppeTypeDetailRoute,
+    ppeTypeNewRoute,
   ]),
 ]);
 

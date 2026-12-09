@@ -1,0 +1,43 @@
+/* Nathara HSE — stylesheet SPA statis. Brand #1B2B4A / teal. */
+:root {
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  color: #0f172a;
+  background: #f8fafc;
+  font-synthesis: none;
+}
+* { box-sizing: border-box; }
+body { margin: 0; min-height: 100vh; }
+a { color: #0f766e; }
+.page { max-width: 44rem; margin: 3rem auto; padding: 0 1.25rem; }
+.card {
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 0.75rem;
+  padding: 1.5rem;
+  box-shadow: 0 1px 2px rgb(15 23 42 / 0.05);
+}
+h1 { font-size: 1.4rem; margin: 0 0 0.75rem; color: #1b2b4a; }
+p { line-height: 1.6; }
+.muted { color: #64748b; font-size: 0.875rem; }
+.btn {
+  display: inline-block;
+  border: 0;
+  border-radius: 0.5rem;
+  background: #0f766e;
+  color: #fff;
+  padding: 0.65rem 1.1rem;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: none;
+}
+.btn:hover { background: #115e59; }
+.brand { font-weight: 700; color: #1b2b4a; }
+.app-shell { min-height: 100vh; }
+.app-header {
+  background: #1b2b4a;
+  color: #fff;
+  padding: 0.85rem 1.25rem;
+}
+.app-header .brand { color: #fff; }
+.app-main { max-width: 64rem; margin: 0 auto; padding: 1.5rem 1.25rem; }

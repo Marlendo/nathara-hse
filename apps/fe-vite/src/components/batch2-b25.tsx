@@ -508,7 +508,7 @@ export function DocumentDetailPage() {
 }
 export function DocumentEditorPage() {
   const params = useParams({ strict: false }) as { id?: string };
-  return <ModulePage title="Document editor" description={`Editor Collabora/WOPI untuk dokumen ${str(params.id)} menyusul pada batch WOPI; master tetap dapat diunduh lewat BE.`} back={`/documents/${params.id ?? ""}`} nav={DOC_NAV} extra={<DownloadLinks id={params.id ?? ""} />} />;
+  return <ModulePage title="Document editor" description="Editor Collabora/WOPI memakai kredensial yang dibuat BE (server-side); master tetap dapat diunduh lewat BE." back={`/documents/${params.id ?? ""}`} nav={DOC_NAV} extra={<section className="card space-y-3"><a className="btn" href={`/wopi/files/${params.id ?? ""}`}>Buka editor</a><DownloadLinks id={params.id ?? ""} /></section>} />;
 }
 export function DocumentReadPage() {
   const params = useParams({ strict: false }) as { id?: string };

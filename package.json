@@ -8,12 +8,10 @@
     "node": ">=24.18.0 <25"
   },
   "scripts": {
-    "build": "turbo run build",
-    "dev": "turbo run dev --parallel",
-    "lint": "turbo run lint",
+    "build": "bun run --cwd apps/fe-vite build",
+    "dev": "bun run --cwd apps/be-hono dev",
     "deadcode:check": "knip --treat-config-hints-as-errors",
-    "typecheck": "turbo run typecheck",
-    "test": "turbo run test",
+    "typecheck": "bun run --cwd apps/fe-vite typecheck && bun run --cwd apps/be-hono typecheck",
     "db:generate": "bun --filter @beaconhs/db generate",
     "db:migrate": "bun --filter @beaconhs/db migrate",
     "db:push": "bun --filter @beaconhs/db push",
@@ -21,15 +19,13 @@
     "db:studio": "bun --filter @beaconhs/db studio",
     "db:seed": "bun --filter @beaconhs/db seed",
     "format": "prettier --write \"**/*.{ts,tsx,md,json}\"",
-    "format:check": "prettier --check \"**/*.{ts,tsx,md,json}\"",
-    "clean": "turbo run clean && rm -rf node_modules"
+    "format:check": "prettier --check \"**/*.{ts,tsx,md,json}\""
   },
   "devDependencies": {
     "@types/node": "^24.13.2",
     "knip": "^6.27.0",
     "prettier": "^3.9.5",
     "prettier-plugin-tailwindcss": "^0.8.0",
-    "turbo": "^2.10.5",
     "typescript": "^6.0.3"
   },
   "workspaces": [
@@ -40,9 +36,7 @@
   ],
   "overrides": {
     "@excalidraw/excalidraw@0.18.1>sass": "-",
-    "next@16.4.1>sass": "-",
     "pdfjs-dist@4.10.38>@napi-rs/canvas": "-",
-    "vite@8.1.6>sass": "-",
     "katex@0.16.47": "0.18.2",
     "postcss-selector-parser@6.0.10": "7.1.7",
     "vue@3.5.39": "3.5.42",
@@ -61,7 +55,6 @@
   "patchedDependencies": {
     "@braedonsaunders/appkit-reports@2.0.1": "patches/@braedonsaunders__appkit-reports@2.0.1.patch",
     "@braedonsaunders/appkit-pdf@0.7.0": "patches/@braedonsaunders__appkit-pdf@0.7.0.patch",
-    "next@16.4.1": "patches/next@16.4.1.patch",
     "pagedjs@0.4.3": "patches/pagedjs@0.4.3.patch"
   }
 }

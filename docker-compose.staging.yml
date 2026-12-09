@@ -2,7 +2,7 @@
 # dipakai dengan:
 #   docker compose --env-file .env.staging -f docker-compose.staging.yml up -d
 #
-# Fase B (OVERRIDE human "saya yakin"): web → cluster SHARED
+# Fase B (OVERRIDE human "saya yakin"): app → cluster SHARED
 # `staging-postgres-18:5432/hse` via network external `staging-shared`
 # (pola Safe Campus 4c98a2f). Service `postgres` lokal DIHAPUS dari file ini
 # (container+volume lama hse-postgres:5434 SENGAJA tidak dikelola lagi di sini
@@ -11,9 +11,11 @@
 # Beda dari docker-compose.yml (dev/upstream):
 # - container beaconhs-* → hse-* (rebrand operator, SA-HSE FINAL)
 # - minio host ports 9100/9101 (9000 dipakai portainer di mesin ini)
-# - web: image dari Dockerfile repo (build terpisah), gabung siakad-network
-#   agar nginx staging bisa proxy smk3.nathara.ac.id → http://hse-web:3000
-# Scope dikunci: JANGAN pruning service; JANGAN ubah docker-compose.yml dev.
+# - FE statis Vite disajikan nginx dari /var/www/hse (bukan service compose).
+# - service `web` (Next lawas) DIHAPUS di FULL CLEAN B2-8. Container `hse-web`
+#   yang sedang Up SENGAJA dibiarkan sampai smoketest penuh + QA human PASS;
+#   stop/remove = wewenang DevOps pasca-QA (TANPA -v).
+# Scope dikunci: JANGAN ubah docker-compose.yml dev / infra sentral.
 name: hse-staging
 
 services:
@@ -21,67 +23,60 @@ services:
   # hse-postgres-data) tetap HIDUP di luar file ini. Jangan definisikan ulang
   # di sini agar `up/down` compose tidak pernah menyentuhnya.
 
-  web:
+  # Nathara HSE BE — Hono 5 di runtime Bun (SA-HSE-0011 §9/§11.6).
+  # App SAJA: TANPA postgres/redis/minio per-app; reuse `staging-shared`.
+  # `hse-web` lama TETAP Up sampai QA human PASS — JANGAN stop dari repo ini.
+  hse-api:
     build:
       context: .
-      dockerfile: Dockerfile
-      target: web
-      args:
-        DEPLOYMENT_VERSION: ${HSE_DEPLOYMENT_SHA:?set HSE_DEPLOYMENT_SHA=git rev-parse HEAD}
-      secrets:
-        - next_server_actions_key
-    image: hse-web:staging
-    container_name: hse-web
+      dockerfile: apps/be-hono/Dockerfile
+    image: hse-api:staging
+    container_name: hse-api
+    working_dir: /app/apps/be-hono
     environment:
-      APP_ROLE: web
       NODE_ENV: production
-      HOSTNAME: 0.0.0.0
-      PORT: '3000'
+      PORT: '4000'
       APP_VERSION: ${APP_VERSION:-staging}
-      # Fase B: DB = cluster SHARED staging-postgres-18 (DB hse).
-      # Password HSE_SHARED_* disalin runtime dari /home/marlendo/staging/docker/.env.
+      APP_URL: ${APP_URL:?wajib}
+      # DB/Redis SENTRAL (check-dulu sudah hijau) — password dari file VPS 600.
       DATABASE_URL: postgresql://hse_app:${HSE_SHARED_DB_APP_PASSWORD:?wajib}@staging-postgres-18:5432/hse
       SUPERADMIN_DATABASE_URL: postgresql://hse_super:${HSE_SHARED_DB_SUPER_PASSWORD:?wajib}@staging-postgres-18:5432/hse
       REDIS_URL: ${HSE_RUNTIME_REDIS_URL:?wajib}
-      HSE_APP_SECRET: ${HSE_APP_SECRET:?wajib}
-      HSE_INVITE_SECRET: ${HSE_INVITE_SECRET:?wajib}
-      ATTACHMENT_CAPABILITY_SECRET: ${ATTACHMENT_CAPABILITY_SECRET:?wajib}
-      APP_URL: ${APP_URL:?wajib}
+      # SSO prod (B) — file-to-file via .env.staging 600. Callback = path lama
+      # (putusan PM; NOL registrasi endpoint baru di IdP).
+      SSO_AUTHORIZATION_URL: ${SSO_AUTHORIZATION_URL:?wajib}
+      SSO_TOKEN_URL: ${SSO_TOKEN_URL:?wajib}
+      SSO_LOGOUT_URL: ${SSO_LOGOUT_URL:?wajib}
+      SSO_CALLBACK_URL: ${SSO_CALLBACK_URL:?wajib — path lama, putusan PM}
       SUPABASE_URL: ${SUPABASE_URL:-https://api.nathara.ac.id}
-      SUPABASE_ANON_KEY: ${SUPABASE_ANON_KEY:?wajib — minta ke PM/human, jangan karang}
+      SUPABASE_ANON_KEY: ${SUPABASE_ANON_KEY:?wajib — anon BE-only, file VPS 600}
+      HSE_APP_SECRET: ${HSE_APP_SECRET:?wajib — minimal 32 char, file VPS 600}
       COLLABORA_URL: ${COLLABORA_URL:-}
       COLLABORA_WOPI_URL: ${COLLABORA_WOPI_URL:-}
-      # R2 runtime (Cloudflare R2 PROD, bucket nathara-hse) — follow-up G-R2-RUNTIME:
-      # nilai dari .env.staging (file-to-file Fase 2a), diteruskan via interpolasi.
-      R2_ENDPOINT: ${R2_ENDPOINT:?wajib — R2 copy Fase 2a}
+      R2_ENDPOINT: ${R2_ENDPOINT:?wajib — R2 nathara-hse}
       R2_ACCOUNT_ID: ${R2_ACCOUNT_ID:-}
-      R2_ACCESS_KEY_ID: ${R2_ACCESS_KEY_ID:?wajib — R2 copy Fase 2a}
-      R2_SECRET_ACCESS_KEY: ${R2_SECRET_ACCESS_KEY:?wajib — R2 copy Fase 2a}
+      R2_ACCESS_KEY_ID: ${R2_ACCESS_KEY_ID:?wajib — R2 nathara-hse}
+      R2_SECRET_ACCESS_KEY: ${R2_SECRET_ACCESS_KEY:?wajib — R2 nathara-hse}
       R2_BUCKET: ${R2_BUCKET:-nathara-hse}
       R2_PRIVATE_BUCKET_CONFIRMED: ${R2_PRIVATE_BUCKET_CONFIRMED:-false}
       R2_PUBLIC_URL: ${R2_PUBLIC_URL:-}
-    networks:
-      - hse-staging
-      - siakad-network
-      - staging-shared
+    expose:
+      - '4000'
     healthcheck:
-      test: ['CMD', 'curl', '--fail', '--silent', 'http://127.0.0.1:3000/api/health/ready']
+      test: ["CMD", "bun", "-e", "const r=await fetch('http://127.0.0.1:4000/v1/health'); process.exit(r.ok?0:1)"]
       interval: 15s
       timeout: 5s
       retries: 5
-      start_period: 60s
+      start_period: 30s
     restart: unless-stopped
+    networks:
+      - hse-staging
+      - staging-shared
 
 networks:
   hse-staging:
-  siakad-network:
-    external: true
   staging-shared:
     external: true
-
-secrets:
-  next_server_actions_key:
-    file: ./secrets/next_server_actions_key
 
 volumes:
   hse-postgres-data:

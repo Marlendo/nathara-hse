@@ -315,6 +315,8 @@ import {
   SafeDistancePrintPage,
   ToolsPage,
 } from "./components/batch2-b27";
+// B2-8 — viewer WOPI tipis + stub fail-closed invite/verify/kiosk.
+import { FailClosedPage, WopiViewerPage } from "./components/batch2-b28";
 
 async function requireSsoSession(): Promise<void> {
   const { status } = await fetchMe();
@@ -379,16 +381,30 @@ const dead = (path: string) =>
     path,
     component: DeadUiPage,
   });
+const closed = (path: string, title: string, description: string) =>
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path,
+    component: () => <FailClosedPage title={title} description={description} />,
+  });
 const ssoLinkRoute = dead("/sso/link");
 const authContinueRoute = dead("/auth/continue");
-const inviteAcceptRoute = dead("/invite/accept");
-const inviteTokenRoute = dead("/invite/$token");
-const verifyRoute = dead("/verify");
-const verifyPersonRoute = dead("/verify/person");
-const verifyTokenRoute = dead("/verify/$token");
-const kioskRoute = dead("/kiosk");
-const equipmentKioskRoute = dead("/equipment-kiosk");
-const wopiRoute = dead("/wopi/files/$fileId");
+const INVITE_CLOSED = "Undangan tidak tersedia. Semua akses Nathara HSE memakai SSO.";
+const VERIFY_CLOSED = "Verifikasi publik tidak tersedia. Semua akses Nathara HSE memakai SSO.";
+const KIOSK_CLOSED = "Kiosk tidak tersedia. Semua akses Nathara HSE memakai SSO.";
+const inviteAcceptRoute = closed("/invite/accept", "Undangan tidak tersedia", INVITE_CLOSED);
+const inviteStatusRoute = closed("/invite/status", "Undangan tidak tersedia", INVITE_CLOSED);
+const inviteGrantRoute = closed("/invite/$grant", "Undangan tidak tersedia", INVITE_CLOSED);
+const verifyRoute = closed("/verify", "Verifikasi tidak tersedia", VERIFY_CLOSED);
+const verifyPersonRoute = closed("/verify/person", "Verifikasi tidak tersedia", VERIFY_CLOSED);
+const verifyCodeRoute = closed("/verify/$code", "Verifikasi tidak tersedia", VERIFY_CLOSED);
+const kioskRoute = closed("/kiosk", "Kiosk tidak tersedia", KIOSK_CLOSED);
+const equipmentKioskRoute = closed("/equipment-kiosk", "Kiosk tidak tersedia", KIOSK_CLOSED);
+const wopiRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/wopi/files/$fileId",
+  component: WopiViewerPage,
+});
 
 /* ---------------- (app)/* — pathless layout + guard ---------------- */
 const appLayout = createRoute({
@@ -781,10 +797,11 @@ const routeTree = rootRoute.addChildren([
   ssoLinkRoute,
   authContinueRoute,
   inviteAcceptRoute,
-  inviteTokenRoute,
+  inviteStatusRoute,
+  inviteGrantRoute,
   verifyRoute,
   verifyPersonRoute,
-  verifyTokenRoute,
+  verifyCodeRoute,
   kioskRoute,
   equipmentKioskRoute,
   wopiRoute,

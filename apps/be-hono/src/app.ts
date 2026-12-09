@@ -9,7 +9,13 @@ import { entityDiscovery } from "./lib/entity-registry";
 // B2-7 — modul sisa + AI-gate OFF (handler statis SEBELUM `/:entity`).
 import { appsDraftRoutes } from "./routes/apps-draft";
 import { assistantRoutes } from "./routes/assistant";
+// B2-8 — kompat fail-closed + WOPI server-side + manifest/favicon (SA-0012 §6).
+import { compatRoutes } from "./routes/compat";
 import { fillRoutes } from "./routes/fill";
+import { inviteRoutes } from "./routes/invite";
+import { kioskRoutes } from "./routes/kiosk";
+import { verifyRoutes } from "./routes/verify";
+import { wopiRoutes, wopiSessionRoutes } from "./routes/wopi";
 import { errorResponse, type ErrorStatus } from "./lib/errors";
 import { requestContext } from "./middlewares/request";
 import { authRoutes } from "./routes/auth";
@@ -93,6 +99,13 @@ app.route("/v1", exportSpecialRoutes);
 app.route("/v1", assistantRoutes);
 app.route("/v1", appsDraftRoutes);
 app.route("/v1", fillRoutes);
+// B2-8 — session token WOPI (STATIS SEBELUM generik `/:entity`).
+app.route("/v1", wopiSessionRoutes); // POST /wopi/session — token CUMAN di BE
+app.route("/wopi", wopiRoutes); // server-to-server Collabora (401/404/503 jujur)
+app.route("/invite", inviteRoutes); // 404 jujur — TANPA grant/PIN lokal
+app.route("/verify", verifyRoutes); // 404 jujur — TANPA token verifikasi lokal
+app.route("/", kioskRoutes); // 404 jujur — TANPA kiosk PIN/session lokal
+app.route("/", compatRoutes); // manifest.webmanifest + favicon.ico compat
 app.route("/v1", entityRoutes); // GENERIK TERAKHIR: /:entity, /:entity/:id
 
 app.notFound((c) => errorResponse(c, 404, "not_found", "Tidak ditemukan."));

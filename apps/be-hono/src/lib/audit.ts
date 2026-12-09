@@ -17,6 +17,25 @@ export function auditReject(
   console.warn(`[${parts.join(" ")}]`);
 }
 
+/**
+ * B2-5 — audit ekspor/unduh (kontrak lama `action: 'export'`). Hanya
+ * menerima label/id yang sudah disanitasi — TIDAK ada filename/token/secret
+ * atau isi dokumen yang masuk log.
+ */
+export function auditDocumentExport(action: "master" | "version", id: string, versionId?: string): void {
+  const safeId = /^[A-Za-z0-9-]{1,64}$/.test(id) ? id : "unknown";
+  const safeVersion = versionId && /^[A-Za-z0-9-]{1,64}$/.test(versionId) ? versionId : null;
+  const parts = [
+    "hse-api",
+    "audit",
+    "entity=document",
+    `action=export-${safeCode(action)}`,
+    `id=${safeId}`,
+  ];
+  if (safeVersion) parts.push(`version=${safeVersion}`);
+  console.log(`[${parts.join(" ")}]`);
+}
+
 export function auditSsoEvent(
   event: "sso.login.success" | "sso.login.denied",
   detail: { reason?: string } = {},

@@ -3,6 +3,7 @@
  * incidents → corrective-actions → hazard-assessments (+ signatures);
  * B2-3: inspections → equipment → locations;
  * B2-4: people → training → ppe (+ badge read non-PDF).
+ * B2-5: documents → compliance → journals → reports (+ master/download R2).
  *
  * Kontrak method/body/query TETAP vs `apps/web/src/lib/api/write.ts`
  * (`incidentCreate`, `incidentPatch`, `correctiveActionCreate`,
@@ -362,6 +363,150 @@ export const ppeItemWriteSchema = z.looseObject({
   metadata: z.looseObject({}).optional(),
 });
 
+/* ---------------------------------------------------------------- documents */
+/**
+ * B2-5 — kolom `documents` (schema `documents.ts`). `status` mengikuti enum
+ * `document_status`; field tanggal memakai format `date` Postgres (YYYY-MM-DD).
+ * `sourceAttachmentId` adalah master DOCX — download-nya ada di modul
+ * `document-downloads.ts` (permission `documents.manage`).
+ */
+export const DOCUMENT_STATUSES = ["draft", "published", "archived", "under_review"] as const;
+
+export const documentWriteSchema = z.looseObject({
+  key: text(240).optional(),
+  title: text(240).optional(),
+  description: nullableText(5000),
+  typeId: uuid.nullish(),
+  categoryId: uuid.nullish(),
+  status: z.enum(DOCUMENT_STATUSES).optional(),
+  ownerTenantUserId: uuid.nullish(),
+  reviewFrequencyMonths: z.number().int().min(0).max(1200).nullish(),
+  nextReviewOn: isoDate.nullish(),
+  headerIssuedOn: isoDate.nullish(),
+  headerRevisedOn: isoDate.nullish(),
+  headerApprovedBy: nullableText(240),
+  headerVersionLabel: nullableText(120),
+  sourceAttachmentId: uuid.nullish(),
+});
+
+/* --------------------------------------------------------------- compliance */
+/** B2-5 — `compliance_obligations`. Enum mengikuti `compliance.ts` persis. */
+export const COMPLIANCE_SOURCE_MODULES = [
+  "inspection",
+  "document",
+  "training",
+  "form",
+  "journal",
+  "cert_requirement",
+  "skill_requirement",
+  "ppe_inspection",
+  "job_title_signoff",
+  "corrective_action",
+  "hazard_assessment",
+] as const;
+export const COMPLIANCE_SUBJECT_KINDS = ["per_person", "per_record", "per_task"] as const;
+export const COMPLIANCE_RECURRENCE_KINDS = [
+  "one_time",
+  "frequency",
+  "cron",
+  "expiry",
+  "event",
+] as const;
+export const COMPLIANCE_STATUSES = ["active", "paused", "archived"] as const;
+
+export const complianceObligationWriteSchema = z.looseObject({
+  sourceModule: z.enum(COMPLIANCE_SOURCE_MODULES).optional(),
+  subjectKind: z.enum(COMPLIANCE_SUBJECT_KINDS).optional(),
+  title: text(240).optional(),
+  notes: nullableText(5000),
+  workerType: z.enum(["all", "employee", "contractor"]).optional(),
+  status: z.enum(COMPLIANCE_STATUSES).optional(),
+  targetRef: z.looseObject({}).optional(),
+  recurrence: z.looseObject({}).optional(),
+  recurrenceKind: z.enum(COMPLIANCE_RECURRENCE_KINDS).optional(),
+  lastScannedAt: z.coerce.date().optional(),
+  nextDueAt: z.coerce.date().optional(),
+  sourceKey: nullableText(240),
+  sourceId: uuid.nullish(),
+  createdByTenantUserId: uuid.nullish(),
+});
+
+/* ----------------------------------------------------------------- journals */
+/** B2-5 — `journal_entries` (definition + status mengikuti `journals.ts`). */
+export const JOURNAL_DEFINITIONS = ["worker", "supervisor"] as const;
+export const JOURNAL_STATUSES = ["draft", "submitted", "archived"] as const;
+
+export const journalEntryWriteSchema = z.looseObject({
+  reference: text(120).optional(),
+  personId: uuid.nullish(),
+  supervisorPersonId: uuid.nullish(),
+  createdByTenantUserId: uuid.nullish(),
+  entryDate: isoDate.optional(),
+  siteOrgUnitId: uuid.nullish(),
+  definition: z.enum(JOURNAL_DEFINITIONS).optional(),
+  title: nullableText(240),
+  bodyHtml: nullableText(100_000),
+  bodyText: nullableText(100_000),
+  summary: nullableText(5000),
+  status: z.enum(JOURNAL_STATUSES).optional(),
+  weather: z.looseObject({}).nullish(),
+  geo: z.looseObject({}).nullish(),
+  tagsCache: z.array(text(120)).max(200).optional(),
+  aiMeta: z.looseObject({}).optional(),
+  metadata: z.looseObject({}).optional(),
+  submittedAt: z.coerce.date().optional(),
+  lockedAt: z.coerce.date().optional(),
+});
+
+/* ------------------------------------------------------------------ reports */
+/**
+ * B2-5 — `report_definitions` (query/layout = jsonb bebas, divalidasi modul
+ * reports saat eksekusi — edge TIDAK memaksa bentuk agar kontrak lama utuh).
+ */
+export const reportDefinitionWriteSchema = z.looseObject({
+  seedKey: nullableText(240),
+  slug: text(240).optional(),
+  name: text(240).optional(),
+  description: nullableText(5000),
+  category: text(120).optional(),
+  query: z.looseObject({}).optional(),
+  layout: z.looseObject({}).optional(),
+  state: text(40).optional(),
+  tags: z.array(text(120)).max(200).optional(),
+});
+
+/** B2-5 — `report_schedules` (entity baru untuk halaman /reports/schedules). */
+export const reportScheduleWriteSchema = z.looseObject({
+  definitionId: uuid.optional(),
+  name: text(240).optional(),
+  cadence: z.enum(["daily", "weekly", "monthly"]).optional(),
+  repeatEvery: z.number().int().min(1).max(999).optional(),
+  dayOfWeek: z.number().int().min(0).max(6).nullish(),
+  dayOfMonth: z.number().int().min(1).max(31).nullish(),
+  weekOfMonth: z.number().int().min(1).max(5).nullish(),
+  hour: z.number().int().min(0).max(23).optional(),
+  minute: z.number().int().min(0).max(59).optional(),
+  timezone: text(120).optional(),
+  startsOn: isoDate.nullish(),
+  endsOn: isoDate.nullish(),
+  recipientUserIds: z.array(uuid).max(200).optional(),
+  recipientEmails: z.array(z.email()).max(200).optional(),
+  filters: z.looseObject({}).optional(),
+  emailSubject: nullableText(240),
+  emailMessage: nullableText(5000),
+  runAsTenantUserId: uuid.optional(),
+  runAsRoleId: uuid.nullish(),
+  nextRunAt: z.coerce.date().optional(),
+  lastRunAt: z.coerce.date().optional(),
+  active: z.boolean().optional(),
+});
+
+/** B2-5 — query unduh versi dokumen (`?kind=pdf|docx`, `?inline=1`). */
+export const documentDownloadQuery = z.object({
+  kind: z.enum(["pdf", "docx"]).default("pdf"),
+  inline: z.literal("1").optional(),
+});
+
 /** Peta entitas → validator edge. Entitas lain memakai `entityWriteBody` (B2-1). */
 const ENTITY_EDGE_SCHEMAS: Record<string, z.ZodType> = {
   incidents: incidentWriteSchema,
@@ -375,6 +520,13 @@ const ENTITY_EDGE_SCHEMAS: Record<string, z.ZodType> = {
   people: personWriteSchema,
   training: trainingRecordWriteSchema,
   ppe: ppeItemWriteSchema,
+  // B2-5 — dokumen, kepatuhan, jurnal, laporan.
+  documents: documentWriteSchema,
+  compliance: documentWriteSchema, // kontrak lama: /v1/compliance → tabel documents
+  "compliance-obligations": complianceObligationWriteSchema,
+  journals: journalEntryWriteSchema,
+  reports: reportDefinitionWriteSchema,
+  "report-schedules": reportScheduleWriteSchema,
 };
 
 export type BodyValidation = { ok: true } | { ok: false; issues: string[] };

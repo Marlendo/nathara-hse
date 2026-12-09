@@ -11,8 +11,12 @@
  */
 import { and, count, eq, ilike, isNull, or } from "drizzle-orm";
 import {
+  complianceObligations,
   correctiveActions,
+  documentBooks,
+  documentCategories,
   documents,
+  documentTypes,
   equipmentItems,
   hazidAssessments,
   incidents,
@@ -21,10 +25,13 @@ import {
   orgUnits,
   people,
   ppeItems,
+  reportDefinitions,
+  reportRuns,
+  reportSchedules,
   trainingRecords,
 } from "@beaconhs/db/schema";
 import { getDb } from "./db";
-import type { Principal } from "./principal";
+import { tenantIdFor, type Principal } from "./principal";
 
 type AnyTable = any;
 type AnyDb = any;
@@ -89,6 +96,10 @@ const WRITE_PERMISSION: Record<string, string> = {
   people: "people.manage",
   journals: "journals.manage",
   locations: "locations.manage",
+  // B2-5 — entitas baru (reportDefinitions/complianceObligations).
+  "compliance-obligations": "compliance.assign",
+  reports: "reports.builder",
+  "report-schedules": "reports.schedule",
 };
 
 const PATCH_PERMISSION = WRITE_PERMISSION;
@@ -113,6 +124,20 @@ export const ENTITIES: readonly EntityDef[] = [
   def("org-units", "Unit Organisasi", orgUnits, "locations", ["name", "code"]),
   def("hazard-assessments", "Hazard Assessment", hazidAssessments, "hazid", ["reference", "jobScope"]),
   def("corrective-actions", "Corrective Action", correctiveActions, "corrective_actions", ["reference", "title"]),
+  // B2-5 — compliance/journals/reports. `compliance` di atas TETAP memetakan
+  // tabel `documents` (kontrak API publik lama, SA-0012 §5). Entity baru di
+  // bawah ini dipakai halaman modul, TANPA mengubah kontrak yang sudah ada.
+  def("compliance-obligations", "Kewajiban kepatuhan", complianceObligations, "compliance", [
+    "title",
+    "notes",
+    "sourceKey",
+  ]),
+  def("reports", "Laporan", reportDefinitions, "reports", ["slug", "name", "description"]),
+  def("report-schedules", "Jadwal laporan", reportSchedules, "reports", ["name"]),
+  def("report-runs", "Riwayat laporan", reportRuns, "reports", []),
+  def("document-books", "Buku dokumen", documentBooks, "documents", ["title", "description"]),
+  def("document-types", "Jenis dokumen", documentTypes, "documents", ["key", "name"]),
+  def("document-categories", "Kategori dokumen", documentCategories, "documents", ["name", "description"]),
 ];
 
 const MAP = new Map(ENTITIES.map((e) => [e.key, e]));
@@ -240,7 +265,11 @@ export async function insertEntityRow(
       values[key] = value;
     }
   }
-  if (principal.kind === "apiKey") values.tenantId = principal.tenantId;
+  // B2-5 — session SSO admin/HSE harus menulis ke tenant mapping lokalnya
+  // (kolom tenantId NOT NULL di semua entity B2-5). API-key tetap memakai
+  // tenant milik key — kontrak lama tidak berubah.
+  const tenantId = await tenantIdFor(principal);
+  if (rawColumn(entity.table, "tenantId") && tenantId) values.tenantId = tenantId;
   const [row] = await db.insert(entity.table).values(values).returning();
   return safeRow(row);
 }

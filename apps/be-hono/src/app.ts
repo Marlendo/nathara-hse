@@ -15,6 +15,7 @@ import { meRoutes } from "./routes/me";
 // B2-1 — modul bisnis (SA-HSE-0012). Urutan: static SEBELUM generik `/:entity`.
 import { attachmentRoutes } from "./routes/v1/attachments";
 import { diagnosticRoutes } from "./routes/v1/diagnostics";
+import { documentDownloadRoutes } from "./routes/v1/document-downloads";
 import { domainEventRoutes } from "./routes/v1/domain-events";
 import { entityRoutes } from "./routes/v1/entity";
 import { equipmentLabelRoutes } from "./routes/v1/equipment-labels";
@@ -74,6 +75,8 @@ app.route("/v1/hazard-assessments", hazardSignatureRoutes); // GET "/:id/signatu
 app.route("/v1/equipment/qr", equipmentLabelRoutes); // GET "/labels"
 // B2-4 — STATIS SEBELUM generik: GET /v1/people/:id/badge (read JSON, non-PDF).
 app.route("/v1/people", peopleBadgeRoutes); // GET "/:id/badge"
+// B2-5 — STATIS SEBELUM generik: master + versi/download (R2 via BE).
+app.route("/v1/documents", documentDownloadRoutes);
 app.route("/v1", entityRoutes); // GENERIK TERAKHIR: /:entity, /:entity/:id
 
 app.notFound((c) => errorResponse(c, 404, "not_found", "Tidak ditemukan."));

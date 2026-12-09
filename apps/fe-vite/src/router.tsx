@@ -185,6 +185,51 @@ import {
   PpeTypeDetailPage,
   PpeTypeNewPage,
 } from "./components/batch2-b24";
+// B2-5 — 42 halaman documents (16) + compliance (8) + journals (6) + reports (12).
+import {
+  DocumentsPage,
+  DocumentManagePage,
+  DocumentDetailPage,
+  DocumentEditorPage,
+  DocumentReadPage,
+  DocumentSignOffPage,
+  DocumentVersionChangesPage,
+  DocumentBooksPage,
+  DocumentBookDetailPage,
+  DocumentCategoriesPage,
+  DocumentFlowsPage,
+  DocumentManagementReviewsPage,
+  DocumentManagementReviewDetailPage,
+  DocumentManagementReviewFlowsPage,
+  DocumentSignOffSessionPage,
+  DocumentTypesPage,
+  CompliancePage,
+  ComplianceObligationsPage,
+  ComplianceAgingPage,
+  ComplianceExpiringPage,
+  ComplianceByPersonPage,
+  ComplianceMinePage,
+  ComplianceObligationDetailPage,
+  ComplianceObligationHistoryPage,
+  JournalsPage,
+  JournalRecordsPage,
+  JournalManagePage,
+  JournalDetailPage,
+  JournalTagsPage,
+  JournalFlowsPage,
+  ReportsPage,
+  ReportDefinitionsPage,
+  ReportDefinitionNewPage,
+  ReportDefinitionDetailPage,
+  ReportDefinitionEditPage,
+  ReportSchedulesPage,
+  ReportScheduleDetailPage,
+  ReportScheduleRunDetailPage,
+  ReportBriefsPage,
+  ReportBriefDetailPage,
+  ReportBriefNewPage,
+  ReportBriefRunDetailPage,
+} from "./components/batch2-b25";
 
 async function requireSsoSession(): Promise<void> {
   const { status } = await fetchMe();
@@ -473,6 +518,56 @@ const ppeTypesRoute = createRoute({ getParentRoute: () => appLayout, path: "/ppe
 const ppeTypeDetailRoute = createRoute({ getParentRoute: () => appLayout, path: "/ppe/types/$id", component: PpeTypeDetailPage });
 const ppeTypeNewRoute = createRoute({ getParentRoute: () => appLayout, path: "/ppe/types/new", component: PpeTypeNewPage });
 
+/* ---------------- B2-5 — documents (16 rute, URL identik) ----------------- */
+const documentsRoute = createRoute({ getParentRoute: () => appLayout, path: "/documents", component: DocumentsPage });
+const documentDetailRoute = createRoute({ getParentRoute: () => appLayout, path: "/documents/$id", component: DocumentDetailPage });
+const documentEditorRoute = createRoute({ getParentRoute: () => appLayout, path: "/documents/$id/editor", component: DocumentEditorPage });
+const documentReadRoute = createRoute({ getParentRoute: () => appLayout, path: "/documents/$id/read", component: DocumentReadPage });
+const documentSignOffRoute = createRoute({ getParentRoute: () => appLayout, path: "/documents/$id/sign-off", component: DocumentSignOffPage });
+const documentVersionChangesRoute = createRoute({ getParentRoute: () => appLayout, path: "/documents/$id/versions/$versionId/changes", component: DocumentVersionChangesPage });
+const documentBooksRoute = createRoute({ getParentRoute: () => appLayout, path: "/documents/books", component: DocumentBooksPage });
+const documentBookDetailRoute = createRoute({ getParentRoute: () => appLayout, path: "/documents/books/$id", component: DocumentBookDetailPage });
+const documentCategoriesRoute = createRoute({ getParentRoute: () => appLayout, path: "/documents/categories", component: DocumentCategoriesPage });
+const documentFlowsRoute = createRoute({ getParentRoute: () => appLayout, path: "/documents/flows", component: DocumentFlowsPage });
+const documentManageRoute = createRoute({ getParentRoute: () => appLayout, path: "/documents/manage", component: DocumentManagePage });
+const documentManagementReviewsRoute = createRoute({ getParentRoute: () => appLayout, path: "/documents/management-reviews", component: DocumentManagementReviewsPage });
+const documentManagementReviewFlowsRoute = createRoute({ getParentRoute: () => appLayout, path: "/documents/management-reviews/flows", component: DocumentManagementReviewFlowsPage });
+const documentManagementReviewDetailRoute = createRoute({ getParentRoute: () => appLayout, path: "/documents/management-reviews/$id", component: DocumentManagementReviewDetailPage });
+const documentSignOffSessionRoute = createRoute({ getParentRoute: () => appLayout, path: "/documents/sign-off-sessions/$sessionId", component: DocumentSignOffSessionPage });
+const documentTypesRoute = createRoute({ getParentRoute: () => appLayout, path: "/documents/types", component: DocumentTypesPage });
+
+/* ---------------- B2-5 — compliance (8 rute, URL identik) ----------------- */
+const complianceRoute = createRoute({ getParentRoute: () => appLayout, path: "/compliance", component: CompliancePage });
+const complianceAgingRoute = createRoute({ getParentRoute: () => appLayout, path: "/compliance/aging", component: ComplianceAgingPage });
+const complianceByPersonRoute = createRoute({ getParentRoute: () => appLayout, path: "/compliance/by-person", component: ComplianceByPersonPage });
+const complianceExpiringRoute = createRoute({ getParentRoute: () => appLayout, path: "/compliance/expiring", component: ComplianceExpiringPage });
+const complianceMineRoute = createRoute({ getParentRoute: () => appLayout, path: "/compliance/mine", component: ComplianceMinePage });
+const complianceObligationsRoute = createRoute({ getParentRoute: () => appLayout, path: "/compliance/obligations", component: ComplianceObligationsPage });
+const complianceObligationDetailRoute = createRoute({ getParentRoute: () => appLayout, path: "/compliance/obligations/$id", component: ComplianceObligationDetailPage });
+const complianceObligationHistoryRoute = createRoute({ getParentRoute: () => appLayout, path: "/compliance/obligations/$id/history", component: ComplianceObligationHistoryPage });
+
+/* ---------------- B2-5 — journals (6 rute, URL identik) ------------------- */
+const journalsRoute = createRoute({ getParentRoute: () => appLayout, path: "/journals", component: JournalsPage });
+const journalFlowsRoute = createRoute({ getParentRoute: () => appLayout, path: "/journals/flows", component: JournalFlowsPage });
+const journalDetailRoute = createRoute({ getParentRoute: () => appLayout, path: "/journals/$id", component: JournalDetailPage });
+const journalManageRoute = createRoute({ getParentRoute: () => appLayout, path: "/journals/manage", component: JournalManagePage });
+const journalRecordsRoute = createRoute({ getParentRoute: () => appLayout, path: "/journals/records", component: JournalRecordsPage });
+const journalTagsRoute = createRoute({ getParentRoute: () => appLayout, path: "/journals/tags", component: JournalTagsPage });
+
+/* ---------------- B2-5 — reports (12 rute, URL identik) ------------------- */
+const reportsRoute = createRoute({ getParentRoute: () => appLayout, path: "/reports", component: ReportsPage });
+const reportBriefsRoute = createRoute({ getParentRoute: () => appLayout, path: "/reports/briefs", component: ReportBriefsPage });
+const reportBriefDetailRoute = createRoute({ getParentRoute: () => appLayout, path: "/reports/briefs/$id", component: ReportBriefDetailPage });
+const reportBriefRunDetailRoute = createRoute({ getParentRoute: () => appLayout, path: "/reports/briefs/$id/runs/$runId", component: ReportBriefRunDetailPage });
+const reportBriefNewRoute = createRoute({ getParentRoute: () => appLayout, path: "/reports/briefs/new", component: ReportBriefNewPage });
+const reportDefinitionsRoute = createRoute({ getParentRoute: () => appLayout, path: "/reports/definitions", component: ReportDefinitionsPage });
+const reportDefinitionDetailRoute = createRoute({ getParentRoute: () => appLayout, path: "/reports/definitions/$id", component: ReportDefinitionDetailPage });
+const reportDefinitionEditRoute = createRoute({ getParentRoute: () => appLayout, path: "/reports/definitions/$id/edit", component: ReportDefinitionEditPage });
+const reportDefinitionNewRoute = createRoute({ getParentRoute: () => appLayout, path: "/reports/definitions/new", component: ReportDefinitionNewPage });
+const reportSchedulesRoute = createRoute({ getParentRoute: () => appLayout, path: "/reports/schedules", component: ReportSchedulesPage });
+const reportScheduleDetailRoute = createRoute({ getParentRoute: () => appLayout, path: "/reports/schedules/$id", component: ReportScheduleDetailPage });
+const reportScheduleRunDetailRoute = createRoute({ getParentRoute: () => appLayout, path: "/reports/schedules/$id/runs/$runId", component: ReportScheduleRunDetailPage });
+
 const routeTree = rootRoute.addChildren([
   indexRoute,
   loginRoute,
@@ -654,6 +749,52 @@ const routeTree = rootRoute.addChildren([
     ppeTypesRoute,
     ppeTypeDetailRoute,
     ppeTypeNewRoute,
+    // B2-5 — documents (16)
+    documentsRoute,
+    documentDetailRoute,
+    documentEditorRoute,
+    documentReadRoute,
+    documentSignOffRoute,
+    documentVersionChangesRoute,
+    documentBooksRoute,
+    documentBookDetailRoute,
+    documentCategoriesRoute,
+    documentFlowsRoute,
+    documentManageRoute,
+    documentManagementReviewsRoute,
+    documentManagementReviewFlowsRoute,
+    documentManagementReviewDetailRoute,
+    documentSignOffSessionRoute,
+    documentTypesRoute,
+    // B2-5 — compliance (8)
+    complianceRoute,
+    complianceAgingRoute,
+    complianceByPersonRoute,
+    complianceExpiringRoute,
+    complianceMineRoute,
+    complianceObligationsRoute,
+    complianceObligationDetailRoute,
+    complianceObligationHistoryRoute,
+    // B2-5 — journals (6)
+    journalsRoute,
+    journalFlowsRoute,
+    journalDetailRoute,
+    journalManageRoute,
+    journalRecordsRoute,
+    journalTagsRoute,
+    // B2-5 — reports (12)
+    reportsRoute,
+    reportBriefsRoute,
+    reportBriefDetailRoute,
+    reportBriefRunDetailRoute,
+    reportBriefNewRoute,
+    reportDefinitionsRoute,
+    reportDefinitionDetailRoute,
+    reportDefinitionEditRoute,
+    reportDefinitionNewRoute,
+    reportSchedulesRoute,
+    reportScheduleDetailRoute,
+    reportScheduleRunDetailRoute,
   ]),
 ]);
 

@@ -17,6 +17,7 @@ import { attachmentRoutes } from "./routes/v1/attachments";
 import { diagnosticRoutes } from "./routes/v1/diagnostics";
 import { domainEventRoutes } from "./routes/v1/domain-events";
 import { entityRoutes } from "./routes/v1/entity";
+import { hazardSignatureRoutes } from "./routes/v1/hazard-signatures";
 import { metaRoutes } from "./routes/v1/meta";
 import { moduleRoutes } from "./routes/v1/modules";
 import { pickerRoutes } from "./routes/v1/picker";
@@ -65,6 +66,8 @@ app.route("/v1/picker-options", pickerRoutes); // GET "/"
 app.route("/v1/records", recordRoutes); // POST "/sync"
 app.route("/v1/diagnostics", diagnosticRoutes); // POST "/"
 app.route("/v1/internal/domain-events", domainEventRoutes); // POST "/:id"
+// B2-2 — STATIS SEBELUM generik `/:entity/:id` (route signatures spesifik).
+app.route("/v1/hazard-assessments", hazardSignatureRoutes); // GET "/:id/signatures"
 app.route("/v1", entityRoutes); // GENERIK TERAKHIR: /:entity, /:entity/:id
 
 app.notFound((c) => errorResponse(c, 404, "not_found", "Tidak ditemukan."));

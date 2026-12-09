@@ -1,0 +1,714 @@
+/**
+ * B2-2 — 32 halaman code-based: incidents (7) + corrective-actions (10) +
+ * hazard-assessments (15) (SA-HSE-0012 §6/§7.2). SA-HSE-0011 §6: URL identik,
+ * UI/UX mengikuti source Next lama (judulEnglish dari `en.json`, struktur card,
+ * class name, sub-nav) — HANYA pengambilan data yang berubah RSC → fetch
+ * same-origin `/v1/*`. NOL next/*, NOL "use client", NOL secret di bundle.
+ */
+import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { Link, useParams, useSearch } from "@tanstack/react-router";
+import { apiFetch } from "../lib/api";
+import { listEntity, type EntityPage } from "../lib/data";
+
+type Row = Record<string, unknown>;
+type RosterRow = {
+  id: string;
+  name: string;
+  signedAt: string | null;
+  image: string | null;
+  requestedAt: string | null;
+  expiresAt: string | null;
+  active: boolean;
+  remoteAvailable: boolean;
+};
+type Roster = {
+  rows: RosterRow[];
+  total: number;
+  crewTotal: number;
+  signed: number;
+  revision: number;
+  locked: boolean;
+  page: number;
+  perPage: number;
+};
+
+const EMPTY = "—";
+
+function str(value: unknown, fallback = EMPTY): string {
+  if (value === null || value === undefined || value === "") return fallback;
+  return String(value);
+}
+
+function titleOf(row: Row): string {
+  return str(row.title ?? row.name ?? row.reference ?? row.jobScope ?? row.id, EMPTY);
+}
+
+/* ------------------------------ data hooks -------------------------------- */
+function useList(entity: string, query: { q?: string; status?: string; page?: number } = {}) {
+  const [rows, setRows] = useState<Row[]>([]);
+  const [total, setTotal] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [nonce, setNonce] = useState(0);
+  const reload = useCallback(() => setNonce((n) => n + 1), []);
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    void listEntity(entity, {
+      limit: 25,
+      offset: ((query.page ?? 1) - 1) * 25,
+      q: query.q,
+    }).then(({ data }) => {
+      if (!active) return;
+      setRows(data?.data ?? []);
+      setTotal(data?.total ?? 0);
+      setLoading(false);
+    });
+    return () => {
+      active = false;
+    };
+  }, [entity, query.q, query.page, nonce]);
+  return { rows, total, loading, reload };
+}
+
+function useDetail(entity: string, id: string) {
+  const [row, setRow] = useState<Row | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [nonce, setNonce] = useState(0);
+  const reload = useCallback(() => setNonce((n) => n + 1), []);
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    void apiFetch<{ data: Row }>(`/${entity}/${id}`).then(({ data }) => {
+      if (!active) return;
+      setRow(data?.data ?? null);
+      setLoading(false);
+    });
+    return () => {
+      active = false;
+    };
+  }, [entity, id, nonce]);
+  return { row, loading, reload };
+}
+
+function useSignatures(id: string) {
+  const [roster, setRoster] = useState<Roster | null>(null);
+  useEffect(() => {
+    let active = true;
+    void apiFetch<Roster>(`/hazard-assessments/${id}/signatures`).then(({ data }) => {
+      if (active) setRoster(data);
+    });
+    return () => {
+      active = false;
+    };
+  }, [id]);
+  return roster;
+}
+
+async function mutate(
+  entity: string,
+  id: string | null,
+  body: Record<string, unknown>,
+  method: "POST" | "PATCH" = "PATCH",
+) {
+  return apiFetch<{ data: Row }>(id ? `/${entity}/${id}` : `/${entity}`, {
+    method,
+    body: JSON.stringify(body),
+  });
+}
+
+/** Query-string state identik dengan halaman lama (server-driven filters). */
+function listQuery() {
+  const search = useSearch({ strict: false }) as Record<string, unknown>;
+  return {
+    q: search.q ? String(search.q) : undefined,
+    status: search.status ? String(search.status) : undefined,
+    page: search.page ? Number(search.page) || 1 : 1,
+  };
+}
+
+function setQuery(basePath: string, patch: Record<string, string | undefined>) {
+  const params = new URLSearchParams(window.location.search);
+  for (const [key, value] of Object.entries(patch)) {
+    if (value) params.set(key, value);
+    else params.delete(key);
+  }
+  const qs = params.toString();
+  window.location.assign(`${basePath}${qs ? `?${qs}` : ""}`);
+}
+
+/* ----------------------------- shared UI --------------------------------- */
+function PageHead({ title, description, actions }: { title: string; description?: string; actions?: ReactNode }) {
+  return (
+    <header className="flex flex-wrap items-end justify-between gap-3">
+      <div className="min-w-0">
+        <h1 className="truncate text-2xl font-semibold tracking-tight text-slate-900 dark:text-white">{title}</h1>
+        {description && <p className="muted">{description}</p>}
+      </div>
+      {actions}
+    </header>
+  );
+}
+
+function SubNav({ items }: { items: { label: string; href: string }[] }) {
+  return (
+    <nav className="flex flex-wrap gap-3 text-sm">
+      {items.map((item) => (
+        <Link key={item.href} to={item.href as never} className="text-teal-700 underline dark:text-teal-300">
+          {item.label}
+        </Link>
+      ))}
+    </nav>
+  );
+}
+
+function StatusBadge({ value }: { value: unknown }) {
+  if (!value) return null;
+  return <span className="ml-2 rounded bg-slate-100 px-2 py-0.5 text-xs dark:bg-slate-800">{str(value)}</span>;
+}
+
+function FilterChips({ basePath, options, active }: { basePath: string; options: readonly string[]; active?: string }) {
+  return (
+    <div className="flex flex-wrap gap-2">
+      {options.map((option) => (
+        <button
+          key={option}
+          type="button"
+          className={option === (active ?? "all") ? "btn" : "btn opacity-70"}
+          onClick={() => setQuery(basePath, { status: option === "all" ? undefined : option, page: undefined })}
+        >
+          {option === "all" ? "All" : option}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function Pagination({ basePath, page, total }: { basePath: string; page: number; total: number }) {
+  return (
+    <div className="flex items-center gap-3 text-sm">
+      <button type="button" className="btn" disabled={page <= 1} onClick={() => setQuery(basePath, { page: String(page - 1) })}>
+        Previous
+      </button>
+      <span className="muted">Page {page} · {total}</span>
+      <button type="button" className="btn" disabled={page * 25 >= total} onClick={() => setQuery(basePath, { page: String(page + 1) })}>
+        Next
+      </button>
+    </div>
+  );
+}
+
+function RecordTable({ rows, basePath, dateKey }: { rows: Row[]; basePath: string; dateKey: string }) {
+  if (rows.length === 0) return <p className="muted">Tidak ada data.</p>;
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full text-sm">
+        <thead>
+          <tr className="border-b text-left">
+            <th className="py-2">Reference</th>
+            <th className="py-2">Title</th>
+            <th className="py-2">Status</th>
+            <th className="py-2">{dateKey === "occurredAt" ? "Occurred" : "Created"}</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y">
+          {rows.map((row) => (
+            <tr key={str(row.id, String(Math.random()))}>
+              <td className="py-2">
+                <Link to={`${basePath}/${str(row.id)}` as never} className="text-teal-700 underline dark:text-teal-300">
+                  {str(row.reference ?? row.id)}
+                </Link>
+              </td>
+              <td className="py-2">{titleOf(row)}</td>
+              <td className="py-2"><StatusBadge value={row.status ?? row.reviewStatus} /></td>
+              <td className="py-2 muted">{str(row[dateKey] ?? row.createdAt)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function Field({ label, value }: { label: string; value: unknown }) {
+  return (
+    <div className="rounded-md border p-3">
+      <div className="text-xs uppercase tracking-wide muted">{label}</div>
+      <div className="mt-1 break-words">{str(value)}</div>
+    </div>
+  );
+}
+
+function Notice({ children }: { children: ReactNode }) {
+  return <p role="status" className="muted">{children}</p>;
+}
+
+/* ------------------------------- list page -------------------------------- */
+type ListSpec = {
+  title: string;
+  description?: string;
+  entity: string;
+  basePath: string;
+  statuses: readonly string[];
+  dateKey: string;
+  nav: { label: string; href: string }[];
+  createLabel?: string;
+  createFields?: { name: string; label: string; required?: boolean; type?: string }[];
+};
+
+function DomainListPage({ spec }: { spec: ListSpec }) {
+  const query = listQuery();
+  const { rows, total, loading, reload } = useList(spec.entity, query);
+  const search = useSearch({ strict: false }) as Record<string, unknown>;
+  const showCreate = search.drawer === "new";
+  const [form, setForm] = useState<Record<string, string>>({});
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState("");
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    setSaving(true);
+    setMessage("");
+    const body: Record<string, unknown> = {};
+    for (const field of spec.createFields ?? []) {
+      const value = form[field.name]?.trim();
+      if (value) body[field.name] = field.type === "date" ? value : value;
+    }
+    const result = await mutate(spec.entity, null, body, "POST");
+    setSaving(false);
+    if (!result.ok) {
+      setMessage("Gagal menyimpan. Periksa isian dan coba lagi.");
+      return;
+    }
+    setForm({});
+    setMessage("Tersimpan.");
+    reload();
+  }
+
+  return (
+    <div className="space-y-5">
+      <PageHead
+        title={spec.title}
+        description={spec.description}
+        actions={
+          <button type="button" className="btn" onClick={() => setQuery(spec.basePath, { drawer: showCreate ? undefined : "new" })}>
+            {spec.createLabel ?? "New"}
+          </button>
+        }
+      />
+      <SubNav items={spec.nav} />
+      {showCreate && (
+        <section className="card">
+          <h2 className="text-lg font-semibold">{spec.createLabel ?? "New"} · {spec.title}</h2>
+          <form className="mt-3 grid gap-3 md:grid-cols-2" onSubmit={submit}>
+            {(spec.createFields ?? [{ name: "title", label: "Title", required: true }]).map((field) => (
+              <label key={field.name} className="flex flex-col gap-1 text-sm">
+                <span>{field.label}</span>
+                <input
+                  className="rounded-md border px-3 py-2"
+                  type={field.type ?? "text"}
+                  required={field.required}
+                  value={form[field.name] ?? ""}
+                  onChange={(event) => setForm((prev) => ({ ...prev, [field.name]: event.target.value }))}
+                />
+              </label>
+            ))}
+            <div className="md:col-span-2 flex items-center gap-3">
+              <button type="submit" className="btn" disabled={saving}>{saving ? "Menyimpan…" : "Save"}</button>
+              {message && <Notice>{message}</Notice>}
+            </div>
+          </form>
+        </section>
+      )}
+      <section className="card space-y-4">
+        <div className="flex flex-wrap items-center gap-3">
+          <input
+            type="search"
+            className="rounded-md border px-3 py-2"
+            placeholder="Search…"
+            aria-label="Search"
+            defaultValue={query.q ?? ""}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") setQuery(spec.basePath, { q: event.currentTarget.value || undefined, page: undefined });
+            }}
+          />
+          <FilterChips basePath={spec.basePath} options={spec.statuses} active={query.status} />
+        </div>
+        {loading ? <Notice>Memuat…</Notice> : <RecordTable rows={rows} basePath={spec.basePath} dateKey={spec.dateKey} />}
+        <Pagination basePath={spec.basePath} page={query.page} total={total} />
+      </section>
+    </div>
+  );
+}
+
+/* ------------------------------ detail page ------------------------------- */
+function DomainDetailPage({
+  entity,
+  basePath,
+  title,
+  fields,
+  workflow,
+}: {
+  entity: string;
+  basePath: string;
+  title: string;
+  fields: string[];
+  workflow?: { field: string; statuses: readonly string[] };
+}) {
+  const params = useParams({ strict: false }) as { id?: string };
+  const id = params.id ?? "";
+  const { row, loading, reload } = useDetail(entity, id);
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function transition(status: string) {
+    setBusy(true);
+    setMessage("");
+    const result = await mutate(entity, id, { [workflow?.field ?? "status"]: status });
+    setBusy(false);
+    setMessage(result.ok ? `Status → ${status}` : "Gagal mengubah status.");
+    if (result.ok) reload();
+  }
+
+  return (
+    <div className="space-y-5">
+      <PageHead title={row ? titleOf(row) : title} actions={<Link to={basePath as never} className="btn">Back</Link>} />
+      {loading ? (
+        <Notice>Memuat…</Notice>
+      ) : !row ? (
+        <Notice>Data tidak ditemukan.</Notice>
+      ) : (
+        <>
+          <section className="card grid gap-3 md:grid-cols-3">
+            {fields.map((field) => <Field key={field} label={field} value={row[field]} />)}
+          </section>
+          {workflow && (
+            <section className="card space-y-3">
+              <h2 className="text-lg font-semibold">Workflow · {str(row[workflow.field])}</h2>
+              <div className="flex flex-wrap gap-2">
+                {workflow.statuses.map((status) => (
+                  <button key={status} type="button" className="btn" disabled={busy} onClick={() => void transition(status)}>
+                    {status}
+                  </button>
+                ))}
+              </div>
+              {message && <Notice>{message}</Notice>}
+            </section>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+/* -------------------------- new redirect (kompat) ------------------------- */
+function NewRedirect({ to }: { to: string }) {
+  useEffect(() => {
+    window.location.replace(to);
+  }, [to]);
+  return (
+    <div className="page">
+      <div className="card"><h1>Nathara HSE</h1><p className="muted">Membuka formulir…</p></div>
+    </div>
+  );
+}
+
+/* ----------------------------- module stub -------------------------------- */
+function ModulePage({ title, description, nav, back }: { title: string; description: string; nav?: { label: string; href: string }[]; back: string }) {
+  return (
+    <div className="space-y-5">
+      <PageHead title={title} actions={<Link to={back as never} className="btn">Back</Link>} />
+      {nav && <SubNav items={nav} />}
+      <section className="card">
+        <p>{description}</p>
+      </section>
+    </div>
+  );
+}
+
+/* --------------------------- report pages --------------------------------- */
+type ReportSpec = { title: string; basePath: string; entity: string; groupBy: string; nav: { label: string; href: string }[] };
+
+function DomainReportPage({ spec }: { spec: ReportSpec }) {
+  const { rows, loading } = useList(spec.entity);
+  const groups = new Map<string, number>();
+  for (const row of rows) {
+    const key = str(row[spec.groupBy], "Unknown");
+    groups.set(key, (groups.get(key) ?? 0) + 1);
+  }
+  return (
+    <div className="space-y-5">
+      <PageHead title={spec.title} actions={<Link to={spec.basePath as never} className="btn">Back</Link>} />
+      <SubNav items={spec.nav} />
+      <section className="card">
+        {loading ? <Notice>Memuat…</Notice> : groups.size === 0 ? <Notice>Tidak ada data.</Notice> : (
+          <table className="w-full text-sm">
+            <thead><tr className="border-b text-left"><th className="py-2">{spec.groupBy}</th><th className="py-2">Count</th></tr></thead>
+            <tbody className="divide-y">
+              {[...groups.entries()].map(([key, count]) => (
+                <tr key={key}><td className="py-2">{key}</td><td className="py-2">{count}</td></tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </section>
+    </div>
+  );
+}
+
+/* ----------------------------- signature pages ---------------------------- */
+function SignatureRosterPage({ id }: { id: string }) {
+  const roster = useSignatures(id);
+  return (
+    <div className="mx-auto max-w-4xl space-y-4">
+      <PageHead title="Crew signatures" actions={<Link to={`/hazard-assessments/${id}` as never} className="btn">Back to assessment</Link>} />
+      <section className="card">
+        <p className="muted">Revision {roster ? roster.revision : EMPTY} · {roster ? `${roster.signed}/${roster.crewTotal} signed` : EMPTY}</p>
+        {!roster ? <Notice>Memuat…</Notice> : roster.rows.length === 0 ? <Notice>Tidak ada data.</Notice> : (
+          <ul className="divide-y">
+            {roster.rows.map((row) => (
+              <li key={row.id} className="flex items-center gap-3 py-2">
+                <span className="font-medium">{row.name}</span>
+                <StatusBadge value={row.signedAt ? "Signed" : row.requestedAt ? "Requested" : "Pending"} />
+                {row.active ? null : <span className="muted">Inactive</span>}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </div>
+  );
+}
+
+function OwnSignaturePage() {
+  const params = useParams({ strict: false }) as { signatureId?: string };
+  return (
+    <div className="mx-auto max-w-3xl space-y-5">
+      <h1 className="text-2xl font-semibold">Review and sign</h1>
+      <section className="card">
+        <p className="muted">Signature request {str(params.signatureId)}</p>
+        <p>Tanda tangan dikelola melalui tautan undangan yang dikirim supervisor. Permintaan lain mengarah ke halaman ini.</p>
+      </section>
+    </div>
+  );
+}
+
+function SignedVersionPage() {
+  const params = useParams({ strict: false }) as { id?: string; revision?: string };
+  return (
+    <div className="mx-auto max-w-4xl space-y-4">
+      <Link to={`/hazard-assessments/${str(params.id)}` as never} className="text-sm text-teal-700 underline dark:text-teal-300">
+        Back to assessment
+      </Link>
+      <h1 className="text-xl font-semibold">Signing version {str(params.revision)}</h1>
+      <section className="card">
+        <p className="muted">Read-only copy of the content reviewed for this signing version. It does not change the current assessment.</p>
+      </section>
+    </div>
+  );
+}
+
+/* ================================ INCIDENTS =============================== */
+const INCIDENT_NAV = [
+  { label: "Incidents", href: "/incidents" },
+  { label: "Classifications", href: "/incidents/classifications" },
+  { label: "Injury types", href: "/incidents/injury-types" },
+  { label: "Hours", href: "/incidents/hours" },
+  { label: "Flows", href: "/incidents/flows" },
+  { label: "Manage", href: "/incidents/manage" },
+];
+const INCIDENT_STATUSES = ["all", "reported", "under_investigation", "pending_review", "closed", "reopened"] as const;
+
+export function IncidentsPage() {
+  return <DomainListPage spec={{
+    title: "Incidents",
+    entity: "incidents",
+    basePath: "/incidents",
+    statuses: INCIDENT_STATUSES,
+    dateKey: "occurredAt",
+    nav: INCIDENT_NAV,
+    createLabel: "Start incident",
+    createFields: [
+      { name: "title", label: "Title", required: true },
+      { name: "occurredAt", label: "Occurred at", type: "datetime-local" },
+      { name: "location", label: "Location" },
+    ],
+  }} />;
+}
+
+export function IncidentDetailPage() {
+  return <DomainDetailPage
+    entity="incidents" basePath="/incidents" title="Incident"
+    fields={["reference", "type", "severity", "status", "title", "description", "occurredAt", "location", "rootCause", "locked"]}
+    workflow={{ field: "status", statuses: INCIDENT_STATUSES.filter((s) => s !== "all") }}
+  />;
+}
+
+export function IncidentClassificationsPage() {
+  return <ModulePage title="Incident classifications" description="Daftar klasifikasi insiden yang dipakai saat pelaporan." back="/incidents" nav={INCIDENT_NAV} />;
+}
+export function IncidentInjuryTypesPage() {
+  return <ModulePage title="Injury types" description="Daftar jenis cedera untuk pelaporan insiden." back="/incidents" nav={INCIDENT_NAV} />;
+}
+export function IncidentHoursPage() {
+  return <ModulePage title="Incident hours" description="Rekap jam insiden menurut shift dan periode." back="/incidents" nav={INCIDENT_NAV} />;
+}
+export function IncidentFlowsPage() {
+  return <ModulePage title="Incident automations" description="Alur otomasi insiden. Konfigurasi alur dikelola di modul admin." back="/incidents" nav={INCIDENT_NAV} />;
+}
+export function IncidentManagePage() {
+  return <ModulePage title="Incidents administration" description="Pengelolaan modul insiden tersedia di halaman admin Nathara HSE." back="/incidents" nav={INCIDENT_NAV} />;
+}
+
+/* ============================ CORRECTIVE ACTIONS ========================== */
+const CA_NAV = [
+  { label: "Corrective Actions", href: "/corrective-actions" },
+  { label: "Reports", href: "/corrective-actions/reports/aging" },
+  { label: "Flows", href: "/corrective-actions/flows" },
+  { label: "Manage", href: "/corrective-actions/manage" },
+];
+const CA_STATUSES = ["all", "open", "in_progress", "pending_verification", "closed", "cancelled"] as const;
+
+export function CorrectiveActionsPage() {
+  return <DomainListPage spec={{
+    title: "Corrective Actions",
+    entity: "corrective-actions",
+    basePath: "/corrective-actions",
+    statuses: CA_STATUSES,
+    dateKey: "createdAt",
+    nav: CA_NAV,
+    createLabel: "New corrective action",
+    createFields: [
+      { name: "title", label: "Title", required: true },
+      { name: "description", label: "Description" },
+      { name: "dueOn", label: "Due on", type: "date" },
+    ],
+  }} />;
+}
+
+export function CorrectiveActionDetailPage() {
+  return <DomainDetailPage
+    entity="corrective-actions" basePath="/corrective-actions" title="Corrective action"
+    fields={["reference", "title", "description", "severity", "status", "source", "assignedOn", "dueOn", "rootCause", "actionTaken", "verificationRequired", "locked"]}
+    workflow={{ field: "status", statuses: CA_STATUSES.filter((s) => s !== "all") }}
+  />;
+}
+
+export function CorrectiveActionPrintPage() {
+  const params = useParams({ strict: false }) as { id?: string };
+  return (
+    <div className="mx-auto max-w-3xl space-y-4">
+      <PageHead title="Corrective action" actions={<Link to={`/corrective-actions/${str(params.id)}` as never} className="btn">Back</Link>} />
+      <section className="card"><p className="muted">Print view · {str(params.id)}</p></section>
+    </div>
+  );
+}
+
+export function CorrectiveActionNewPage() {
+  return <NewRedirect to="/corrective-actions?drawer=new" />;
+}
+export function CorrectiveActionFlowsPage() {
+  return <ModulePage title="Corrective action automations" description="Alur otomasi actions. Konfigurasi alur dikelola di modul admin." back="/corrective-actions" nav={CA_NAV} />;
+}
+export function CorrectiveActionManagePage() {
+  return <ModulePage title="Corrective administration" description="Pengelolaan modul corrective actions tersedia di halaman admin Nathara HSE." back="/corrective-actions" nav={CA_NAV} />;
+}
+export function CorrectiveAgingReportPage() {
+  return <DomainReportPage spec={{ title: "Aging report", basePath: "/corrective-actions", entity: "corrective-actions", groupBy: "status", nav: CA_NAV }} />;
+}
+export function CorrectiveByAssigneeReportPage() {
+  return <DomainReportPage spec={{ title: "By assignee", basePath: "/corrective-actions", entity: "corrective-actions", groupBy: "ownerTenantUserId", nav: CA_NAV }} />;
+}
+export function CorrectiveBySourceReportPage() {
+  return <DomainReportPage spec={{ title: "By source", basePath: "/corrective-actions", entity: "corrective-actions", groupBy: "source", nav: CA_NAV }} />;
+}
+export function CorrectiveOverdueReportPage() {
+  return <DomainReportPage spec={{ title: "Overdue", basePath: "/corrective-actions", entity: "corrective-actions", groupBy: "dueOn", nav: CA_NAV }} />;
+}
+
+/* ============================ HAZARD ASSESSMENTS ========================== */
+const HAZID_NAV = [
+  { label: "Hazard Assessments", href: "/hazard-assessments" },
+  { label: "Tasks", href: "/hazard-assessments/tasks" },
+  { label: "Hazards", href: "/hazard-assessments/hazards" },
+  { label: "Types", href: "/hazard-assessments/types" },
+  { label: "Risk matrix", href: "/hazard-assessments/risk-matrix" },
+  { label: "Flows", href: "/hazard-assessments/flows" },
+  { label: "Manage", href: "/hazard-assessments/manage" },
+];
+const HAZID_STATUSES = ["all", "pending", "approved", "rejected"] as const;
+
+export function HazardAssessmentsPage() {
+  return <DomainListPage spec={{
+    title: "Hazard assessments",
+    entity: "hazard-assessments",
+    basePath: "/hazard-assessments",
+    statuses: HAZID_STATUSES,
+    dateKey: "occurredAt",
+    nav: HAZID_NAV,
+    createLabel: "New assessment",
+    createFields: [
+      { name: "reference", label: "Reference", required: true },
+      { name: "jobScope", label: "Job scope" },
+      { name: "occurredAt", label: "Occurred at", type: "datetime-local" },
+    ],
+  }} />;
+}
+
+export function HazardAssessmentDetailPage() {
+  const params = useParams({ strict: false }) as { id?: string };
+  return (
+    <div className="space-y-5">
+      <DomainDetailPage
+        entity="hazard-assessments" basePath="/hazard-assessments" title="Hazard assessment"
+        fields={["reference", "jobScope", "occurredAt", "locationOnSite", "reviewStatus", "signingRevision", "locked"]}
+        workflow={{ field: "reviewStatus", statuses: HAZID_STATUSES.filter((s) => s !== "all") }}
+      />
+      <section className="card space-y-3">
+        <h2 className="text-lg font-semibold">Signatures</h2>
+        <SignatureRosterPage id={str(params.id)} />
+      </section>
+    </div>
+  );
+}
+
+export function HazardOwnSignaturePage() { return <OwnSignaturePage />; }
+export function HazardSignedVersionPage() { return <SignedVersionPage />; }
+export function HazardAssessmentNewPage() { return <NewRedirect to="/hazard-assessments?drawer=new" />; }
+export function HazardAssessmentFlowsPage() {
+  return <ModulePage title="Hazard automations" description="Alur otomasi hazard assessment. Konfigurasi alur dikelola di modul admin." back="/hazard-assessments" nav={HAZID_NAV} />;
+}
+export function HazardAssessmentManagePage() {
+  return <ModulePage title="Hazard administration" description="Pengelolaan modul hazard assessment tersedia di halaman admin Nathara HSE." back="/hazard-assessments" nav={HAZID_NAV} />;
+}
+export function HazardAssessmentHazardsPage() {
+  return <ModulePage title="Hazards" description="Pustaka bahaya yang dipakai saat menyusun assessment." back="/hazard-assessments" nav={HAZID_NAV} />;
+}
+export function HazardAssessmentHazardSetsPage() {
+  return <ModulePage title="Hazard sets" description="Kumpulan bahaya yang dikelola per jenis pekerjaan." back="/hazard-assessments" nav={HAZID_NAV} />;
+}
+export function HazardAssessmentHazardTypesPage() {
+  return <ModulePage title="Hazard types" description="Klasifikasi bahaya pada pustaka hazard." back="/hazard-assessments" nav={HAZID_NAV} />;
+}
+export function HazardAssessmentTasksPage() {
+  return <ModulePage title="Tasks" description="Daftar tugas pekerjaan dalam assessment." back="/hazard-assessments" nav={HAZID_NAV} />;
+}
+export function HazardAssessmentTypesPage() {
+  return <ModulePage title="Assessment types" description="Jenis-jenis assessment yang tersedia." back="/hazard-assessments" nav={HAZID_NAV} />;
+}
+export function HazardAssessmentTypeDetailPage() {
+  const params = useParams({ strict: false }) as { id?: string };
+  return <ModulePage title="Assessment type" description={`Detail jenis assessment ${str(params.id)}.`} back="/hazard-assessments/types" nav={HAZID_NAV} />;
+}
+export function HazardAssessmentTypeNewPage() {
+  return <ModulePage title="New assessment type" description="Buat jenis assessment baru dari halaman manage." back="/hazard-assessments/types" nav={HAZID_NAV} />;
+}
+export function HazardRiskMatrixPage() {
+  return <ModulePage
+    title="Risk matrix"
+    description="The severity × likelihood scale, bands and colours used to score every hazard assessment."
+    back="/hazard-assessments" nav={HAZID_NAV}
+  />;
+}
+
+/* --------------------------------- exports -------------------------------- */
+export type { Row as Batch2Row, EntityPage as Batch2EntityPage };

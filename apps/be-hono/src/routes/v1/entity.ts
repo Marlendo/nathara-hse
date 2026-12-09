@@ -18,6 +18,7 @@ import {
 import { ApiWriteError, runIdempotentMutation } from "../../lib/idempotency";
 import { apiError, apiHeaders } from "../../lib/http";
 import { csrfGuard, hasPermission, requirePrincipal, type Principal, type PrincipalEnv } from "../../lib/principal";
+import { validateEntityWriteBody } from "../../schemas/batch2";
 import {
   entityParam,
   entityRecordParam,
@@ -83,6 +84,14 @@ entityRoutes.post("/:entity", requirePrincipal, csrfGuard, async (c) => {
         issues: body.error.issues.map((i) => i.path.join(".")).slice(0, 20),
       });
     }
+    // B2-2 — edge-zod per entitas (incidents/CAPA/HIRA); entitas lain tetap B2-1.
+    const edge = validateEntityWriteBody(params.data.entity, body.data);
+    if (!edge.ok) {
+      auditReject("entity-validation", { reason: params.data.entity });
+      return apiError(c, 400, "invalid_request", "Body entitas tidak valid.", {
+        issues: edge.issues,
+      });
+    }
     const key = c.req.header("idempotency-key") ?? null;
     if (g.principal.kind === "apiKey") {
       const parsed = idempotencyHeader.safeParse(key);
@@ -139,6 +148,13 @@ entityRoutes.patch("/:entity/:id", requirePrincipal, csrfGuard, async (c) => {
     if (g.error) return g.error;
     const body = entityWriteBody.safeParse(await c.req.json().catch(() => null));
     if (!body.success) return apiError(c, 400, "invalid_request", "Body tidak valid");
+    const edge = validateEntityWriteBody(params.data.entity, body.data);
+    if (!edge.ok) {
+      auditReject("entity-validation", { reason: params.data.entity });
+      return apiError(c, 400, "invalid_request", "Body entitas tidak valid.", {
+        issues: edge.issues,
+      });
+    }
     const key = c.req.header("idempotency-key") ?? null;
     const result = await runIdempotentMutation(
       g.principal,

@@ -35,6 +35,41 @@ import {
   MyPage,
   SearchPage,
 } from "./components/batch2";
+// B2-2 — 32 halaman incidents + corrective-actions + hazard-assessments.
+import {
+  CorrectiveActionDetailPage,
+  CorrectiveActionFlowsPage,
+  CorrectiveActionManagePage,
+  CorrectiveActionNewPage,
+  CorrectiveActionPrintPage,
+  CorrectiveActionsPage,
+  CorrectiveAgingReportPage,
+  CorrectiveByAssigneeReportPage,
+  CorrectiveBySourceReportPage,
+  CorrectiveOverdueReportPage,
+  HazardAssessmentDetailPage,
+  HazardAssessmentFlowsPage,
+  HazardAssessmentHazardSetsPage,
+  HazardAssessmentHazardTypesPage,
+  HazardAssessmentHazardsPage,
+  HazardAssessmentManagePage,
+  HazardAssessmentNewPage,
+  HazardAssessmentTasksPage,
+  HazardAssessmentTypeDetailPage,
+  HazardAssessmentTypeNewPage,
+  HazardAssessmentTypesPage,
+  HazardAssessmentsPage,
+  HazardOwnSignaturePage,
+  HazardRiskMatrixPage,
+  HazardSignedVersionPage,
+  IncidentClassificationsPage,
+  IncidentDetailPage,
+  IncidentFlowsPage,
+  IncidentHoursPage,
+  IncidentInjuryTypesPage,
+  IncidentManagePage,
+  IncidentsPage,
+} from "./components/batch2-b22";
 
 async function requireSsoSession(): Promise<void> {
   const { status } = await fetchMe();
@@ -164,6 +199,44 @@ const myWalletRoute = myChild("/my/wallet", "wallet");
 const myAssessmentsRoute = myChild("/my/hazard-assessments", "assessments");
 const myInspectionsRoute = myChild("/my/inspections", "inspections");
 
+/* ---------------- B2-2 — incidents (7 rute, URL identik) ---------------- */
+const incidentsRoute = createRoute({ getParentRoute: () => appLayout, path: "/incidents", component: IncidentsPage });
+const incidentDetailRoute = createRoute({ getParentRoute: () => appLayout, path: "/incidents/$id", component: IncidentDetailPage });
+const incidentClassificationsRoute = createRoute({ getParentRoute: () => appLayout, path: "/incidents/classifications", component: IncidentClassificationsPage });
+const incidentInjuryTypesRoute = createRoute({ getParentRoute: () => appLayout, path: "/incidents/injury-types", component: IncidentInjuryTypesPage });
+const incidentHoursRoute = createRoute({ getParentRoute: () => appLayout, path: "/incidents/hours", component: IncidentHoursPage });
+const incidentFlowsRoute = createRoute({ getParentRoute: () => appLayout, path: "/incidents/flows", component: IncidentFlowsPage });
+const incidentManageRoute = createRoute({ getParentRoute: () => appLayout, path: "/incidents/manage", component: IncidentManagePage });
+
+/* ---------------- B2-2 — corrective-actions (10 rute) ---------------- */
+const correctiveActionsRoute = createRoute({ getParentRoute: () => appLayout, path: "/corrective-actions", component: CorrectiveActionsPage });
+const correctiveActionDetailRoute = createRoute({ getParentRoute: () => appLayout, path: "/corrective-actions/$id", component: CorrectiveActionDetailPage });
+const correctiveActionPrintRoute = createRoute({ getParentRoute: () => appLayout, path: "/corrective-actions/$id/print", component: CorrectiveActionPrintPage });
+const correctiveActionNewRoute = createRoute({ getParentRoute: () => appLayout, path: "/corrective-actions/new", component: CorrectiveActionNewPage });
+const correctiveActionFlowsRoute = createRoute({ getParentRoute: () => appLayout, path: "/corrective-actions/flows", component: CorrectiveActionFlowsPage });
+const correctiveActionManageRoute = createRoute({ getParentRoute: () => appLayout, path: "/corrective-actions/manage", component: CorrectiveActionManagePage });
+const correctiveAgingReportRoute = createRoute({ getParentRoute: () => appLayout, path: "/corrective-actions/reports/aging", component: CorrectiveAgingReportPage });
+const correctiveByAssigneeReportRoute = createRoute({ getParentRoute: () => appLayout, path: "/corrective-actions/reports/by-assignee", component: CorrectiveByAssigneeReportPage });
+const correctiveBySourceReportRoute = createRoute({ getParentRoute: () => appLayout, path: "/corrective-actions/reports/by-source", component: CorrectiveBySourceReportPage });
+const correctiveOverdueReportRoute = createRoute({ getParentRoute: () => appLayout, path: "/corrective-actions/reports/overdue", component: CorrectiveOverdueReportPage });
+
+/* ---------------- B2-2 — hazard-assessments (15 rute) ---------------- */
+const hazardAssessmentsRoute = createRoute({ getParentRoute: () => appLayout, path: "/hazard-assessments", component: HazardAssessmentsPage });
+const hazardAssessmentDetailRoute = createRoute({ getParentRoute: () => appLayout, path: "/hazard-assessments/$id", component: HazardAssessmentDetailPage });
+const hazardSignedVersionRoute = createRoute({ getParentRoute: () => appLayout, path: "/hazard-assessments/$id/signing/$revision", component: HazardSignedVersionPage });
+const hazardOwnSignatureRoute = createRoute({ getParentRoute: () => appLayout, path: "/hazard-assessments/sign/$signatureId", component: HazardOwnSignaturePage });
+const hazardAssessmentNewRoute = createRoute({ getParentRoute: () => appLayout, path: "/hazard-assessments/new", component: HazardAssessmentNewPage });
+const hazardAssessmentFlowsRoute = createRoute({ getParentRoute: () => appLayout, path: "/hazard-assessments/flows", component: HazardAssessmentFlowsPage });
+const hazardAssessmentManageRoute = createRoute({ getParentRoute: () => appLayout, path: "/hazard-assessments/manage", component: HazardAssessmentManagePage });
+const hazardAssessmentHazardsRoute = createRoute({ getParentRoute: () => appLayout, path: "/hazard-assessments/hazards", component: HazardAssessmentHazardsPage });
+const hazardAssessmentHazardSetsRoute = createRoute({ getParentRoute: () => appLayout, path: "/hazard-assessments/hazards/sets", component: HazardAssessmentHazardSetsPage });
+const hazardAssessmentHazardTypesRoute = createRoute({ getParentRoute: () => appLayout, path: "/hazard-assessments/hazards/types", component: HazardAssessmentHazardTypesPage });
+const hazardAssessmentTasksRoute = createRoute({ getParentRoute: () => appLayout, path: "/hazard-assessments/tasks", component: HazardAssessmentTasksPage });
+const hazardAssessmentTypesRoute = createRoute({ getParentRoute: () => appLayout, path: "/hazard-assessments/types", component: HazardAssessmentTypesPage });
+const hazardAssessmentTypeDetailRoute = createRoute({ getParentRoute: () => appLayout, path: "/hazard-assessments/types/$id", component: HazardAssessmentTypeDetailPage });
+const hazardAssessmentTypeNewRoute = createRoute({ getParentRoute: () => appLayout, path: "/hazard-assessments/types/new", component: HazardAssessmentTypeNewPage });
+const hazardRiskMatrixRoute = createRoute({ getParentRoute: () => appLayout, path: "/hazard-assessments/risk-matrix", component: HazardRiskMatrixPage });
+
 const routeTree = rootRoute.addChildren([
   indexRoute,
   loginRoute,
@@ -195,6 +268,41 @@ const routeTree = rootRoute.addChildren([
     myWalletRoute,
     myAssessmentsRoute,
     myInspectionsRoute,
+    // B2-2 — incidents (7)
+    incidentsRoute,
+    incidentDetailRoute,
+    incidentClassificationsRoute,
+    incidentInjuryTypesRoute,
+    incidentHoursRoute,
+    incidentFlowsRoute,
+    incidentManageRoute,
+    // B2-2 — corrective-actions (10)
+    correctiveActionsRoute,
+    correctiveActionDetailRoute,
+    correctiveActionPrintRoute,
+    correctiveActionNewRoute,
+    correctiveActionFlowsRoute,
+    correctiveActionManageRoute,
+    correctiveAgingReportRoute,
+    correctiveByAssigneeReportRoute,
+    correctiveBySourceReportRoute,
+    correctiveOverdueReportRoute,
+    // B2-2 — hazard-assessments (15)
+    hazardAssessmentsRoute,
+    hazardAssessmentDetailRoute,
+    hazardSignedVersionRoute,
+    hazardOwnSignatureRoute,
+    hazardAssessmentNewRoute,
+    hazardAssessmentFlowsRoute,
+    hazardAssessmentManageRoute,
+    hazardAssessmentHazardsRoute,
+    hazardAssessmentHazardSetsRoute,
+    hazardAssessmentHazardTypesRoute,
+    hazardAssessmentTasksRoute,
+    hazardAssessmentTypesRoute,
+    hazardAssessmentTypeDetailRoute,
+    hazardAssessmentTypeNewRoute,
+    hazardRiskMatrixRoute,
   ]),
 ]);
 

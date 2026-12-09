@@ -8,6 +8,7 @@ import { HTTPException } from "hono/http-exception";
 import { errorResponse, type ErrorStatus } from "./lib/errors";
 import { requestContext } from "./middlewares/request";
 import { authRoutes } from "./routes/auth";
+import { callbackRoutes } from "./routes/callback";
 import { healthRoutes } from "./routes/health";
 import { meRoutes } from "./routes/me";
 
@@ -25,6 +26,8 @@ app.onError((err, c) => {
 app.use("*", requestContext);
 
 app.route("/v1/auth/sso", authRoutes);
+// Kompat redirect_uri produksi (allowlist exact): IdP → GET /api/auth/sso/callback.
+app.route("/api/auth/sso", callbackRoutes);
 app.route("/v1/auth", meRoutes);
 app.route("/v1", healthRoutes);
 

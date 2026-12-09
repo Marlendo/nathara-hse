@@ -3,7 +3,7 @@
  * (`/v1/auth/sso/*`), SA-HSE-0011 §4/§7. PKCE/verifier/anon key TETAP di BE.
  * FE hanya memegang code+state di URL yang dibuang segera.
  */
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { zValidator } from "@hono/zod-validator";
 import { auditReject } from "../lib/audit";
 import { getSsoConfig, requireSsoConfig } from "../lib/config";
@@ -69,6 +69,85 @@ authRoutes.get("/login", (c) => {
   return res;
 });
 
+/**
+ * Inti exchange SSO — SUMBER TUNGGAL untuk POST /v1/auth/sso/exchange dan
+ * GET kompat /api/auth/sso/callback (redirect_uri allowlist produksi PM).
+ * Kedua route memanggil fungsi ini: TANPA duplikasi logika. Kontrak TETAP —
+ * state vs cookie alur, idempotensi, SATU POST edge sso-token (JSON + apikey
+ * anon BE-only, TANPA service_role/TANPA retry), provision, urutan cookie.
+ */
+export async function runSsoExchange(c: Context, code: string, state: string) {
+  const config = getSsoConfig();
+  try {
+    requireSsoConfig(config);
+  } catch (err) {
+    return notConfigured(c, err instanceof Error ? err.message : String(err));
+  }
+
+  const cookieHeader = c.req.header("cookie") ?? null;
+  const flow = readSsoFlowCookies(cookieHeader);
+  if (!flow || flow.state !== state) {
+    auditReject("state-mismatch");
+    return errorResponse(c, 400, "sso_state", "State tidak cocok. Mulai masuk kembali.");
+  }
+  const next = safeNext(flow.next);
+
+  // Idempotensi: state terklaim + sesi sah → lanjut TANPA exchange kedua.
+  if (isClaimed(state)) {
+    if (safeSession(cookieHeader)) {
+      const res = c.json({ next });
+      for (const cookie of clearSsoFlowCookies()) res.headers.append("set-cookie", cookie);
+      res.headers.set("cache-control", "no-store");
+      return res;
+    }
+    auditReject("state-mismatch", { reason: "claimed" });
+    return errorResponse(c, 400, "sso_state", "State sudah dipakai. Mulai masuk kembali.");
+  }
+  if (!claimState(state).ok) {
+    auditReject("state-mismatch", { reason: "claimed" });
+    return errorResponse(c, 400, "sso_state", "State sudah dipakai. Mulai masuk kembali.");
+  }
+
+  try {
+    // Satu code = SATU POST edge. TANPA service_role, TANPA retry.
+    const { claims, email } = await exchangeAuthCode({
+      code,
+      codeVerifier: flow.verifier,
+      redirectUri: config.callbackUrl,
+    });
+    const user = await provisionUser({
+      sub: claims.sub,
+      email,
+      name: claims.name,
+      role: claims.role,
+      scope: claims.scope,
+    });
+    const res = c.json({ next });
+    // URUTAN WAJIB: sapu cookie alur DULU, baru cookie sesi.
+    for (const cookie of clearSsoFlowCookies()) res.headers.append("set-cookie", cookie);
+    res.headers.append(
+      "set-cookie",
+      createSsoSessionCookie({
+        userId: user.userId,
+        supabaseSub: claims.sub,
+        email,
+        name: claims.name ?? "",
+        role: claims.role,
+        scope: claims.scope,
+      }),
+    );
+    res.headers.set("cache-control", "no-store");
+    return res;
+  } catch (err) {
+    if (err instanceof SsoAccessDeniedError || err instanceof SsoEmailLinkRequiredError) {
+      auditReject("role-scope");
+      return errorResponse(c, 403, "forbidden", "Akun Anda tidak memiliki akses HSE — hubungi admin.");
+    }
+    auditReject("jwt-invalid", { reason: "exchange-failed" });
+    return errorResponse(c, 401, "sso_failed", "Pertukaran SSO gagal. Silakan coba lagi.");
+  }
+}
+
 /** POST /v1/auth/sso/exchange — callback mesin (code sekali pakai). */
 authRoutes.post(
   "/exchange",
@@ -80,75 +159,7 @@ authRoutes.post(
   }),
   async (c) => {
     const { code, state } = c.req.valid("json");
-    const config = getSsoConfig();
-    try {
-      requireSsoConfig(config);
-    } catch (err) {
-      return notConfigured(c, err instanceof Error ? err.message : String(err));
-    }
-
-    const cookieHeader = c.req.header("cookie") ?? null;
-    const flow = readSsoFlowCookies(cookieHeader);
-    if (!flow || flow.state !== state) {
-      auditReject("state-mismatch");
-      return errorResponse(c, 400, "sso_state", "State tidak cocok. Mulai masuk kembali.");
-    }
-    const next = safeNext(flow.next);
-
-    // Idempotensi: state terklaim + sesi sah → lanjut TANPA exchange kedua.
-    if (isClaimed(state)) {
-      if (safeSession(cookieHeader)) {
-        const res = c.json({ next });
-        for (const cookie of clearSsoFlowCookies()) res.headers.append("set-cookie", cookie);
-        res.headers.set("cache-control", "no-store");
-        return res;
-      }
-      auditReject("state-mismatch", { reason: "claimed" });
-      return errorResponse(c, 400, "sso_state", "State sudah dipakai. Mulai masuk kembali.");
-    }
-    if (!claimState(state).ok) {
-      auditReject("state-mismatch", { reason: "claimed" });
-      return errorResponse(c, 400, "sso_state", "State sudah dipakai. Mulai masuk kembali.");
-    }
-
-    try {
-      // Satu code = SATU POST edge. TANPA service_role, TANPA retry.
-      const { claims, email } = await exchangeAuthCode({
-        code,
-        codeVerifier: flow.verifier,
-        redirectUri: config.callbackUrl,
-      });
-      const user = await provisionUser({
-        sub: claims.sub,
-        email,
-        name: claims.name,
-        role: claims.role,
-        scope: claims.scope,
-      });
-      const res = c.json({ next });
-      // URUTAN WAJIB: sapu cookie alur DULU, baru cookie sesi.
-      for (const cookie of clearSsoFlowCookies()) res.headers.append("set-cookie", cookie);
-      res.headers.append(
-        "set-cookie",
-        createSsoSessionCookie({
-          userId: user.userId,
-          supabaseSub: claims.sub,
-          email,
-          name: claims.name ?? "",
-          role: claims.role,
-          scope: claims.scope,
-        }),
-      );
-      res.headers.set("cache-control", "no-store");
-      return res;
-    } catch (err) {
-      if (err instanceof SsoAccessDeniedError || err instanceof SsoEmailLinkRequiredError) {
-        auditReject("role-scope");
-        return errorResponse(c, 403, "forbidden", "Akun Anda tidak memiliki akses HSE — hubungi admin.");
-      }
-      auditReject("jwt-invalid", { reason: "exchange-failed" });
-      return errorResponse(c, 401, "sso_failed", "Pertukaran SSO gagal. Silakan coba lagi.");
-    }
+    return runSsoExchange(c, code, state);
   },
 );
 

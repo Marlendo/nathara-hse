@@ -1,0 +1,44 @@
+/**
+ * B2-1 — pemanggil data same-origin `/v1/*` untuk dashboard/search/my.
+ * HANYA endpoint publik FE; secret (anon key, PKCE, HSE_APP_SECRET) tetap BE.
+ * Kontrak response mengikuti handler lama (`SearchResponse`, entity page).
+ */
+import { apiFetch, type ApiResult } from "./api";
+
+export type EntityPage<T = Record<string, unknown>> = {
+  entity: string;
+  data: T[];
+  total: number;
+  limit: number;
+  offset: number;
+};
+
+export type SearchItem = { id: string; label: string; sublabel?: string; href: string };
+export type SearchGroup = {
+  type:
+    | "incidents"
+    | "corrective_actions"
+    | "people"
+    | "equipment"
+    | "documents"
+    | "hazid_assessments";
+  total: number;
+  items: SearchItem[];
+};
+export type SearchResponse = { q: string; groups: SearchGroup[] };
+
+export async function listEntity<T = Record<string, unknown>>(
+  entity: string,
+  params: { limit?: number; offset?: number; q?: string } = {},
+): Promise<ApiResult<EntityPage<T>>> {
+  const search = new URLSearchParams();
+  if (params.limit) search.set("limit", String(params.limit));
+  if (params.offset) search.set("offset", String(params.offset));
+  if (params.q) search.set("q", params.q);
+  const suffix = search.size ? `?${search.toString()}` : "";
+  return apiFetch<EntityPage<T>>(`/${entity}${suffix}`);
+}
+
+export async function globalSearch(q: string): Promise<ApiResult<SearchResponse>> {
+  return apiFetch<SearchResponse>(`/search?q=${encodeURIComponent(q)}`);
+}

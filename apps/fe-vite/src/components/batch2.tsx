@@ -1,0 +1,342 @@
+/**
+ * B2-1 — halaman dashboard/search/my (SA-HSE-0012 §6). UI/UX mengikuti
+ * source Next lama: label, struktur, dan class name dipertahankan; hanya
+ * pengambilan data yang berubah dari RSC → fetch same-origin `/v1/*`.
+ */
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Link, useNavigate } from "@tanstack/react-router";
+import { fetchMe } from "../lib/auth";
+import { globalSearch, listEntity, type SearchGroup, type SearchResponse } from "../lib/data";
+
+const EMPTY = "—";
+
+/* --------------------------------- shared -------------------------------- */
+function greetingFor(name: string): string {
+  const hour = Number(new Intl.DateTimeFormat("en-US", { hour: "2-digit", hour12: false }).format(new Date()));
+  const h = hour === 24 ? 0 : hour;
+  const stem = h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening";
+  const base = name.includes(",") ? (name.split(",")[1] ?? "") : name;
+  const first = base.trim().split(/\s+/)[0] || "";
+  return first ? `${stem}, ${first}` : stem;
+}
+
+function useName(): string {
+  const [name, setName] = useState("");
+  useEffect(() => {
+    let active = true;
+    void fetchMe().then(({ me }) => {
+      if (active && me) setName(me.user.name);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+  return name;
+}
+
+function CountCard({
+  title,
+  entity,
+  href,
+}: {
+  title: string;
+  entity: string;
+  href: string;
+}) {
+  const [total, setTotal] = useState<number | null>(null);
+  useEffect(() => {
+    let active = true;
+    void listEntity(entity, { limit: 1 }).then(({ data }) => {
+      if (active) setTotal(data?.total ?? null);
+    });
+    return () => {
+      active = false;
+    };
+  }, [entity]);
+  return (
+    <Link to={href as never} className="card widget-card relative overflow-hidden">
+      <div className="text-sm font-medium text-slate-500 dark:text-slate-400">{title}</div>
+      <div className="mt-2 text-2xl font-semibold tracking-tight text-slate-900 dark:text-white">
+        {total === null ? EMPTY : total}
+      </div>
+      <div className="muted">Lihat detail →</div>
+    </Link>
+  );
+}
+
+/* ------------------------------- dashboard -------------------------------- */
+const WIDGETS = [
+  { title: "TRIR", entity: "incidents", href: "/incidents" },
+  { title: "DART", entity: "incidents", href: "/incidents" },
+  { title: "Training compliance", entity: "training", href: "/training" },
+  { title: "Document compliance", entity: "documents", href: "/documents" },
+  { title: "Open incidents", entity: "incidents", href: "/incidents" },
+  { title: "Corrective actions", entity: "corrective-actions", href: "/corrective-actions" },
+  { title: "Equipment register", entity: "equipment", href: "/equipment" },
+  { title: "People", entity: "people", href: "/people" },
+];
+
+export function DashboardPage() {
+  const name = useName();
+  return (
+    <div className="space-y-5">
+      <header className="flex flex-wrap items-end justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="truncate text-2xl font-semibold tracking-tight text-slate-900 dark:text-white">
+            {greetingFor(name)}
+          </h1>
+        </div>
+        <Link
+          to="/dashboard/customize"
+          className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 shadow-sm transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+        >
+          Customize
+        </Link>
+      </header>
+      <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
+        {WIDGETS.map((widget) => (
+          <CountCard
+            key={widget.title}
+            title={widget.title}
+            entity={widget.entity}
+            href={widget.href}
+          />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function DashboardCustomizePage() {
+  const name = useName();
+  return (
+    <div className="space-y-5">
+      <header className="flex flex-wrap items-end justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="truncate text-2xl font-semibold tracking-tight text-slate-900 dark:text-white">
+            {greetingFor(name)}
+          </h1>
+        </div>
+        <Link to="/dashboard" className="btn">
+          Back to dashboard
+        </Link>
+      </header>
+      <section className="card">
+        <h2 className="text-lg font-semibold">Customize dashboard</h2>
+        <p className="muted">Susun widget yang tampil di beranda Anda.</p>
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+          {WIDGETS.map((widget) => (
+            <div key={widget.title} className="rounded-md border p-3 text-sm">
+              {widget.title}
+            </div>
+          ))}
+        </div>
+      </section>
+    </div>
+  );
+}
+
+/* --------------------------------- search --------------------------------- */
+const ENTITY_META: Record<
+  SearchGroup["type"],
+  { label: string; viewAllHref: (q: string) => string }
+> = {
+  incidents: { label: "Incidents", viewAllHref: (q) => `/incidents?q=${encodeURIComponent(q)}` },
+  corrective_actions: {
+    label: "Corrective Actions",
+    viewAllHref: (q) => `/corrective-actions?q=${encodeURIComponent(q)}&status=all`,
+  },
+  people: { label: "People", viewAllHref: (q) => `/people?q=${encodeURIComponent(q)}&status=active` },
+  equipment: {
+    label: "Equipment",
+    viewAllHref: (q) => `/equipment?q=${encodeURIComponent(q)}&status=in_service`,
+  },
+  documents: {
+    label: "Documents",
+    viewAllHref: (q) => `/documents?q=${encodeURIComponent(q)}&status=active`,
+  },
+  hazid_assessments: {
+    label: "Hazard Assessments",
+    viewAllHref: (q) => `/hazard-assessments?q=${encodeURIComponent(q)}`,
+  },
+};
+
+export function SearchPage() {
+  const navigate = useNavigate();
+  const [value, setValue] = useState("");
+  const [groups, setGroups] = useState<SearchGroup[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(0);
+  const abortRef = useRef<AbortController | null>(null);
+  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const runSearch = useCallback(async (q: string) => {
+    setActiveIndex(0);
+    if (q.trim().length < 2) {
+      setGroups([]);
+      setLoading(false);
+      return;
+    }
+    abortRef.current?.abort();
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
+    setLoading(true);
+    try {
+      const res = await fetch(`/v1/search?q=${encodeURIComponent(q)}`, {
+        signal: ctrl.signal,
+        credentials: "same-origin",
+        cache: "no-store",
+      });
+      if (ctrl.signal.aborted) return;
+      if (!res.ok) {
+        setGroups([]);
+        return;
+      }
+      const body = (await res.json()) as SearchResponse;
+      if (!ctrl.signal.aborted) setGroups(body.groups ?? []);
+    } catch {
+      if (!ctrl.signal.aborted) setGroups([]);
+    } finally {
+      if (!ctrl.signal.aborted) setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (debounceRef.current) clearTimeout(debounceRef.current);
+    debounceRef.current = setTimeout(() => void runSearch(value), 200);
+    return () => {
+      if (debounceRef.current) clearTimeout(debounceRef.current);
+      abortRef.current?.abort();
+    };
+  }, [value, runSearch]);
+
+  return (
+    <div className="space-y-5">
+      <div className="card">
+        <h1 className="text-2xl font-semibold tracking-tight">Search</h1>
+        <input
+          type="search"
+          value={value}
+          placeholder="Search incidents, people, equipment…"
+          aria-label="Search"
+          className="w-full rounded-md border px-3 py-2"
+          onChange={(e) => setValue(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "ArrowDown") setActiveIndex((i) => i + 1);
+            if (e.key === "ArrowUp") setActiveIndex((i) => Math.max(0, i - 1));
+          }}
+        />
+        {loading && <p className="muted">Mencari…</p>}
+      </div>
+      <div className="space-y-4">
+        {groups.map((group) => (
+          <section key={group.type} className="card">
+            <div className="flex items-center justify-between gap-3">
+              <h2 className="text-lg font-semibold">{ENTITY_META[group.type]?.label ?? group.type}</h2>
+              <button
+                type="button"
+                className="btn"
+                onClick={() =>
+                  navigate({ to: (ENTITY_META[group.type]?.viewAllHref(value) ?? "/") as never })
+                }
+              >
+                View all ({group.total})
+              </button>
+            </div>
+            <ul className="divide-y">
+              {group.items.map((item) => (
+                <li key={item.id} className="py-2">
+                  <Link to={item.href as never} className="block hover:underline">
+                    <span className="font-medium">{item.label}</span>
+                    {item.sublabel && <span className="muted ml-2">{item.sublabel}</span>}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/* ----------------------------------- my ----------------------------------- */
+const MY_TILES = [
+  { label: "In progress", href: "/my/in-progress", entity: "incidents" },
+  { label: "History", href: "/my/history", entity: "incidents" },
+  { label: "Compliance", href: "/my", entity: "compliance" },
+  { label: "Corrective actions", href: "/my/tasks", entity: "corrective-actions" },
+  { label: "Training", href: "/my/training", entity: "training" },
+  { label: "Wallet", href: "/my/wallet", entity: "training" },
+  { label: "Incidents", href: "/my/incidents", entity: "incidents" },
+  { label: "Assessments", href: "/my/hazard-assessments", entity: "hazard-assessments" },
+  { label: "Site Inspections", href: "/my/inspections", entity: "inspections" },
+  { label: "Notifications", href: "/my/notifications", entity: "incidents" },
+] as const;
+
+export function MyPage() {
+  return (
+    <div className="space-y-5">
+      <h1 className="text-2xl font-semibold tracking-tight text-slate-900 dark:text-white">My workspace</h1>
+      <div className="grid grid-cols-2 gap-4 md:grid-cols-3">
+        {MY_TILES.map((tile) => (
+          <CountCard key={tile.label} title={tile.label} entity={tile.entity} href={tile.href} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+const MY_LIST_TITLES: Record<string, { title: string; entity: string }> = {
+  "/my/tasks": { title: "My tasks", entity: "corrective-actions" },
+  "/my/in-progress": { title: "In progress", entity: "incidents" },
+  "/my/history": { title: "History", entity: "incidents" },
+  "/my/notifications": { title: "Notifications", entity: "incidents" },
+  "/my/training": { title: "Training", entity: "training" },
+  "/my/wallet": { title: "Wallet", entity: "training" },
+  "/my/incidents": { title: "Incidents", entity: "incidents" },
+  "/my/hazard-assessments": { title: "Assessments", entity: "hazard-assessments" },
+  "/my/inspections": { title: "Site Inspections", entity: "inspections" },
+};
+
+export function MyListPage({ path }: { path: keyof typeof MY_LIST_TITLES }) {
+  const spec = MY_LIST_TITLES[path] ?? { title: path, entity: "incidents" };
+  const [rows, setRows] = useState<Record<string, unknown>[]>([]);
+  const [loading, setLoading] = useState(true);
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    void listEntity(spec.entity, { limit: 100 }).then(({ data }) => {
+      if (active) {
+        setRows(data?.data ?? []);
+        setLoading(false);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [spec.entity]);
+  return (
+    <div className="space-y-5">
+      <h1 className="text-2xl font-semibold tracking-tight text-slate-900 dark:text-white">{spec.title}</h1>
+      <section className="card">
+        {loading ? (
+          <p className="muted">Memuat…</p>
+        ) : rows.length === 0 ? (
+          <p className="muted">Tidak ada data.</p>
+        ) : (
+          <ul className="divide-y">
+            {rows.map((row, i) => (
+              <li key={String(row.id ?? i)} className="py-2">
+                <span className="font-medium">
+                  {String(row.title ?? row.name ?? row.reference ?? row.id ?? EMPTY)}
+                </span>
+                {row.status ? <span className="muted ml-2">{String(row.status)}</span> : null}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </div>
+  );
+}

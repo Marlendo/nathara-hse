@@ -27,8 +27,14 @@ import {
   LoginPage,
   MaintenancePage,
   NoAccessPage,
-  PageStub,
 } from "./components/pages";
+import {
+  DashboardCustomizePage,
+  DashboardPage,
+  MyListPage,
+  MyPage,
+  SearchPage,
+} from "./components/batch2";
 
 async function requireSsoSession(): Promise<void> {
   const { status } = await fetchMe();
@@ -114,8 +120,49 @@ const appLayout = createRoute({
 const dashboardRoute = createRoute({
   getParentRoute: () => appLayout,
   path: "/dashboard",
-  component: () => <PageStub title="Dashboard" section="Nathara HSE" />,
+  component: DashboardPage,
 });
+const dashboardCustomizeRoute = createRoute({
+  getParentRoute: () => appLayout,
+  path: "/dashboard/customize",
+  component: DashboardCustomizePage,
+});
+const searchRoute = createRoute({
+  getParentRoute: () => appLayout,
+  path: "/search",
+  component: SearchPage,
+});
+const myRoute = createRoute({
+  getParentRoute: () => appLayout,
+  path: "/my",
+  component: MyPage,
+});
+const myChild = (path: string, key: keyof typeof MY_LIST_PATHS) =>
+  createRoute({
+    getParentRoute: () => appLayout,
+    path,
+    component: () => <MyListPage path={MY_LIST_PATHS[key]} />,
+  });
+const MY_LIST_PATHS = {
+  tasks: "/my/tasks",
+  incidents: "/my/incidents",
+  inProgress: "/my/in-progress",
+  history: "/my/history",
+  notifications: "/my/notifications",
+  training: "/my/training",
+  wallet: "/my/wallet",
+  assessments: "/my/hazard-assessments",
+  inspections: "/my/inspections",
+} as const;
+const myTasksRoute = myChild("/my/tasks", "tasks");
+const myIncidentsRoute = myChild("/my/incidents", "incidents");
+const myInProgressRoute = myChild("/my/in-progress", "inProgress");
+const myHistoryRoute = myChild("/my/history", "history");
+const myNotificationsRoute = myChild("/my/notifications", "notifications");
+const myTrainingRoute = myChild("/my/training", "training");
+const myWalletRoute = myChild("/my/wallet", "wallet");
+const myAssessmentsRoute = myChild("/my/hazard-assessments", "assessments");
+const myInspectionsRoute = myChild("/my/inspections", "inspections");
 
 const routeTree = rootRoute.addChildren([
   indexRoute,
@@ -134,7 +181,21 @@ const routeTree = rootRoute.addChildren([
   kioskRoute,
   equipmentKioskRoute,
   wopiRoute,
-  appLayout.addChildren([dashboardRoute]),
+  appLayout.addChildren([
+    dashboardRoute,
+    dashboardCustomizeRoute,
+    searchRoute,
+    myRoute,
+    myTasksRoute,
+    myIncidentsRoute,
+    myInProgressRoute,
+    myHistoryRoute,
+    myNotificationsRoute,
+    myTrainingRoute,
+    myWalletRoute,
+    myAssessmentsRoute,
+    myInspectionsRoute,
+  ]),
 ]);
 
 export const router = createRouter({ routeTree, defaultPreload: "intent" });

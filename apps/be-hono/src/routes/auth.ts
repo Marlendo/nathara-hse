@@ -74,7 +74,7 @@ authRoutes.get("/login", (c) => {
  * GET kompat /api/auth/sso/callback (redirect_uri allowlist produksi PM).
  * Kedua route memanggil fungsi ini: TANPA duplikasi logika. Kontrak TETAP —
  * state vs cookie alur, idempotensi, SATU POST edge sso-token (JSON + apikey
- * anon BE-only, TANPA service_role/TANPA retry), provision, urutan cookie.
+ * anon BE-only, TANPA role layanan istimewa/TANPA retry), provision, urutan cookie.
  */
 export async function runSsoExchange(c: Context, code: string, state: string) {
   const config = getSsoConfig();
@@ -109,7 +109,7 @@ export async function runSsoExchange(c: Context, code: string, state: string) {
   }
 
   try {
-    // Satu code = SATU POST edge. TANPA service_role, TANPA retry.
+    // Satu code = SATU POST edge. TANPA role layanan istimewa, TANPA retry.
     const { claims, email } = await exchangeAuthCode({
       code,
       codeVerifier: flow.verifier,

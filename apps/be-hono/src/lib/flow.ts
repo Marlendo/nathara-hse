@@ -5,7 +5,7 @@
  *   Kontrak query TETAP: response_type=code, client_id=smk3, redirect_uri exact,
  *   scope KOSONG, state, nonce, code_challenge, code_challenge_method=S256.
  * - Exchange SEKALI-PAKAI via edge `SSO_TOKEN_URL`: header `apikey` anon
- *   (BE-only, TANPA service_role), body exact. TANPA retry code lama.
+ *   (BE-only, TANPA role layanan istimewa), body exact. TANPA retry code lama.
  */
 import { createHash, randomBytes } from "node:crypto";
 import { getSsoConfig, ssoCallbackUrl } from "./config";
@@ -85,7 +85,7 @@ function emailFrom(data: unknown): string {
 }
 
 /**
- * Satu code = SATU POST. TANPA service_role, TANPA retry, TANPA log nilai.
+ * Satu code = SATU POST. TANPA role layanan istimewa, TANPA retry, TANPA log nilai.
  * JWT diverifikasi di sini juga (kanonis = signature terverifikasi).
  */
 export async function exchangeAuthCode(input: {

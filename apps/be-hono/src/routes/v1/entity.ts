@@ -1,0 +1,184 @@
+/**
+ * B2-1 — `/v1/:entity` generik (port 1:1 kontrak `app/api/v1/[entity]/*`).
+ * Method/body/header/query TETAP; guard default-deny via requirePrincipal;
+ * error seragam + audit ringan; NOL secret di log.
+ */
+import { Hono } from "hono";
+import type { Context } from "hono";
+import { auditReject } from "../../lib/audit";
+import {
+  deleteEntityRow,
+  getEntityRow,
+  insertEntityRow,
+  listEntityRows,
+  parseEntityQuery,
+  patchEntityRow,
+  publicApiEntity,
+} from "../../lib/entity-registry";
+import { ApiWriteError, runIdempotentMutation } from "../../lib/idempotency";
+import { apiError, apiHeaders } from "../../lib/http";
+import { csrfGuard, hasPermission, requirePrincipal, type Principal, type PrincipalEnv } from "../../lib/principal";
+import {
+  entityParam,
+  entityRecordParam,
+  entityWriteBody,
+  idempotencyHeader,
+} from "../../schemas/v1";
+
+export const entityRoutes = new Hono<PrincipalEnv>();
+
+type GuardResult = { principal: Principal; error?: undefined } | { principal?: undefined; error: Response };
+
+function fail(c: Context, err: unknown) {
+  if (err instanceof ApiWriteError) return apiError(c, err.status, err.code, err.message);
+  auditReject("entity-error", { reason: err instanceof Error ? err.name : "unknown" });
+  return apiError(c, 500, "internal", "Internal server error");
+}
+
+function guard(c: Context<PrincipalEnv>, required: string | null, label: string): GuardResult {
+  const principal = c.get("principal");
+  if (!principal || !hasPermission(principal, required)) {
+    auditReject("entity-permission", { reason: label });
+    return {
+      error: apiError(c, 403, "forbidden", `This key cannot ${label} — grant permission ${required}.`),
+    };
+  }
+  return { principal };
+}
+
+entityRoutes.get("/:entity", requirePrincipal, async (c) => {
+  try {
+    const params = entityParam.safeParse(c.req.param());
+    if (!params.success) return apiError(c, 404, "not_found", "Unknown entity");
+    const entity = publicApiEntity(params.data.entity);
+    if (!entity) {
+      auditReject("entity-unknown", { reason: "read" });
+      return apiError(c, 404, "not_found", `Unknown entity "${params.data.entity}"`);
+    }
+    const g = guard(c, entity.readPermission, "read");
+    if (g.error) return g.error;
+    const query = parseEntityQuery(c.req.query() as Record<string, string>);
+    const page = await listEntityRows(entity, g.principal, query);
+    apiHeaders(c, g.principal);
+    return c.json({ entity: params.data.entity, ...page });
+  } catch (err) {
+    return fail(c, err);
+  }
+});
+
+entityRoutes.post("/:entity", requirePrincipal, csrfGuard, async (c) => {
+  try {
+    const params = entityParam.safeParse(c.req.param());
+    if (!params.success) return apiError(c, 404, "not_found", "Unknown entity");
+    const entity = publicApiEntity(params.data.entity);
+    if (!entity) return apiError(c, 404, "not_found", `Unknown entity "${params.data.entity}"`);
+    if (!entity.writePermission) {
+      return apiError(c, 405, "method_not_allowed", `"${params.data.entity}" is read-only — POST is not supported.`);
+    }
+    const g = guard(c, entity.writePermission, "write");
+    if (g.error) return g.error;
+    const body = entityWriteBody.safeParse(await c.req.json().catch(() => null));
+    if (!body.success) {
+      return apiError(c, 400, "invalid_request", "Content-Type/body tidak valid.", {
+        issues: body.error.issues.map((i) => i.path.join(".")).slice(0, 20),
+      });
+    }
+    const key = c.req.header("idempotency-key") ?? null;
+    if (g.principal.kind === "apiKey") {
+      const parsed = idempotencyHeader.safeParse(key);
+      if (!parsed.success) {
+        return apiError(c, 400, "invalid_request", parsed.error.issues[0]?.message ?? "Idempotency-Key invalid");
+      }
+    }
+    const result = await runIdempotentMutation(
+      g.principal,
+      { method: c.req.method, path: new URL(c.req.url).pathname, key, body: body.data },
+      async () => ({
+        status: 201,
+        body: {
+          entity: params.data.entity,
+          data: await insertEntityRow(entity, g.principal, body.data as Record<string, unknown>),
+        },
+      }),
+    );
+    apiHeaders(c, g.principal, { "Idempotency-Replayed": result.header });
+    return c.json(result.body, result.status as never);
+  } catch (err) {
+    return fail(c, err);
+  }
+});
+
+entityRoutes.get("/:entity/:id", requirePrincipal, async (c) => {
+  try {
+    const params = entityRecordParam.safeParse(c.req.param());
+    if (!params.success) return apiError(c, 400, "invalid_request", "Record id must be a uuid");
+    const entity = publicApiEntity(params.data.entity);
+    if (!entity || !entity.recordable) {
+      return apiError(c, 404, "not_found", `No record endpoint for "${params.data.entity}"`);
+    }
+    const g = guard(c, entity.readPermission, "read");
+    if (g.error) return g.error;
+    const record = await getEntityRow(entity, g.principal, params.data.id);
+    if (!record) return apiError(c, 404, "not_found", `No ${params.data.entity} with id ${params.data.id}`);
+    apiHeaders(c, g.principal);
+    return c.json({ entity: params.data.entity, data: record });
+  } catch (err) {
+    return fail(c, err);
+  }
+});
+
+entityRoutes.patch("/:entity/:id", requirePrincipal, csrfGuard, async (c) => {
+  try {
+    const params = entityRecordParam.safeParse(c.req.param());
+    if (!params.success) return apiError(c, 400, "invalid_request", "Record id must be a uuid");
+    const entity = publicApiEntity(params.data.entity);
+    if (!entity || !entity.recordable || !entity.patchPermission) {
+      return apiError(c, 405, "method_not_allowed", `"${params.data.entity}" does not support PATCH updates.`);
+    }
+    const g = guard(c, entity.patchPermission, "update");
+    if (g.error) return g.error;
+    const body = entityWriteBody.safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return apiError(c, 400, "invalid_request", "Body tidak valid");
+    const key = c.req.header("idempotency-key") ?? null;
+    const result = await runIdempotentMutation(
+      g.principal,
+      { method: c.req.method, path: new URL(c.req.url).pathname, key, body: body.data },
+      async () => {
+        const data = await patchEntityRow(entity, g.principal, params.data.id, body.data as Record<string, unknown>);
+        if (!data) throw new ApiWriteError(404, "not_found", "Record tidak ditemukan");
+        return { status: 200, body: { entity: params.data.entity, data } };
+      },
+    );
+    apiHeaders(c, g.principal, { "Idempotency-Replayed": result.header });
+    return c.json(result.body, result.status as never);
+  } catch (err) {
+    return fail(c, err);
+  }
+});
+
+entityRoutes.delete("/:entity/:id", requirePrincipal, csrfGuard, async (c) => {
+  try {
+    const params = entityRecordParam.safeParse(c.req.param());
+    if (!params.success) return apiError(c, 400, "invalid_request", "Record id must be a uuid");
+    const entity = publicApiEntity(params.data.entity);
+    if (!entity || !entity.recordable || !entity.deletePermission) {
+      return apiError(c, 405, "method_not_allowed", `"${params.data.entity}" does not support DELETE.`);
+    }
+    const g = guard(c, entity.deletePermission, "delete");
+    if (g.error) return g.error;
+    const key = c.req.header("idempotency-key") ?? null;
+    const result = await runIdempotentMutation(
+      g.principal,
+      { method: c.req.method, path: new URL(c.req.url).pathname, key, body: null },
+      async () => {
+        const data = await deleteEntityRow(entity, g.principal, params.data.id);
+        if (!data) throw new ApiWriteError(404, "not_found", "Record tidak ditemukan");
+        return { status: 200, body: { entity: params.data.entity, data } };
+      },
+    );
+    apiHeaders(c, g.principal, { "Idempotency-Replayed": result.header });
+    return c.json(result.body, result.status as never);
+  } catch (err) {
+    return fail(c, err);
+  }
+});

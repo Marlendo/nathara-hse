@@ -3,7 +3,7 @@
  * SA-HSE-0011 §4). SEMUA nilai env-driven via file VPS 600.
  *
  * DILARANG hardcode iss/JWKS/URL edge/klaim/secret di kode.
- * `service_role` DILARANG total — anon/publishable key BE-only.
+ * Role layanan istimewa DILARANG total — anon/publishable key BE-only.
  * Model B FINAL: initiate ke `SSO_AUTHORIZATION_URL`, exchange SEKALI-PAKAI
  * via edge `SSO_TOKEN_URL`. TANPA validasi AUD. Guard exact `admin` + `HSE`.
  */

@@ -5,12 +5,23 @@
  */
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
+import { entityDiscovery } from "./lib/entity-registry";
 import { errorResponse, type ErrorStatus } from "./lib/errors";
 import { requestContext } from "./middlewares/request";
 import { authRoutes } from "./routes/auth";
 import { callbackRoutes } from "./routes/callback";
 import { healthRoutes } from "./routes/health";
 import { meRoutes } from "./routes/me";
+// B2-1 — modul bisnis (SA-HSE-0012). Urutan: static SEBELUM generik `/:entity`.
+import { attachmentRoutes } from "./routes/v1/attachments";
+import { diagnosticRoutes } from "./routes/v1/diagnostics";
+import { domainEventRoutes } from "./routes/v1/domain-events";
+import { entityRoutes } from "./routes/v1/entity";
+import { metaRoutes } from "./routes/v1/meta";
+import { moduleRoutes } from "./routes/v1/modules";
+import { pickerRoutes } from "./routes/v1/picker";
+import { recordRoutes } from "./routes/v1/records";
+import { searchRoutes } from "./routes/v1/search";
 
 export const app = new Hono();
 
@@ -25,10 +36,35 @@ app.onError((err, c) => {
 
 app.use("*", requestContext);
 
+/** GET /v1 — discovery publik (kontrak lama). DAFTAR SEBELUM sub-app root. */
+app.get("/v1", (c) => {
+  const origin = new URL(process.env.APP_URL ?? "http://localhost:4000").origin;
+  c.header("Cache-Control", "no-store");
+  c.header("X-Content-Type-Options", "nosniff");
+  return c.json({
+    name: "Nathara HSE Public API",
+    version: "1.0.0",
+    documentation: `${origin}/v1/docs`,
+    openapi: `${origin}/v1/openapi.json`,
+    authentication: "Bearer token — Authorization: Bearer bhs_live_… (atau sesi SSO admin/HSE)",
+    entities: entityDiscovery(),
+  });
+});
+
 app.route("/v1/auth/sso", authRoutes);
 // Kompat redirect_uri produksi (allowlist exact): IdP → GET /api/auth/sso/callback.
 app.route("/api/auth/sso", callbackRoutes);
 app.route("/v1/auth", meRoutes);
 app.route("/v1", healthRoutes);
+// B2-1 — endpoint publik (kontrak lama) + endpoint terproteksi (401 jujur).
+app.route("/v1", metaRoutes); // /app-version, /health/ready
+app.route("/v1", moduleRoutes); // /apps, /briefs, /docs, /openapi.json
+app.route("/v1/attachments", attachmentRoutes); // POST "/" + GET "/:id" (+ R2)
+app.route("/v1/search", searchRoutes); // GET "/"
+app.route("/v1/picker-options", pickerRoutes); // GET "/"
+app.route("/v1/records", recordRoutes); // POST "/sync"
+app.route("/v1/diagnostics", diagnosticRoutes); // POST "/"
+app.route("/v1/internal/domain-events", domainEventRoutes); // POST "/:id"
+app.route("/v1", entityRoutes); // GENERIK TERAKHIR: /:entity, /:entity/:id
 
 app.notFound((c) => errorResponse(c, 404, "not_found", "Tidak ditemukan."));

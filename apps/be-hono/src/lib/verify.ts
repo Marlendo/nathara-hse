@@ -30,12 +30,15 @@ export class SsoJwtError extends Error {
 
 export class SsoAccessDeniedError extends Error {
   readonly sub?: string;
-  constructor(reason?: string, sub?: string) {
+  /** Label audit stabil (role-mismatch | scope-missing | claim-shape). TANPA nilai sensitif. */
+  readonly auditReason?: string;
+  constructor(reason?: string, sub?: string, auditReason?: string) {
     super(
       `[sso] Akun Anda tidak memiliki akses HSE — hubungi admin.${reason ? ` (${reason})` : ""}`,
     );
     this.name = "SsoAccessDeniedError";
     this.sub = sub;
+    this.auditReason = auditReason;
   }
 }
 
@@ -109,21 +112,95 @@ function pickCandidates(keys: JwksKey[], kid: string | undefined): JwksKey[] {
   return kid ? rsa.filter((k) => k.kid === kid) : rsa;
 }
 
-/** Klaim role + scopes — EXACT, case-sensitive, tanpa normalisasi. */
+/**
+ * Label audit stabil — TANPA nilai klaim/email/sub/token (SA-HSE-0014 §8.2).
+ * `email-missing` dipakai di route exchange (SsoEmailLinkRequiredError).
+ */
+export type RoleScopeRejectReason = "role-mismatch" | "scope-missing" | "claim-shape";
+export type RoleScopeResult =
+  | { ok: true; role: string; scope: string }
+  | { ok: false; reason: RoleScopeRejectReason };
+
+/** Pemisah multi-nilai: spasi/koma PLUS `;` dan `|` (perluasan SA-HSE-0014 §8.1c). */
+const CLAIM_SEPARATOR = /[\s,;|]+/;
+
+/** Ambil nilai pada path dotted (`app_metadata.scope`); `undefined` bila bukan objek. */
+function claimAt(payload: Record<string, unknown>, path: string): unknown {
+  let cur: unknown = payload;
+  for (const part of path.split(".")) {
+    if (cur === null || typeof cur !== "object" || Array.isArray(cur)) return undefined;
+    cur = (cur as Record<string, unknown>)[part];
+  }
+  return cur;
+}
+
+/** Kandidat PERTAMA yang benar-benar ada (bukan `undefined`) yang menang. */
+function firstPresent(payload: Record<string, unknown>, paths: string[]): unknown {
+  for (const path of paths) {
+    const value = claimAt(payload, path);
+    if (value !== undefined) return value;
+  }
+  return undefined;
+}
+
+/**
+ * Terima `string | string[]`; tiap elemen array boleh multi-nilai (gabung lalu
+ * split). `null` = bentuk klaim salah (number/object/null) → pemanggil memberi
+ * reason `claim-shape`. Elemen array bukan-string DIABAIKAN — tidak pernah
+ * dipaksa jadi token (tidak melonggarkan guard).
+ *
+ * Split-then-`===` (BUKAN `String.includes` mentah) mencegah bypass substring:
+ * `"HSEX"`, `"XHSE"`, `"HSE2"`, `"hse"` TIDAK pernah sama dengan `"HSE"`.
+ */
+function claimTokens(raw: unknown): string[] | null {
+  if (typeof raw === "string") return raw.split(CLAIM_SEPARATOR).filter(Boolean);
+  if (Array.isArray(raw)) {
+    const tokens: string[] = [];
+    for (const item of raw) {
+      if (typeof item === "string") tokens.push(...item.split(CLAIM_SEPARATOR).filter(Boolean));
+    }
+    return tokens;
+  }
+  return null;
+}
+
+/**
+ * Ekstraksi role + scope — perluasan LOKASI/TIPE klaim SA-HSE-0014 §8.1
+ * (cermin HelpDesk-0011 §4). Guard EXACT case-sensitive TETAP di hilir: sesi
+ * hanya menyimpan normalisasi tunggal `{role:"admin", scope:"HSE"}`.
+ *
+ * Prioritas (first-present-wins, fail-closed):
+ *   scope: config.scopeClaim → "scope" → "scopes" → app_metadata.scope(s) → user_metadata.scope(s)
+ *   role:  config.roleClaim  → "role"  → app_metadata.role → user_metadata.role
+ */
 export function extractRoleScope(
   payload: Record<string, unknown>,
   config: SsoConfig = getSsoConfig(),
-): { role: string; scope: string } | null {
-  const role = payload[config.roleClaim];
-  if (typeof role !== "string" || role !== HSE_REQUIRED_ROLE) return null;
-  const raw = payload[config.scopeClaim];
-  const scopes = Array.isArray(raw)
-    ? raw.filter((s): s is string => typeof s === "string")
-    : typeof raw === "string"
-      ? raw.split(/[\s,]+/).filter(Boolean)
-      : [];
-  if (!scopes.includes(HSE_REQUIRED_SCOPE)) return null;
-  return { role: HSE_REQUIRED_ROLE, scope: HSE_REQUIRED_SCOPE };
+): RoleScopeResult {
+  const roleRaw = firstPresent(payload, [
+    config.roleClaim,
+    "role",
+    "app_metadata.role",
+    "user_metadata.role",
+  ]);
+  const roleTokens = claimTokens(roleRaw);
+  if (roleTokens === null) return { ok: false, reason: "claim-shape" };
+  if (!roleTokens.includes(HSE_REQUIRED_ROLE)) return { ok: false, reason: "role-mismatch" };
+
+  const scopeRaw = firstPresent(payload, [
+    config.scopeClaim,
+    "scope",
+    "scopes",
+    "app_metadata.scope",
+    "app_metadata.scopes",
+    "user_metadata.scope",
+    "user_metadata.scopes",
+  ]);
+  const scopeTokens = claimTokens(scopeRaw);
+  if (scopeTokens === null) return { ok: false, reason: "claim-shape" };
+  if (!scopeTokens.includes(HSE_REQUIRED_SCOPE)) return { ok: false, reason: "scope-missing" };
+
+  return { ok: true, role: HSE_REQUIRED_ROLE, scope: HSE_REQUIRED_SCOPE };
 }
 
 function checkTimeClaims(payload: Record<string, unknown>): { iat: number; exp: number } {
@@ -189,9 +266,13 @@ async function verifyInner(token: string): Promise<VerifiedClaims> {
   checkIssuer(payload, config);
   const { iat, exp } = checkTimeClaims(payload);
   const mapped = extractRoleScope(payload, config);
-  if (!mapped) {
-    auditReject("role-scope");
-    throw new SsoAccessDeniedError("klaim role/scopes bukan admin+HSE exact", payload.sub);
+  if (!mapped.ok) {
+    auditReject("role-scope", { reason: mapped.reason });
+    throw new SsoAccessDeniedError(
+      `klaim role/scopes bukan admin+HSE exact (${mapped.reason})`,
+      payload.sub,
+      mapped.reason,
+    );
   }
   const email = typeof payload.email === "string" ? payload.email.trim().toLowerCase() : "";
   const name =

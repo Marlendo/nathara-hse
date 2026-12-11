@@ -139,8 +139,15 @@ export async function runSsoExchange(c: Context, code: string, state: string) {
     res.headers.set("cache-control", "no-store");
     return res;
   } catch (err) {
-    if (err instanceof SsoAccessDeniedError || err instanceof SsoEmailLinkRequiredError) {
-      auditReject("role-scope");
+    // Label audit stabil: reason dari verify (role-mismatch/scope-missing/
+    // claim-shape) diteruskan; email kosong (F4) punya label sendiri.
+    // Browser tetap menerima 403 generik yang sama — kontrak tidak diubah.
+    if (err instanceof SsoAccessDeniedError) {
+      auditReject("role-scope", { reason: err.auditReason ?? "role-mismatch" });
+      return errorResponse(c, 403, "forbidden", "Akun Anda tidak memiliki akses HSE — hubungi admin.");
+    }
+    if (err instanceof SsoEmailLinkRequiredError) {
+      auditReject("role-scope", { reason: "email-missing" });
       return errorResponse(c, 403, "forbidden", "Akun Anda tidak memiliki akses HSE — hubungi admin.");
     }
     auditReject("jwt-invalid", { reason: "exchange-failed" });

@@ -86,3 +86,128 @@ p { line-height: 1.6; }
 @media (min-width: 768px) { .md\:grid-cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); } .md\:grid-cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 .widget-card { display: block; padding: 1rem; text-decoration: none; }
 .widget-card:hover { border-color: #94a3b8; }
+
+/* ---------- /login — visual SSOT HelpDesk, brand Nathara HSE ----------
+ * Terjemahan gaya `nathara-helpdesk/apps/web-vite` LoginPage + styles.css
+ * ke brand HSE (navy #1B2B4A / teal #0f766e): kolom 400 px terpusat di atas
+ * gradient, identitas (shield Nathara HSE) di atas kartu radius-16, banner
+ * error merah muda, tombol SSO teal, hint, footer "Powered by".
+ * CSS statis SAJA: NOL inline style, NOL font/image pihak ketiga, CSP
+ * `script-src 'self'` utuh. Hanya kelas visual — alur auth tidak diubah. */
+:root {
+  --hse-brand: #0f766e;
+  --hse-brand-strong: #115e59;
+  --hse-brand-t: #e7f2f0;
+  --hse-canvas: #f8fafc;
+  --hse-panel: #ffffff;
+  --hse-line: #e2e8f0;
+  --hse-ink: #1b2b4a;
+  --hse-ink-3: #64748b;
+  --hse-dang: #c0342b;
+  --hse-dang-t: #fdecea;
+  --hse-font-title: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+.hse-login-page {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 40px;
+  background: linear-gradient(180deg, var(--hse-brand-t) 0%, var(--hse-canvas) 55%);
+}
+
+.hse-login-column {
+  width: 100%;
+  max-width: 400px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  animation: hse-login-rise 0.25s ease both;
+}
+
+@keyframes hse-login-rise {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.hse-login-identity {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+.hse-login-mark { width: 40px; height: 40px; border-radius: 10px; }
+
+.hse-login-title {
+  margin: 0;
+  text-align: center;
+  font-family: var(--hse-font-title);
+  font-size: 21px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  color: var(--hse-ink);
+}
+
+.hse-login-host { margin: 0; font-size: 13.5px; color: var(--hse-ink-3); text-align: center; }
+
+.hse-login-card {
+  background: var(--hse-panel);
+  border: 1px solid var(--hse-line);
+  border-radius: 16px;
+  padding: 24px;
+  box-shadow: 0 2px 4px rgb(15 23 42 / 0.04), 0 24px 48px -20px rgb(15 118 110 / 0.25);
+}
+
+.hse-login-error {
+  margin: 0 0 12px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  font-size: 13px;
+  background: var(--hse-dang-t);
+  color: var(--hse-dang);
+}
+
+.hse-login-sso {
+  height: 44px;
+  border: 1px solid var(--hse-brand);
+  border-radius: 10px;
+  background: var(--hse-brand);
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  font-size: 14px;
+  font-weight: 600;
+  width: 100%;
+  cursor: pointer;
+  text-decoration: none;
+}
+.hse-login-sso:hover,
+.hse-login-sso:focus-visible {
+  background: var(--hse-brand-strong);
+  border-color: var(--hse-brand-strong);
+  color: #fff;
+  text-decoration: none;
+}
+
+.hse-login-sso-mark { width: 16px; height: 16px; flex: 0 0 16px; }
+
+.hse-login-hint {
+  margin: 12px 0 0;
+  font-size: 12.5px;
+  color: var(--hse-ink-3);
+  text-align: center;
+}
+
+.hse-login-powered {
+  margin: 0;
+  text-align: center;
+  font-size: 12.5px;
+  color: var(--hse-ink-3);
+}
+
+@media (max-width: 480px) {
+  .hse-login-page { padding: 20px; }
+}

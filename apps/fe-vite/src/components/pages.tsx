@@ -77,6 +77,55 @@ export function LandingRedirect() {
   );
 }
 
+/**
+ * Visual /login mengikuti SSOT HelpDesk (apps/web-vite LoginPage): kolom
+ * 400 px terpusat di atas gradient, identitas workspace di atas kartu
+ * radius-16, banner error merah muda, tombol SSO, hint, footer "Powered by".
+ * Seluruh gaya di styles.css (NOL inline style, CSP script-src tetap self).
+ * Alur auth TIDAK berubah: ?error / ?sso / ?next dibaca seperti sebelumnya,
+ * tombol tetap ke /v1/auth/sso/login (PKCE server-side di BE).
+ */
+function HseMark() {
+  return (
+    <svg className="hse-login-mark" viewBox="0 0 64 64" aria-label="Nathara HSE" role="img">
+      <g
+        fill="none"
+        stroke="#1B2B4A"
+        strokeWidth="5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        <path d="M32 7L52 14.5V31C52 44.5 43.5 54 32 57.5C20.5 54 12 44.5 12 31V14.5Z" />
+      </g>
+      <g
+        fill="none"
+        stroke="#F5A623"
+        strokeWidth="6"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        <path d="M23 31.5L29.5 38L42 24.5" />
+      </g>
+    </svg>
+  );
+}
+
+function SsoMark() {
+  return (
+    <svg
+      className="hse-login-sso-mark"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2}
+      aria-hidden="true"
+    >
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 3v9l6 3" />
+    </svg>
+  );
+}
+
 /** `/login` — SATU tombol SSO (href initiate BE; PKCE tetap server-side). */
 export function LoginPage() {
   const params = new URLSearchParams(window.location.search);
@@ -87,26 +136,35 @@ export function LoginPage() {
   const errorCopy = error ? LOGIN_ERROR_COPY[error] : undefined;
   const ssoCopy =
     sso === "unavailable" ? SSO_UNAVAILABLE : sso === "rate-limited" ? RATE_LIMITED : undefined;
+  const host = window.location.host;
   return (
-    <div className="page">
-      <div className="card">
-        <h1>Sign in to Nathara HSE</h1>
-        <p>Use your Nathara work account (SSO) to continue.</p>
-        {errorCopy && (
-          <p className="notice notice-error" role="alert">
-            {errorCopy}
-          </p>
-        )}
-        {ssoCopy && (
-          <p className="notice notice-error" role="alert">
-            {ssoCopy}
-          </p>
-        )}
-        <a className="btn" href={initiate}>
-          Sign in with Nathara SSO
-        </a>
+    <main className="hse-login-page">
+      <div className="hse-login-column">
+        <div className="hse-login-identity">
+          <HseMark />
+          <h1 className="hse-login-title">Nathara HSE</h1>
+          <p className="hse-login-host">{host}</p>
+        </div>
+        <div className="hse-login-card">
+          {errorCopy && (
+            <p className="hse-login-error" role="alert">
+              {errorCopy}
+            </p>
+          )}
+          {ssoCopy && (
+            <p className="hse-login-error" role="alert">
+              {ssoCopy}
+            </p>
+          )}
+          <a className="hse-login-sso" href={initiate}>
+            <SsoMark />
+            Sign in with Nathara SSO
+          </a>
+          <p className="hse-login-hint">Use your Nathara work account (SSO) — no password.</p>
+        </div>
+        <p className="hse-login-powered">Powered by Nathara HSE</p>
       </div>
-    </div>
+    </main>
   );
 }
 

@@ -12,9 +12,10 @@ import { createHash } from "node:crypto";
 import { and, eq, isNull, lt, or } from "drizzle-orm";
 import { createMiddleware } from "hono/factory";
 import { apiKeys, PERMISSION_CATALOGUE, tenantUsers, tenants } from "@beaconhs/db/schema";
+import { generalIdentityProblem } from "../middlewares/auth";
 import { auditReject } from "./audit";
 import { appBase, getSsoConfig, HSE_REQUIRED_ROLE, HSE_REQUIRED_SCOPE } from "./config";
-import { getAdminDb } from "./db";
+import { getAdminDb, getDb } from "./db";
 import { errorResponse } from "./errors";
 import { readSsoSession, type SsoSession } from "./session";
 
@@ -35,7 +36,29 @@ export type ApiKeyPrincipal = {
   rateLimitHeaders: Record<string, string>;
 };
 
-export type Principal = SessionPrincipal | ApiKeyPrincipal;
+/**
+ * SA-HSE-0016 R1 — prinsipal G1. DILARANG memakai `SessionPrincipal` karena
+ * `requirePrincipal` memberi `["*"]` + `tenantId:null`. permissions MINIMAL
+ * tertutup; filter `milik-sendiri` dipaksa server-side di handler.
+ */
+export type GeneralPrincipal = {
+  kind: "generalSession";
+  /** = session.userId — hanya label/audit, BUKAN API-key (G1 read-only). */
+  id: string;
+  session: SsoSession;
+  permissions: readonly string[];
+  tenantId: string | null;
+  rateLimitHeaders: Record<string, string>;
+};
+
+export const GENERAL_PERMISSIONS = [
+  "dashboard.read.mine",
+  "notification.read.own",
+  "search.read.mine",
+  "entity.read.mine",
+] as const;
+
+export type Principal = SessionPrincipal | ApiKeyPrincipal | GeneralPrincipal;
 
 export type PrincipalEnv = {
   Variables: { principal: Principal; session: SsoSession | null };
@@ -182,6 +205,49 @@ export const requirePrincipal = createMiddleware<PrincipalEnv>(async (c, next) =
 });
 
 /**
+ * SA-HSE-0016 — prinsipal umum G1: sesi + `sub` + email, TANPA peran, TANPA
+ * API-key. Rate-limit sama (600/60), permission daftar tutup minimal,
+ * tenant diambil dari mapping lokal sesi (bukan `null` wildcard).
+ */
+export const requireGeneralPrincipal = createMiddleware<PrincipalEnv>(async (c, next) => {
+  const session = readSsoSession(c.req.header("cookie") ?? null);
+  if (!session) {
+    auditReject("v1-unauthenticated", { status: 401 });
+    return errorResponse(c, 401, "unauthorized", "Sesi SSO diperlukan.");
+  }
+  const problem = generalIdentityProblem(session);
+  if (problem) {
+    auditReject("identity", { reason: problem });
+    return errorResponse(
+      c,
+      403,
+      "forbidden",
+      problem === "email-missing"
+        ? "Lengkapi email SSO Anda untuk melanjutkan."
+        : "Identitas SSO tidak lengkap.",
+      { reason: problem },
+    );
+  }
+  const rate = consumeRateLimit(`general-session:${session.supabaseSub}`, 600, 60);
+  const [row] = await (getDb() as any)
+    .select({ tenantId: tenantUsersTable.tenantId })
+    .from(tenantUsersTable)
+    .where(eq(tenantUsersTable.userId, session.userId))
+    .limit(1);
+  const principal: GeneralPrincipal = {
+    kind: "generalSession",
+    id: session.userId,
+    session,
+    permissions: GENERAL_PERMISSIONS,
+    tenantId: row?.tenantId ?? null,
+    rateLimitHeaders: rate.headers,
+  };
+  c.set("session", session);
+  c.set("principal", principal);
+  await next();
+});
+
+/**
  * CSRF untuk mutasi: Origin/Referer wajib same-origin bila dikirim browser.
  * curl lokal tanpa keduanya tetap diizinkan (smoketest DEV).
  */
@@ -212,12 +278,31 @@ export const csrfGuard = createMiddleware(async (c, next) => {
 /** Tenant aktif untuk sesi SSO (dari mapping lokal), atau tenant API-key. */
 export async function tenantIdFor(principal: Principal): Promise<string | null> {
   if (principal.kind === "apiKey") return principal.tenantId;
+  if (principal.kind === "generalSession") return principal.tenantId;
   const [row] = await (getAdminDb() as any)
     .select({ tenantId: tenantUsersTable.tenantId })
     .from(tenantUsersTable)
     .where(eq(tenantUsersTable.userId, principal.session.userId))
     .limit(1);
   return row?.tenantId ?? null;
+}
+
+/** Identitas tenant G1 untuk filter milik-sendiri (fail-closed bila tak ada). */
+export async function generalTenantUserFor(
+  principal: GeneralPrincipal,
+): Promise<{ tenantId: string; tenantUserId: string } | null> {
+  if (!principal.tenantId) return null;
+  const [row] = await (getDb() as any)
+    .select({ id: tenantUsersTable.id })
+    .from(tenantUsersTable)
+    .where(
+      and(
+        eq(tenantUsersTable.tenantId, principal.tenantId),
+        eq(tenantUsersTable.userId, principal.session.userId),
+      ),
+    )
+    .limit(1);
+  return row?.id ? { tenantId: principal.tenantId, tenantUserId: String(row.id) } : null;
 }
 
 export function principalLabel(principal: Principal): string {

@@ -47,12 +47,18 @@ export type ProvisionInput = {
   scope: string;
 };
 
-export async function provisionUser(input: ProvisionInput): Promise<{ userId: string }> {
+export type ProvisionBranch = "admin-login" | "general-login";
+
+/**
+ * Identitas fail-closed + lookup/link `supabaseSub` — dipakai KEDUA cabang.
+ * NOL guard role/scope di sini (milik `provisionUser` A1), NOL tulis
+ * `isSuperAdmin` ke baris existing, NOL kolom role (skema tidak punya).
+ */
+async function provisionIdentity(
+  input: ProvisionInput,
+  loginReason: ProvisionBranch,
+): Promise<{ userId: string }> {
   if (!input.sub) throw new SsoAccessDeniedError("sub kosong");
-  if (input.role !== HSE_REQUIRED_ROLE || input.scope !== HSE_REQUIRED_SCOPE) {
-    auditSsoEvent("sso.login.denied", { reason: "role-scope" });
-    throw new SsoAccessDeniedError("guard admin/HSE gagal");
-  }
   // Fail-closed: trim + lowercase + format sederhana. Email kosong ATAU
   // format tak valid → SsoEmailLinkRequiredError → 403 reason=email-missing
   // (routes/auth.ts), TANPA nilai email masuk log.
@@ -66,7 +72,7 @@ export async function provisionUser(input: ProvisionInput): Promise<{ userId: st
     .where(eq(users.supabaseSub, input.sub))
     .limit(1);
   if (bySub) {
-    auditSsoEvent("sso.login.success", { reason: "sub-bound" });
+    auditSsoEvent("sso.login.success", { reason: loginReason });
     return { userId: bySub.id };
   }
 
@@ -96,7 +102,7 @@ export async function provisionUser(input: ProvisionInput): Promise<{ userId: st
           .where(eq(users.id, byEmail.id));
       }
     }
-    auditSsoEvent("sso.login.success", { reason: byEmail.supabaseSub ? "email-bound" : "linked" });
+    auditSsoEvent("sso.login.success", { reason: loginReason });
     return { userId: byEmail.id };
   }
 
@@ -112,6 +118,25 @@ export async function provisionUser(input: ProvisionInput): Promise<{ userId: st
     })
     .returning({ id: users.id });
   if (!created) throw new SsoAccessDeniedError("provisioning gagal");
-  auditSsoEvent("sso.login.success", { reason: "auto-provision" });
+  auditSsoEvent("sso.login.success", { reason: loginReason });
   return { userId: created.id };
+}
+
+/** A1 — guard admin/HSE exact TIDAK berubah (warisan 0011/0014). */
+export async function provisionUser(input: ProvisionInput): Promise<{ userId: string }> {
+  if (!input.sub) throw new SsoAccessDeniedError("sub kosong");
+  if (input.role !== HSE_REQUIRED_ROLE || input.scope !== HSE_REQUIRED_SCOPE) {
+    auditSsoEvent("sso.login.denied", { reason: "role-scope" });
+    throw new SsoAccessDeniedError("guard admin/HSE gagal");
+  }
+  return provisionIdentity(input, "admin-login");
+}
+
+/**
+ * SA-HSE-0016 §5e — G1 umum: SENGAJA tanpa guard role/scope. Identitas
+ * fail-closed sama; hanya taut/link `supabaseSub` + `emailVerified` +
+ * nama-fallback, insert baru `isSuperAdmin:false`, TANPA upgrade hak.
+ */
+export async function provisionGeneralUser(input: ProvisionInput): Promise<{ userId: string }> {
+  return provisionIdentity(input, "general-login");
 }

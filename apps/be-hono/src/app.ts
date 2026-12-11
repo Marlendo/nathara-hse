@@ -12,6 +12,8 @@ import { assistantRoutes } from "./routes/assistant";
 // B2-8 — kompat fail-closed + WOPI server-side + manifest/favicon (SA-0012 §6).
 import { compatRoutes } from "./routes/compat";
 import { fillRoutes } from "./routes/fill";
+// SA-HSE-0016 — G1 umum (sesi+sub+email, filter milik-sendiri).
+import { generalRoutes } from "./routes/v1/general";
 import { inviteRoutes } from "./routes/invite";
 import { kioskRoutes } from "./routes/kiosk";
 import { verifyRoutes } from "./routes/verify";
@@ -78,7 +80,8 @@ app.route("/v1", healthRoutes);
 app.route("/v1", metaRoutes); // /app-version, /health/ready
 app.route("/v1", moduleRoutes); // /apps, /briefs, /docs, /openapi.json
 app.route("/v1/attachments", attachmentRoutes); // POST "/" + GET "/:id" (+ R2)
-app.route("/v1/search", searchRoutes); // GET "/"
+app.route("/v1/search", searchRoutes); // GET "/" (A1 — global)
+app.route("/v1/general", generalRoutes); // G1 — milik-sendiri, SEBELUM `/:entity`
 app.route("/v1/picker-options", pickerRoutes); // GET "/"
 app.route("/v1/records", recordRoutes); // POST "/sync"
 app.route("/v1/diagnostics", diagnosticRoutes); // POST "/"

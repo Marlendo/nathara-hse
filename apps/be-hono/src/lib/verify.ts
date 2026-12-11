@@ -299,7 +299,40 @@ function checkIssuer(payload: Record<string, unknown>, config: SsoConfig): void 
   if (payload.iss !== config.issuer) throw new SsoJwtError("issuer tidak cocok", "issuer");
 }
 
-async function verifyInner(token: string): Promise<VerifiedClaims> {
+/**
+ * SA-HSE-0016 — pembacaan role/scope MENTAH tanpa guard admin/HSE. Dipakai
+ * HANYA oleh jalur umum G1. Token-boundary exact TETAP dipertahankan: hanya
+ * klaim `admin` + `HSE` persis yang dinormalisasi; `HSEX`/`hse`/`ADMIN`
+ * tidak pernah berubah menjadi kredensial A1 (regresi 0014-T5).
+ */
+export function extractRawRoleScope(
+  payload: Record<string, unknown>,
+  config: SsoConfig = getSsoConfig(),
+): { role: string; scope: string } {
+  const roleRaw = firstPresent(payload, [
+    config.roleClaim,
+    "role",
+    "app_metadata.role",
+    "user_metadata.role",
+  ]);
+  const scopeRaw = firstPresent(payload, [
+    config.scopeClaim,
+    "scope",
+    "scopes",
+    "app_metadata.scope",
+    "app_metadata.scopes",
+    "user_metadata.scope",
+    "user_metadata.scopes",
+  ]);
+  const roles = claimTokens(roleRaw) ?? [];
+  const scopes = claimTokens(scopeRaw) ?? [];
+  if (roles.includes(HSE_REQUIRED_ROLE) && scopes.includes(HSE_REQUIRED_SCOPE)) {
+    return { role: HSE_REQUIRED_ROLE, scope: HSE_REQUIRED_SCOPE };
+  }
+  return { role: (roles[0] ?? "").slice(0, 64), scope: (scopes[0] ?? "").slice(0, 64) };
+}
+
+async function verifyInner(token: string, enforceRoleScope = true): Promise<VerifiedClaims> {
   const config = getSsoConfig();
   requireSsoConfig(config);
 
@@ -340,26 +373,51 @@ async function verifyInner(token: string): Promise<VerifiedClaims> {
   }
   checkIssuer(payload, config);
   const { iat, exp } = checkTimeClaims(payload);
-  const mapped = extractRoleScope(payload, config);
-  if (!mapped.ok) {
-    auditReject("role-scope", { reason: mapped.reason });
-    throw new SsoAccessDeniedError(
-      `klaim role/scopes bukan admin+HSE exact (${mapped.reason})`,
-      payload.sub,
-      mapped.reason,
-    );
+  // A1: guard exact TIDAK berubah. G1: kripto/iss/exp SAMA, role/scope dibaca
+  // apa adanya supaya detect-role pasca-exchange bisa membedakan pengguna.
+  let role: string;
+  let scope: string;
+  if (enforceRoleScope) {
+    const mapped = extractRoleScope(payload, config);
+    if (!mapped.ok) {
+      auditReject("role-scope", { reason: mapped.reason });
+      throw new SsoAccessDeniedError(
+        `klaim role/scopes bukan admin+HSE exact (${mapped.reason})`,
+        payload.sub,
+        mapped.reason,
+      );
+    }
+    role = mapped.role;
+    scope = mapped.scope;
+  } else {
+    const raw = extractRawRoleScope(payload, config);
+    role = raw.role;
+    scope = raw.scope;
   }
   const email = extractEmail(payload);
   const name =
     (typeof payload.name === "string" && payload.name.trim()) ||
     (typeof payload.preferred_username === "string" && payload.preferred_username.trim()) ||
     null;
-  return { sub: payload.sub, email, name, role: mapped.role, scope: mapped.scope, iat, exp };
+  return { sub: payload.sub, email, name, role, scope, iat, exp };
 }
 
 export async function verifySupabaseJwt(token: string): Promise<VerifiedClaims> {
   try {
-    return await verifyInner(token);
+    return await verifyInner(token, true);
+  } catch (err) {
+    if (err instanceof SsoJwtError) auditReject("jwt-invalid", { reason: err.code });
+    throw err;
+  }
+}
+
+/**
+ * SA-HSE-0016 — verifikasi kriptografi IDENTIK (RS256/JWKS prod cache key-only,
+ * iss exact, skew ±60 dtk, TANPA AUD), TANPA guard role/scope.
+ */
+export async function verifySupabaseJwtForGeneral(token: string): Promise<VerifiedClaims> {
+  try {
+    return await verifyInner(token, false);
   } catch (err) {
     if (err instanceof SsoJwtError) auditReject("jwt-invalid", { reason: err.code });
     throw err;

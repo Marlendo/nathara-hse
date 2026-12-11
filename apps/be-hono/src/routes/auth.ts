@@ -14,19 +14,29 @@ import {
   createPkcePair,
   createState,
   exchangeAuthCode,
+  exchangeAuthCodeForGeneral,
 } from "../lib/flow";
-import { SsoEmailLinkRequiredError, provisionUser } from "../lib/provision";
+import {
+  SsoEmailLinkRequiredError,
+  provisionGeneralUser,
+  provisionUser,
+} from "../lib/provision";
 import { claimState, isClaimed } from "../lib/replay";
 import {
+  SSO_DETECT_NEXT,
+  classifyNext,
   clearSsoFlowCookies,
   clearSsoSessionCookie,
   createSsoFlowCookies,
   createSsoSessionCookie,
+  isDetectNext,
+  isGeneralNext,
   readSsoFlowCookies,
   readSsoSession,
   safeNext,
 } from "../lib/session";
-import { SsoAccessDeniedError } from "../lib/verify";
+import { HSE_REQUIRED_ROLE, HSE_REQUIRED_SCOPE } from "../lib/config";
+import { SsoAccessDeniedError, SsoJwtError } from "../lib/verify";
 import { csrfGuard } from "../middlewares/csrf";
 import { exchangeSchema } from "../schemas/auth";
 
@@ -54,7 +64,8 @@ authRoutes.get("/login", (c) => {
   const state = createState();
   const nonce = createNonce();
   const { verifier, challenge } = createPkcePair();
-  const next = safeNext(c.req.query("next"));
+  // SA-0016 §5e: generik/absen → sentinel detect-role; eksplisit → allowlist.
+  const next = classifyNext(c.req.query("next"));
   const res = new Response(null, {
     status: 302,
     headers: {
@@ -90,12 +101,15 @@ export async function runSsoExchange(c: Context, code: string, state: string) {
     auditReject("state-mismatch");
     return errorResponse(c, 400, "sso_state", "State tidak cocok. Mulai masuk kembali.");
   }
-  const next = safeNext(flow.next);
+  // Sentinel kelas-C TIDAK melewati safeNext; keluar generik = konstanta.
+  const detect = isDetectNext(flow.next);
+  const next = detect ? SSO_DETECT_NEXT : safeNext(flow.next);
+  const generalPath = detect || isGeneralNext(next);
 
   // Idempotensi: state terklaim + sesi sah → lanjut TANPA exchange kedua.
   if (isClaimed(state)) {
     if (safeSession(cookieHeader)) {
-      const res = c.json({ next });
+      const res = c.json({ next: detect ? "/dashboard" : next });
       for (const cookie of clearSsoFlowCookies()) res.headers.append("set-cookie", cookie);
       res.headers.set("cache-control", "no-store");
       return res;
@@ -110,25 +124,42 @@ export async function runSsoExchange(c: Context, code: string, state: string) {
 
   try {
     // Satu code = SATU POST edge. TANPA role layanan istimewa, TANPA retry.
-    const { claims, email } = await exchangeAuthCode({
+    // Jalur umum memakai verifier WITHOUT role-guard (kripto identik) supaya
+    // non-HSE sempat terdeteksi; deep-link sensitif tetap verifier A1 exact.
+    const exchangeInput = {
       code,
       codeVerifier: flow.verifier,
       redirectUri: config.callbackUrl,
-    });
-    const user = await provisionUser({
+    };
+    const { claims, email } = generalPath
+      ? await exchangeAuthCodeForGeneral(exchangeInput)
+      : await exchangeAuthCode(exchangeInput);
+
+    // Detect-role PASCA-exchange, otoritatif dari KLAIM (bukan dari gema FE).
+    const adminByClaim =
+      claims.role === HSE_REQUIRED_ROLE && claims.scope === HSE_REQUIRED_SCOPE;
+    if (!detect && !generalPath && !adminByClaim) {
+      auditReject("role-scope", { reason: "session-guard" });
+      return errorResponse(c, 403, "forbidden", "Akun Anda tidak memiliki akses HSE — hubungi admin.");
+    }
+    const user =
+      detect || generalPath ? (adminByClaim ? provisionUser : provisionGeneralUser) : provisionUser;
+    const provisioned = await user({
       sub: claims.sub,
       email,
       name: claims.name,
       role: claims.role,
       scope: claims.scope,
     });
-    const res = c.json({ next });
+    // Konstanta internal untuk generik — kebal open-redirect by construction.
+    const responseNext = detect ? "/dashboard" : next;
+    const res = c.json({ next: responseNext });
     // URUTAN WAJIB: sapu cookie alur DULU, baru cookie sesi.
     for (const cookie of clearSsoFlowCookies()) res.headers.append("set-cookie", cookie);
     res.headers.append(
       "set-cookie",
       createSsoSessionCookie({
-        userId: user.userId,
+        userId: provisioned.userId,
         supabaseSub: claims.sub,
         email,
         name: claims.name ?? "",
@@ -147,8 +178,24 @@ export async function runSsoExchange(c: Context, code: string, state: string) {
       return errorResponse(c, 403, "forbidden", "Akun Anda tidak memiliki akses HSE — hubungi admin.");
     }
     if (err instanceof SsoEmailLinkRequiredError) {
-      auditReject("role-scope", { reason: "email-missing" });
-      return errorResponse(c, 403, "forbidden", "Akun Anda tidak memiliki akses HSE — hubungi admin.");
+      auditReject("identity", { reason: "email-missing" });
+      return errorResponse(
+        c,
+        403,
+        "forbidden",
+        "Lengkapi email SSO Anda untuk melanjutkan.",
+        { reason: "email-missing" },
+      );
+    }
+    if (err instanceof SsoJwtError && err.code === "sub-missing") {
+      auditReject("identity", { reason: "sub-missing" });
+      return errorResponse(
+        c,
+        403,
+        "forbidden",
+        "Identitas SSO tidak lengkap. Masuk kembali dengan Nathara SSO.",
+        { reason: "sub-missing" },
+      );
     }
     auditReject("jwt-invalid", { reason: "exchange-failed" });
     return errorResponse(c, 401, "sso_failed", "Pertukaran SSO gagal. Silakan coba lagi.");

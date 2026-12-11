@@ -5,8 +5,15 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { fetchMe } from "../lib/auth";
-import { globalSearch, listEntity, type SearchGroup, type SearchResponse } from "../lib/data";
+import { fetchGeneralMe, fetchMe } from "../lib/auth";
+import {
+  generalSearch,
+  globalSearch,
+  listEntity,
+  listMineEntity,
+  type SearchGroup,
+  type SearchResponse,
+} from "../lib/data";
 
 const EMPTY = "—";
 
@@ -20,11 +27,12 @@ function greetingFor(name: string): string {
   return first ? `${stem}, ${first}` : stem;
 }
 
+/** Nama dari G1 (berlaku untuk admin DAN non-admin). */
 function useName(): string {
   const [name, setName] = useState("");
   useEffect(() => {
     let active = true;
-    void fetchMe().then(({ me }) => {
+    void fetchGeneralMe().then(({ me }) => {
       if (active && me) setName(me.user.name);
     });
     return () => {
@@ -34,25 +42,46 @@ function useName(): string {
   return name;
 }
 
+/**
+ * Kosmetik SAHJA: nav/label admin. Keputusan otorisasi 100% di BE (`/me` 403
+ * untuk non-HSE) — status 0/403 ditafsirkan "bukan admin", bukan "boleh".
+ */
+function useIsAdmin(): boolean | null {
+  const [admin, setAdmin] = useState<boolean | null>(null);
+  useEffect(() => {
+    let active = true;
+    void fetchMe().then(({ status }) => {
+      if (active) setAdmin(status === 200);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+  return admin;
+}
+
 function CountCard({
   title,
   entity,
   href,
+  mine = false,
 }: {
   title: string;
   entity: string;
   href: string;
+  mine?: boolean;
 }) {
   const [total, setTotal] = useState<number | null>(null);
   useEffect(() => {
     let active = true;
-    void listEntity(entity, { limit: 1 }).then(({ data }) => {
+    const load = mine ? listMineEntity : listEntity;
+    void load(entity, { limit: 1 }).then(({ data }) => {
       if (active) setTotal(data?.total ?? null);
     });
     return () => {
       active = false;
     };
-  }, [entity]);
+  }, [entity, mine]);
   return (
     <Link to={href as never} className="card widget-card relative overflow-hidden">
       <div className="text-sm font-medium text-slate-500 dark:text-slate-400">{title}</div>
@@ -76,8 +105,20 @@ const WIDGETS = [
   { title: "People", entity: "people", href: "/people" },
 ];
 
+/** Non-admin: HANYA entitas yang punya kolom pemilik di BE (R2). */
+const MINE_WIDGETS = [
+  { title: "Insiden saya", entity: "incidents", href: "/my/incidents" },
+  { title: "Tindakan korektif saya", entity: "corrective-actions", href: "/my/tasks" },
+  { title: "Hazard saya", entity: "hazard-assessments", href: "/my/hazard-assessments" },
+  { title: "Inspeksi saya", entity: "inspections", href: "/my/inspections" },
+  { title: "Pelatihan saya", entity: "training", href: "/my/training" },
+  { title: "Dokumen saya", entity: "documents", href: "/my" },
+] as const;
+
 export function DashboardPage() {
   const name = useName();
+  const isAdmin = useIsAdmin();
+  const widgets = isAdmin === true ? WIDGETS : MINE_WIDGETS;
   return (
     <div className="space-y-5">
       <header className="flex flex-wrap items-end justify-between gap-3">
@@ -100,6 +141,7 @@ export function DashboardPage() {
             title={widget.title}
             entity={widget.entity}
             href={widget.href}
+            mine={isAdmin !== true}
           />
         ))}
       </div>
@@ -161,8 +203,19 @@ const ENTITY_META: Record<
   },
 };
 
+/** Non-admin tidak boleh menuju detail/daftar global (A1) dari hasil search. */
+const MINE_VIEW_ALL: Record<SearchGroup["type"], string> = {
+  incidents: "/my/incidents",
+  corrective_actions: "/my/tasks",
+  people: "/my",
+  equipment: "/my",
+  documents: "/my",
+  hazid_assessments: "/my/hazard-assessments",
+};
+
 export function SearchPage() {
   const navigate = useNavigate();
+  const isAdmin = useIsAdmin();
   const [value, setValue] = useState("");
   const [groups, setGroups] = useState<SearchGroup[]>([]);
   const [loading, setLoading] = useState(false);
@@ -182,7 +235,11 @@ export function SearchPage() {
     abortRef.current = ctrl;
     setLoading(true);
     try {
-      const res = await fetch(`/v1/search?q=${encodeURIComponent(q)}`, {
+      const path =
+        isAdmin === true
+          ? `/v1/search?q=${encodeURIComponent(q)}`
+          : `/v1/general/search?q=${encodeURIComponent(q)}&scope=mine`;
+      const res = await fetch(path, {
         signal: ctrl.signal,
         credentials: "same-origin",
         cache: "no-store",
@@ -199,7 +256,7 @@ export function SearchPage() {
     } finally {
       if (!ctrl.signal.aborted) setLoading(false);
     }
-  }, []);
+  }, [isAdmin]);
 
   useEffect(() => {
     if (debounceRef.current) clearTimeout(debounceRef.current);
@@ -237,7 +294,11 @@ export function SearchPage() {
                 type="button"
                 className="btn"
                 onClick={() =>
-                  navigate({ to: (ENTITY_META[group.type]?.viewAllHref(value) ?? "/") as never })
+                  navigate({
+                    to: (isAdmin === true
+                      ? (ENTITY_META[group.type]?.viewAllHref(value) ?? "/")
+                      : (MINE_VIEW_ALL[group.type] ?? "/my")) as never,
+                  })
                 }
               >
                 View all ({group.total})
@@ -246,7 +307,10 @@ export function SearchPage() {
             <ul className="divide-y">
               {group.items.map((item) => (
                 <li key={item.id} className="py-2">
-                  <Link to={item.href as never} className="block hover:underline">
+                  <Link
+                    to={(isAdmin === true ? item.href : (MINE_VIEW_ALL[group.type] ?? "/my")) as never}
+                    className="block hover:underline"
+                  >
                     <span className="font-medium">{item.label}</span>
                     {item.sublabel && <span className="muted ml-2">{item.sublabel}</span>}
                   </Link>
@@ -280,7 +344,7 @@ export function MyPage() {
       <h1 className="text-2xl font-semibold tracking-tight text-slate-900 dark:text-white">My workspace</h1>
       <div className="grid grid-cols-2 gap-4 md:grid-cols-3">
         {MY_TILES.map((tile) => (
-          <CountCard key={tile.label} title={tile.label} entity={tile.entity} href={tile.href} />
+          <CountCard key={tile.label} title={tile.label} entity={tile.entity} href={tile.href} mine />
         ))}
       </div>
     </div>
@@ -306,7 +370,7 @@ export function MyListPage({ path }: { path: keyof typeof MY_LIST_TITLES }) {
   useEffect(() => {
     let active = true;
     setLoading(true);
-    void listEntity(spec.entity, { limit: 100 }).then(({ data }) => {
+    void listMineEntity(spec.entity, { limit: 100 }).then(({ data }) => {
       if (active) {
         setRows(data?.data ?? []);
         setLoading(false);

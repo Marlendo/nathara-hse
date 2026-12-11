@@ -6,7 +6,7 @@
  */
 import { useEffect, useRef } from "react";
 import { Outlet } from "@tanstack/react-router";
-import { fetchMe } from "../lib/auth";
+import { fetchGeneralMe } from "../lib/auth";
 import { runCallback } from "../lib/sso/callback";
 
 const ACCESS_DENIED = "Akun Anda tidak memiliki akses HSE — hubungi admin.";
@@ -60,7 +60,7 @@ export function PageStub({ title, section }: { title: string; section?: string }
 export function LandingRedirect() {
   useEffect(() => {
     let active = true;
-    void fetchMe().then(({ status }) => {
+    void fetchGeneralMe().then(({ status }) => {
       if (active) window.location.assign(status === 200 ? "/dashboard" : "/login");
     });
     return () => {
@@ -193,11 +193,18 @@ export function CallbackPage() {
 }
 
 export function ForbiddenPage() {
+  const reason = new URLSearchParams(window.location.search).get("reason");
+  const identityCopy =
+    reason === "email-missing"
+      ? "Lengkapi email SSO Anda untuk melanjutkan."
+      : reason === "sub-missing"
+        ? "Identitas SSO tidak lengkap. Masuk kembali dengan Nathara SSO."
+        : null;
   return (
     <div className="page">
       <div className="card">
         <h1>No access</h1>
-        <p>{ACCESS_DENIED}</p>
+        <p>{identityCopy ?? ACCESS_DENIED}</p>
         <a className="btn" href="/login">
           Back to sign in
         </a>

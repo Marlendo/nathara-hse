@@ -17,7 +17,7 @@ import {
   Outlet,
   redirect,
 } from "@tanstack/react-router";
-import { fetchMe } from "./lib/auth";
+import { fetchGeneralMe, fetchMe } from "./lib/auth";
 import {
   AppShell,
   CallbackPage,
@@ -330,6 +330,33 @@ async function requireSsoSession(): Promise<void> {
   throw redirect({ href: "/login?error=sso-failed" });
 }
 
+/**
+ * SA-HSE-0016 — G1: `general-me` 200 untuk SETIAP user SSO (admin atau non-HSE).
+ * FE hanya menerjemahkan status: 401→login?next=, 403→/403?reason=, 503→maintenance.
+ * Peran TIDAK diperiksa di sini; A1 tetap memakai `requireSsoSession`.
+ */
+async function requireGeneralSession(): Promise<void> {
+  const { status, me, reason } = await fetchGeneralMe();
+  if (status === 200 && me) return;
+  const next = window.location.pathname + window.location.search;
+  if (status === 401 || status === 0) {
+    throw redirect({ href: `/login?next=${encodeURIComponent(next)}` });
+  }
+  if (status === 403) {
+    throw redirect({ href: reason ? `/403?reason=${reason}` : "/403" });
+  }
+  if (status === 503) throw redirect({ href: "/maintenance" });
+  throw redirect({ href: "/login?error=sso-failed" });
+}
+
+/** `/search` + `/feed` dibuka HANYA dengan `?scope=mine` (R2). */
+async function requireMineScope(): Promise<void> {
+  const url = new URL(window.location.href);
+  if (url.searchParams.get("scope") === "mine") return;
+  url.searchParams.set("scope", "mine");
+  throw redirect({ href: `${url.pathname}${url.search}` });
+}
+
 const rootRoute = createRootRoute({
   component: () => <Outlet />,
   notFoundComponent: () => (
@@ -439,29 +466,41 @@ const adminLayout = createRoute({
   component: () => <Outlet />,
 });
 
+/**
+ * SA-HSE-0016 — layout umum G1. SATU sumber kebenaran guard: rute §(a)
+ * berpindah ke sini; appLayout/adminLayout TETAP A1 untuk sisanya.
+ */
+const generalLayout = createRoute({
+  getParentRoute: () => rootRoute,
+  id: "_general",
+  beforeLoad: requireGeneralSession,
+  component: AppShell,
+});
+
 const dashboardRoute = createRoute({
-  getParentRoute: () => appLayout,
+  getParentRoute: () => generalLayout,
   path: "/dashboard",
   component: DashboardPage,
 });
 const dashboardCustomizeRoute = createRoute({
-  getParentRoute: () => appLayout,
+  getParentRoute: () => generalLayout,
   path: "/dashboard/customize",
   component: DashboardCustomizePage,
 });
 const searchRoute = createRoute({
-  getParentRoute: () => appLayout,
+  getParentRoute: () => generalLayout,
+  beforeLoad: requireMineScope,
   path: "/search",
   component: SearchPage,
 });
 const myRoute = createRoute({
-  getParentRoute: () => appLayout,
+  getParentRoute: () => generalLayout,
   path: "/my",
   component: MyPage,
 });
 const myChild = (path: string, key: keyof typeof MY_LIST_PATHS) =>
   createRoute({
-    getParentRoute: () => appLayout,
+    getParentRoute: () => generalLayout,
     path,
     component: () => <MyListPage path={MY_LIST_PATHS[key]} />,
   });
@@ -618,10 +657,10 @@ const trainingCourseEvaluationsRoute = createRoute({ getParentRoute: () => appLa
 const trainingCoursePresentRoute = createRoute({ getParentRoute: () => appLayout, path: "/training/courses/$id/present", component: TrainingCoursePresentPage });
 const trainingCredentialDesignsRoute = createRoute({ getParentRoute: () => appLayout, path: "/training/credential-designs", component: TrainingCredentialDesignsPage });
 const trainingFlowsRoute = createRoute({ getParentRoute: () => appLayout, path: "/training/flows", component: TrainingFlowsPage });
-const trainingLearnRoute = createRoute({ getParentRoute: () => appLayout, path: "/training/learn", component: TrainingLearnPage });
-const trainingLearnCourseRoute = createRoute({ getParentRoute: () => appLayout, path: "/training/learn/$courseId", component: TrainingLearnCoursePage });
-const trainingLibraryRoute = createRoute({ getParentRoute: () => appLayout, path: "/training/library", component: TrainingLibraryPage });
-const trainingLibraryDetailRoute = createRoute({ getParentRoute: () => appLayout, path: "/training/library/$id", component: TrainingLibraryDetailPage });
+const trainingLearnRoute = createRoute({ getParentRoute: () => generalLayout, path: "/training/learn", component: TrainingLearnPage });
+const trainingLearnCourseRoute = createRoute({ getParentRoute: () => generalLayout, path: "/training/learn/$courseId", component: TrainingLearnCoursePage });
+const trainingLibraryRoute = createRoute({ getParentRoute: () => generalLayout, path: "/training/library", component: TrainingLibraryPage });
+const trainingLibraryDetailRoute = createRoute({ getParentRoute: () => generalLayout, path: "/training/library/$id", component: TrainingLibraryDetailPage });
 const trainingManageRoute = createRoute({ getParentRoute: () => appLayout, path: "/training/manage", component: TrainingManagePage });
 const trainingRecordsRoute = createRoute({ getParentRoute: () => appLayout, path: "/training/records", component: TrainingRecordsPage });
 const trainingRecordDetailRoute = createRoute({ getParentRoute: () => appLayout, path: "/training/records/$id", component: TrainingRecordDetailPage });
@@ -775,16 +814,16 @@ const platformUsersRoute = createRoute({ getParentRoute: () => adminLayout, path
 const platformUserDetailRoute = createRoute({ getParentRoute: () => adminLayout, path: "/platform/users/$id", component: PlatformUserDetailPage });
 
 /* -------------- B2-7 — notif/feed/tools/help/account/kiosk ---------------- */
-const notificationsRoute = createRoute({ getParentRoute: () => appLayout, path: "/notifications", component: NotificationsPage });
-const notificationPreferencesRoute = createRoute({ getParentRoute: () => appLayout, path: "/notifications/preferences", component: NotificationPreferencesPage });
-const feedRoute = createRoute({ getParentRoute: () => appLayout, path: "/feed", component: FeedPage });
+const notificationsRoute = createRoute({ getParentRoute: () => generalLayout, path: "/notifications", component: NotificationsPage });
+const notificationPreferencesRoute = createRoute({ getParentRoute: () => generalLayout, path: "/notifications/preferences", component: NotificationPreferencesPage });
+const feedRoute = createRoute({ getParentRoute: () => generalLayout, beforeLoad: requireMineScope, path: "/feed", component: FeedPage });
 const toolsRoute = createRoute({ getParentRoute: () => appLayout, path: "/tools", component: ToolsPage });
 const safeDistanceRoute = createRoute({ getParentRoute: () => appLayout, path: "/tools/safe-distance", component: SafeDistancePage });
 const safeDistanceDetailRoute = createRoute({ getParentRoute: () => appLayout, path: "/tools/safe-distance/$id", component: SafeDistanceDetailPage });
 const safeDistancePrintRoute = createRoute({ getParentRoute: () => appLayout, path: "/tools/safe-distance/$id/print", component: SafeDistancePrintPage });
-const helpRoute = createRoute({ getParentRoute: () => appLayout, path: "/help", component: HelpPage });
-const helpArticleRoute = createRoute({ getParentRoute: () => appLayout, path: "/help/$slug", component: HelpArticlePage });
-const accountRoute = createRoute({ getParentRoute: () => appLayout, path: "/account", component: AccountPage });
+const helpRoute = createRoute({ getParentRoute: () => generalLayout, path: "/help", component: HelpPage });
+const helpArticleRoute = createRoute({ getParentRoute: () => generalLayout, path: "/help/$slug", component: HelpArticlePage });
+const accountRoute = createRoute({ getParentRoute: () => generalLayout, path: "/account", component: AccountPage });
 const kioskHistoryRoute = createRoute({ getParentRoute: () => appLayout, path: "/kiosk-history", component: KioskHistoryPage });
 
 const routeTree = rootRoute.addChildren([
@@ -805,7 +844,8 @@ const routeTree = rootRoute.addChildren([
   kioskRoute,
   equipmentKioskRoute,
   wopiRoute,
-  appLayout.addChildren([
+  // SA-HSE-0016 — G1 umum (non-HSE 200). SATU guard: generalLayout.
+  generalLayout.addChildren([
     dashboardRoute,
     dashboardCustomizeRoute,
     searchRoute,
@@ -819,6 +859,19 @@ const routeTree = rootRoute.addChildren([
     myWalletRoute,
     myAssessmentsRoute,
     myInspectionsRoute,
+    notificationsRoute,
+    notificationPreferencesRoute,
+    feedRoute,
+    helpRoute,
+    helpArticleRoute,
+    accountRoute,
+    trainingLearnRoute,
+    trainingLearnCourseRoute,
+    trainingLibraryRoute,
+    trainingLibraryDetailRoute,
+  ]),
+  // A1 — sensitif: admin+HSE exact, tetap appLayout/adminLayout.
+  appLayout.addChildren([
     // B2-2 — incidents (7)
     incidentsRoute,
     incidentDetailRoute,
@@ -944,10 +997,6 @@ const routeTree = rootRoute.addChildren([
     trainingCoursePresentRoute,
     trainingCredentialDesignsRoute,
     trainingFlowsRoute,
-    trainingLearnRoute,
-    trainingLearnCourseRoute,
-    trainingLibraryRoute,
-    trainingLibraryDetailRoute,
     trainingManageRoute,
     trainingRecordsRoute,
     trainingRecordDetailRoute,
@@ -1036,17 +1085,11 @@ const routeTree = rootRoute.addChildren([
     insightCardEditRoute,
     insightCardNewRoute,
     insightsLibraryRoute,
-    // B2-7 — notif/feed/tools/help/account/kiosk (12)
-    notificationsRoute,
-    notificationPreferencesRoute,
-    feedRoute,
+    // B2-7 — tools/kiosk-history TETAP A1 (G1 dipindah ke generalLayout).
     toolsRoute,
     safeDistanceRoute,
     safeDistanceDetailRoute,
     safeDistancePrintRoute,
-    helpRoute,
-    helpArticleRoute,
-    accountRoute,
     kioskHistoryRoute,
     // B2-7 — admin (37) + platform (15) di BALIK guard ganda.
     adminLayout.addChildren([

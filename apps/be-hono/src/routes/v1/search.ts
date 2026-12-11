@@ -22,6 +22,8 @@ const incidents: any = incidentsSchema;
 const people: any = peopleSchema;
 import { getDb } from "../../lib/db";
 import { apiError, apiHeaders } from "../../lib/http";
+// SA-HSE-0016 — `/v1/search` global TETAP A1 (non-HSE → 403 jelas + audit).
+import { denyNonHseSession } from "../../middlewares/guard";
 import { requirePrincipal, tenantIdFor, type PrincipalEnv } from "../../lib/principal";
 import { searchQuery } from "../../schemas/v1";
 
@@ -67,7 +69,7 @@ async function runGroup(
   };
 }
 
-searchRoutes.get("/", requirePrincipal, async (c) => {
+searchRoutes.get("/", denyNonHseSession, requirePrincipal, async (c) => {
   const parsed = searchQuery.safeParse(c.req.query());
   if (!parsed.success) {
     apiHeaders(c, c.get("principal"));

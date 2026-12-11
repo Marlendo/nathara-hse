@@ -42,3 +42,21 @@ export async function listEntity<T = Record<string, unknown>>(
 export async function globalSearch(q: string): Promise<ApiResult<SearchResponse>> {
   return apiFetch<SearchResponse>(`/search?q=${encodeURIComponent(q)}`);
 }
+
+/** SA-HSE-0016 — G1: `?scope=mine` dipaksa, BE memfilter tenant + pemilik. */
+export async function listMineEntity<T = Record<string, unknown>>(
+  entity: string,
+  params: { limit?: number; offset?: number; q?: string } = {},
+): Promise<ApiResult<EntityPage<T>>> {
+  const search = new URLSearchParams({ scope: "mine" });
+  if (params.limit) search.set("limit", String(params.limit));
+  if (params.offset) search.set("offset", String(params.offset));
+  if (params.q) search.set("q", params.q);
+  return apiFetch<EntityPage<T>>(`/general/entities/${entity}?${search.toString()}`);
+}
+
+export async function generalSearch(q: string): Promise<ApiResult<SearchResponse>> {
+  return apiFetch<SearchResponse>(
+    `/general/search?q=${encodeURIComponent(q)}&scope=mine`,
+  );
+}

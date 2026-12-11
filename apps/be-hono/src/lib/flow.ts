@@ -17,6 +17,7 @@ import {
   SsoAccessDeniedError,
   SsoJwtError,
   verifySupabaseJwt,
+  verifySupabaseJwtForGeneral,
   type VerifiedClaims,
 } from "./verify";
 
@@ -163,11 +164,14 @@ async function fetchUserinfoEmail(accessToken: string, expectedSub: string): Pro
  * pertama-VALID-menang, nested user/session) → Lapis B userinfo self.
  * Request/contract edge (url/body/header) TIDAK diubah.
  */
-export async function exchangeAuthCode(input: {
-  code: string;
-  codeVerifier: string;
-  redirectUri?: string;
-}): Promise<CodeExchangeResult> {
+export async function exchangeAuthCode(
+  input: {
+    code: string;
+    codeVerifier: string;
+    redirectUri?: string;
+  },
+  forGeneral = false,
+): Promise<CodeExchangeResult> {
   const config = getSsoConfig();
   if (!config.tokenUrl) throw new SsoJwtError("SSO_TOKEN_URL belum dikonfigurasi", "not-configured");
   if (!config.anonKey) throw new SsoJwtError("SUPABASE_ANON_KEY belum dikonfigurasi", "not-configured");
@@ -200,7 +204,10 @@ export async function exchangeAuthCode(input: {
     auditReject("idp-reject", { reason: "token-missing" });
     throw new SsoJwtError("pertukaran code tanpa token", "token-missing");
   }
-  const claims = await verifySupabaseJwt(token);
+  // Kripto/issuer/expiry IDENTIK; beda hanya guard role/scope untuk G1.
+  const claims = forGeneral
+    ? await verifySupabaseJwtForGeneral(token)
+    : await verifySupabaseJwt(token);
   const exchangeSub = subFrom(data);
   if (exchangeSub && exchangeSub !== claims.sub) {
     auditReject("sub-mismatch");
@@ -212,4 +219,13 @@ export async function exchangeAuthCode(input: {
   // fail-closed → provision yang memutuskan `email-missing` (403).
   const email = fromA || (await fetchUserinfoEmail(token, claims.sub));
   return { claims, email };
+}
+
+/** SA-HSE-0016 — jalur G1: exchange IDENTIK, verifikasi tanpa guard role. */
+export function exchangeAuthCodeForGeneral(input: {
+  code: string;
+  codeVerifier: string;
+  redirectUri?: string;
+}): Promise<CodeExchangeResult> {
+  return exchangeAuthCode(input, true);
 }

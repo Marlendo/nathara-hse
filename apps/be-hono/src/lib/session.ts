@@ -193,15 +193,80 @@ export function clearSsoFlowCookies(): string[] {
   return [SSO_STATE_COOKIE, SSO_VERIFIER_COOKIE, SSO_NEXT_COOKIE].map(clear);
 }
 
-/** Anti open-redirect: path internal `/dashboard` default; absolut/`//`/stub ditolak. */
-export function safeNext(raw: string | null | undefined): string {
-  if (!raw || !raw.startsWith("/") || raw.startsWith("//") || raw.length > 2048) {
-    return "/dashboard";
-  }
+/* ---------- SA-HSE-0016 §5 — allowlist `next` TERTUTUP (FE disinkronkan) ---------- */
+
+/** Sentinel kelas-C (generik): penanda di cookie alur, BUKAN path navigasi. */
+export const SSO_DETECT_NEXT = "__detect__";
+
+/** Rute umum G1 — dipakai exchange untuk memilih provision cabang umum. */
+const GENERAL_NEXT = [
+  "/dashboard",
+  "/my",
+  "/notifications",
+  "/account",
+  "/help",
+  "/training/learn",
+  "/training/library",
+  "/search",
+  "/feed",
+] as const;
+
+/**
+ * Allowlist keluarga rute internal. DILARANG wildcard: path luar/host/stub/
+ * publik/auth ditolak. `?next=/admin/users` internal (B dipertahankan),
+ * lalu provision A1 memutuskan 403 untuk non-HSE (fail-closed eksplisit).
+ */
+const INTERNAL_NEXT = [
+  ...GENERAL_NEXT,
+  "/training",
+  "/admin",
+  "/platform",
+  "/incidents",
+  "/corrective-actions",
+  "/hazard-assessments",
+  "/inspections",
+  "/equipment",
+  "/locations",
+  "/people",
+  "/ppe",
+  "/documents",
+  "/compliance",
+  "/journals",
+  "/reports",
+  "/apps",
+  "/assistant",
+  "/insights",
+  "/tools",
+  "/kiosk-history",
+] as const;
+
+function internalNext(raw: string): boolean {
+  if (!raw.startsWith("/") || raw.startsWith("//") || raw.length > 2048) return false;
+  if (raw.includes("\\") || /[\u0000-\u0020\u007f]/.test(raw)) return false;
   const path = raw.split("?")[0] ?? "";
-  if (/^\/(login|auth|api|403|no-access|maintenance|sso|invite|verify|kiosk|wopi)(\/|$)/.test(path)) {
-    return "/dashboard";
-  }
-  if (path.includes("\\") || /[\u0000-\u0020\u007f]/.test(path)) return "/dashboard";
+  return INTERNAL_NEXT.some((prefix) => path === prefix || path.startsWith(`${prefix}/`));
+}
+
+/** Anti open-redirect: HANYA keluarga di allowlist; sisanya → konstanta `/dashboard`. */
+export function safeNext(raw: string | null | undefined): string {
+  if (!raw || !internalNext(raw)) return "/dashboard";
   return raw;
+}
+
+/** Klasifikasi saat initiate: absen/invalid → sentinel detect-role (kelas C). */
+export function classifyNext(raw: string | null | undefined): string {
+  if (typeof raw !== "string" || !internalNext(raw)) return SSO_DETECT_NEXT;
+  return raw;
+}
+
+/** True bila nilai cookie alur adalah sentinel detect-role. */
+export function isDetectNext(raw: string | null | undefined): boolean {
+  return raw === SSO_DETECT_NEXT;
+}
+
+/** True bina rute umum G1 (bukan `/training` global / A1). */
+export function isGeneralNext(raw: string | null | undefined): boolean {
+  if (typeof raw !== "string" || !internalNext(raw)) return false;
+  const path = raw.split("?")[0] ?? "";
+  return GENERAL_NEXT.some((prefix) => path === prefix || path.startsWith(`${prefix}/`));
 }

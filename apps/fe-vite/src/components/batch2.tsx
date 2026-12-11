@@ -3,7 +3,7 @@
  * source Next lama: label, struktur, dan class name dipertahankan; hanya
  * pengambilan data yang berubah dari RSC → fetch same-origin `/v1/*`.
  */
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { fetchGeneralMe } from "../lib/auth";
 import { useIsAdmin } from "../lib/use-is-admin";
@@ -46,17 +46,8 @@ function useName(): string {
 /* `useIsAdmin` (kosmetik) ada di `lib/use-is-admin.ts` — dipakai bareng
  * DashboardPage/SearchPage dan nav shell. Guard SEJATI tetap BE. */
 
-function CountCard({
-  title,
-  entity,
-  href,
-  mine = false,
-}: {
-  title: string;
-  entity: string;
-  href: string;
-  mine?: boolean;
-}) {
+/** Satu sumber fetch jumlah entitas — perilaku data TIDAK berubah. */
+function useEntityTotal(entity: string, mine: boolean): number | null {
   const [total, setTotal] = useState<number | null>(null);
   useEffect(() => {
     let active = true;
@@ -68,6 +59,21 @@ function CountCard({
       active = false;
     };
   }, [entity, mine]);
+  return total;
+}
+
+function CountCard({
+  title,
+  entity,
+  href,
+  mine = false,
+}: {
+  title: string;
+  entity: string;
+  href: string;
+  mine?: boolean;
+}) {
+  const total = useEntityTotal(entity, mine);
   return (
     <Link to={href as never} className="card widget-card relative overflow-hidden">
       <div className="text-sm font-medium text-slate-500 dark:text-slate-400">{title}</div>
@@ -76,6 +82,87 @@ function CountCard({
       </div>
       <div className="muted">Lihat detail →</div>
     </Link>
+  );
+}
+
+/* Ikon presentasional: glif Unicode, NOL font/image pihak ketiga, NOL inline style. */
+const WIDGET_ICON: Record<string, string> = {
+  TRIR: "◎",
+  DART: "◈",
+  "Training compliance": "◆",
+  "Document compliance": "▤",
+  "Open incidents": "⚠",
+  "Corrective actions": "✔",
+  "Equipment register": "⚙",
+  People: "◉",
+  "Insiden saya": "⚠",
+  "Tindakan korektif saya": "✔",
+  "Hazard saya": "◈",
+  "Inspeksi saya": "▣",
+  "Pelatihan saya": "◆",
+  "Dokumen saya": "▤",
+};
+function iconFor(title: string): string {
+  return WIDGET_ICON[title] ?? "●";
+}
+
+type DashRole = "admin" | "mine";
+
+/** Kartu metrik dashboard — murni kosmetik, fetch identik dengan CountCard. */
+function DashCard({
+  title,
+  entity,
+  href,
+  role,
+}: {
+  title: string;
+  entity: string;
+  href: string;
+  role: DashRole;
+}) {
+  const total = useEntityTotal(entity, role === "mine");
+  return (
+    <Link to={href as never} className="dash-card" data-role={role}>
+      <div className="dash-card-top">
+        <span className="dash-card-icon" aria-hidden="true">
+          {iconFor(title)}
+        </span>
+        <span className="dash-card-tag">{role === "admin" ? "Admin" : "Saya"}</span>
+      </div>
+      <div className="dash-card-label">{title}</div>
+      <div className="dash-card-value">{total === null ? EMPTY : total}</div>
+      <span className="dash-card-link">Lihat detail →</span>
+    </Link>
+  );
+}
+
+/** Header sapaan + badge peran + aksi, ala HelpDesk (CSS statis, NOL inline style). */
+function DashHeading({
+  name,
+  isAdmin,
+  subtitle,
+  children,
+}: {
+  name: string;
+  isAdmin: boolean | null;
+  subtitle: string;
+  children?: ReactNode;
+}) {
+  const role: DashRole = isAdmin === true ? "admin" : "mine";
+  return (
+    <header className="dash-header">
+      <div className="dash-heading">
+        <p className="dash-eyebrow">Nathara HSE · Dashboard</p>
+        <h1 className="dash-title">
+          {greetingFor(name)}
+          <span className="dash-role-badge" data-role={role}>
+            {role === "admin" ? "Admin" : "Saya"}
+          </span>
+        </h1>
+        <p className="dash-subtitle">{subtitle}</p>
+      </div>
+      {children}
+    </header>
   );
 }
 
@@ -105,29 +192,25 @@ export function DashboardPage() {
   const name = useName();
   const isAdmin = useIsAdmin();
   const widgets = isAdmin === true ? WIDGETS : MINE_WIDGETS;
+  const role: DashRole = isAdmin === true ? "admin" : "mine";
   return (
-    <div className="space-y-5">
-      <header className="flex flex-wrap items-end justify-between gap-3">
-        <div className="min-w-0">
-          <h1 className="truncate text-2xl font-semibold tracking-tight text-slate-900 dark:text-white">
-            {greetingFor(name)}
-          </h1>
-        </div>
-        <Link
-          to="/dashboard/customize"
-          className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 shadow-sm transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
-        >
+    <div className="dash-page">
+      <DashHeading name={name} isAdmin={isAdmin} subtitle="Ringkasan keselamatan dan kesehatan kerja Anda.">
+        <Link to="/dashboard/customize" className="dash-customize-btn">
+          <span className="dash-customize-icon" aria-hidden="true">
+            ⚙
+          </span>
           Customize
         </Link>
-      </header>
-      <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
+      </DashHeading>
+      <div className="dash-grid">
         {widgets.map((widget) => (
-          <CountCard
+          <DashCard
             key={widget.title}
             title={widget.title}
             entity={widget.entity}
             href={widget.href}
-            mine={isAdmin !== true}
+            role={role}
           />
         ))}
       </div>
@@ -142,25 +225,24 @@ export function DashboardCustomizePage() {
   // non-admin = 6 milik-sendiri. Halaman ini TIDAK menulis layout global/
   // tenant (0016 §5(a)-1): preferensi tetap milik-sendiri per akun.
   const widgets = isAdmin === true ? WIDGETS : MINE_WIDGETS;
+  const role: DashRole = isAdmin === true ? "admin" : "mine";
   return (
-    <div className="space-y-5">
-      <header className="flex flex-wrap items-end justify-between gap-3">
-        <div className="min-w-0">
-          <h1 className="truncate text-2xl font-semibold tracking-tight text-slate-900 dark:text-white">
-            {greetingFor(name)}
-          </h1>
-        </div>
-        <Link to="/dashboard" className="btn">
-          Back to dashboard
+    <div className="dash-page">
+      <DashHeading name={name} isAdmin={isAdmin} subtitle="Atur widget yang tampil di beranda Anda.">
+        <Link to="/dashboard" className="dash-back-btn">
+          <span aria-hidden="true">← </span>Back to dashboard
         </Link>
-      </header>
-      <section className="card">
-        <h2 className="text-lg font-semibold">Customize dashboard</h2>
-        <p className="muted">Susun widget yang tampil di beranda Anda.</p>
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+      </DashHeading>
+      <section className="dash-customize-card">
+        <h2 className="dash-section-title">Customize dashboard</h2>
+        <p className="dash-section-sub">Susun widget yang tampil di beranda Anda. Preferensi bersifat pribadi per akun.</p>
+        <div className="dash-chip-grid">
           {widgets.map((widget) => (
-            <div key={widget.title} className="rounded-md border p-3 text-sm">
-              {widget.title}
+            <div key={widget.title} className="dash-chip" data-role={role}>
+              <span className="dash-chip-icon" aria-hidden="true">
+                {iconFor(widget.title)}
+              </span>
+              <span>{widget.title}</span>
             </div>
           ))}
         </div>

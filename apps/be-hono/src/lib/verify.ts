@@ -144,17 +144,19 @@ function firstPresent(payload: Record<string, unknown>, paths: string[]): unknow
 }
 
 /**
- * Ekstraksi email first-present-wins + fail-closed (SA-HSE-0014 §F4).
- * Kandidat berurutan: `email` → `user.email` (varian edge/kode lama) →
- * `user_metadata.email` → `app_metadata.email`.
+ * Ekstraksi email Lapis A — paritas HelpDesk (SA-HSE-0015 §4.1).
+ * Kandidat berurutan: PERTAMA yang VALID menang (BUKAN pertama yang hadir):
+ * `email` → `user.email` → `user_metadata.email` → `app_metadata.email` →
+ * `emails[]` (item pertama valid) → `upn` → `preferred_username` (wajib @).
  *
- * Kandidat PERTAMA yang benar-benar hadir (bukan `undefined`) yang dipakai.
- * Bila nilai itu bukan string / kosong / gagal format sederhana → "" (TOLAK),
- * TANPA jatuh ke kandidat berikutnya — mencegah bypass lewat field prioritas
- * rendah. Trim + lowercase terjadi di sini; TIDAK ADA nilai email yang dicatat
- * ke log (pemanggil hanya memakai label reason stabil).
+ * Argumen `data` opsional = body edge (bukan request): path root + nested
+ * `user` / `session.user` / `data.user` / `claims` memakai kandidat SAMA.
+ * Request/body/header edge DAN IdP/redirect_uri TIDAK diubah — ini pembacaan
+ * saja. `normalizeEmail` tetap fail-closed per kandidat (format @ + titik),
+ * tetapi kandidat invalid TIDAK mengunci hasil: lanjut ke kandidat berikutnya.
+ * Trim + lowercase terjadi di sini; TIDAK ADA nilai email/sub/token yang
+ * dicatat ke log (pemanggil hanya memakai label reason stabil).
  */
-const EMAIL_PATHS = ["email", "user.email", "user_metadata.email", "app_metadata.email"];
 const EMAIL_FORMAT = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export function normalizeEmail(raw: unknown): string {
@@ -164,9 +166,56 @@ export function normalizeEmail(raw: unknown): string {
   return email;
 }
 
-export function extractEmail(payload: unknown): string {
-  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return "";
-  return normalizeEmail(firstPresent(payload as Record<string, unknown>, EMAIL_PATHS));
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function emailFromRecord(obj: Record<string, unknown> | null): string {
+  if (!obj) return "";
+  const candidates: Array<() => string> = [
+    () => normalizeEmail(obj.email),
+    () => normalizeEmail(claimAt(obj, "user.email")),
+    () => normalizeEmail(claimAt(obj, "user_metadata.email")),
+    () => normalizeEmail(claimAt(obj, "app_metadata.email")),
+    () => {
+      const emails = obj.emails;
+      if (!Array.isArray(emails)) return "";
+      for (const item of emails) {
+        const email = normalizeEmail(item);
+        if (email) return email;
+      }
+      return "";
+    },
+    () => normalizeEmail(obj.upn),
+    () => normalizeEmail(obj.preferred_username),
+  ];
+  for (const candidate of candidates) {
+    const email = candidate();
+    if (email) return email;
+  }
+  return "";
+}
+
+export function extractEmail(payload: unknown, data?: unknown): string {
+  const fromPayload = emailFromRecord(asRecord(payload));
+  if (fromPayload) return fromPayload;
+  if (data === undefined) return "";
+  const root = asRecord(data);
+  if (!root) return "";
+  const user = asRecord(root.user);
+  const session = asRecord(root.session);
+  const sessionUser = asRecord(session?.user);
+  const inner = asRecord(root.data);
+  const innerUser = asRecord(inner?.user);
+  const claims = asRecord(root.claims);
+  const claimsUser = asRecord(claims?.user);
+  for (const obj of [root, user, session, sessionUser, inner, innerUser, claims, claimsUser]) {
+    const email = emailFromRecord(obj);
+    if (email) return email;
+  }
+  return "";
 }
 
 /**

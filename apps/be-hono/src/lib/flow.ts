@@ -6,11 +6,19 @@
  *   scope KOSONG, state, nonce, code_challenge, code_challenge_method=S256.
  * - Exchange SEKALI-PAKAI via edge `SSO_TOKEN_URL`: header `apikey` anon
  *   (BE-only, TANPA role layanan istimewa), body exact. TANPA retry code lama.
+ * - Email: Lapis A klaim/body edge → Lapis B userinfo self (SA-HSE-0015).
+ *   Request/contract edge + IdP/redirect_uri TIDAK diubah.
  */
 import { createHash, randomBytes } from "node:crypto";
 import { getSsoConfig, ssoCallbackUrl } from "./config";
 import { auditReject } from "./audit";
-import { extractEmail, SsoJwtError, verifySupabaseJwt, type VerifiedClaims } from "./verify";
+import {
+  extractEmail,
+  SsoAccessDeniedError,
+  SsoJwtError,
+  verifySupabaseJwt,
+  type VerifiedClaims,
+} from "./verify";
 
 function b64url(bytes: Uint8Array): string {
   return Buffer.from(bytes).toString("base64url");
@@ -74,11 +82,85 @@ function subFrom(data: unknown): string {
   return "";
 }
 
+/** `sub` userinfo: `sub` → `user.id` → `id` (bentuk standar Supabase self). */
+function userinfoSubFrom(data: unknown): string {
+  const sub = subFrom(data);
+  if (sub) return sub;
+  if (!data || typeof data !== "object") return "";
+  const id = (data as Record<string, unknown>).id;
+  return typeof id === "string" ? id : "";
+}
+
+/** Timeout keras Lapis B — ±5 dtk, SATU GET, TANPA retry. */
+const USERINFO_TIMEOUT_MS = 5_000;
+
+/**
+ * Lapis B (SA-HSE-0015 §4.2 / paritas HelpDesk-0012): userinfo SELF
+ * `GET {SUPABASE_URL}/auth/v1/user` memakai `Bearer` access_token milik sesi
+ * exchange ini + `apikey` anon (BE-only). TANPA service_role, TANPA token
+ * human, TANPA kunci istimewa, TANPA retry, `cache: no-store`.
+ *
+ * sub respons bila ada WAJIB === sub JWT → mismatch = penolakan akses (403
+ * lewat SsoAccessDeniedError), TANPA provisioning. Gagal/timeout/non-200/JSON
+ * tanpa email → "" → provision tetap fail-closed `email-missing` (403).
+ * Audit HANYA reason/status — TANPA email/sub/token/apikey.
+ */
+async function fetchUserinfoEmail(accessToken: string, expectedSub: string): Promise<string> {
+  const config = getSsoConfig();
+  if (!config.anonKey || !config.supabaseUrl || !accessToken) return "";
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), USERINFO_TIMEOUT_MS);
+  try {
+    const res = await fetch(`${config.supabaseUrl}/auth/v1/user`, {
+      method: "GET",
+      headers: {
+        apikey: config.anonKey,
+        Authorization: `Bearer ${accessToken}`,
+        accept: "application/json",
+      },
+      cache: "no-store",
+      signal: controller.signal,
+    });
+    if (!res.ok) {
+      auditReject("userinfo-error", { status: res.status, reason: "userinfo-http" });
+      return "";
+    }
+
+    let body: unknown = null;
+    try {
+      body = await res.json();
+    } catch {
+      body = null; // response bukan JSON → anggap kosong (fail-closed)
+    }
+    const returnedSub = userinfoSubFrom(body);
+    if (returnedSub && returnedSub !== expectedSub) {
+      auditReject("sub-mismatch", { reason: "userinfo-sub" });
+      throw new SsoAccessDeniedError("sub userinfo tidak cocok", expectedSub, "sub-mismatch");
+    }
+
+    const email = extractEmail(body);
+    if (!email) auditReject("userinfo-empty");
+    return email;
+  } catch (err) {
+    if (err instanceof SsoAccessDeniedError || err instanceof SsoJwtError) throw err;
+    auditReject("userinfo-error", {
+      reason:
+        err instanceof Error && err.name === "AbortError"
+          ? "userinfo-timeout"
+          : "userinfo-network",
+    });
+    return "";
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /**
  * Satu code = SATU POST. TANPA role layanan istimewa, TANPA retry, TANPA log nilai.
  * JWT diverifikasi di sini juga (kanonis = signature terverifikasi).
- * email response edge memakai extractor SAMA dengan JWT (verify.ts):
- * first-present-wins + fail-closed, termasuk varian `user.email` lama.
+ * Urutan email: klaim JWT terverifikasi → body edge (extractor SAMA,
+ * pertama-VALID-menang, nested user/session) → Lapis B userinfo self.
  * Request/contract edge (url/body/header) TIDAK diubah.
  */
 export async function exchangeAuthCode(input: {
@@ -124,5 +206,10 @@ export async function exchangeAuthCode(input: {
     auditReject("sub-mismatch");
     throw new SsoJwtError("sub hasil exchange tidak cocok dengan sub JWT", "sub-mismatch");
   }
-  return { claims, email: claims.email || extractEmail(data) };
+  // A: klaim JWT (sudah terverifikasi) → body edge — TANPA network tambahan.
+  const fromA = claims.email || extractEmail({}, data);
+  // B: userinfo self HANYA bila A kosong. Token milik sesi ini sendiri;
+  // fail-closed → provision yang memutuskan `email-missing` (403).
+  const email = fromA || (await fetchUserinfoEmail(token, claims.sub));
+  return { claims, email };
 }

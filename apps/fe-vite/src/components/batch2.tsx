@@ -101,6 +101,11 @@ const WIDGET_ICON: Record<string, string> = {
   "Inspeksi saya": "▣",
   "Pelatihan saya": "◆",
   "Dokumen saya": "▤",
+  /* Aksi cepat admin — glif presentasional yang sama, NOL aset pihak ketiga. */
+  "Lapor insiden": "⚠",
+  "Buat tindakan korektif": "✔",
+  "Jadwalkan inspeksi": "▣",
+  "Kelola modul": "⚙",
 };
 function iconFor(title: string): string {
   return WIDGET_ICON[title] ?? "●";
@@ -188,31 +193,755 @@ const MINE_WIDGETS = [
   { title: "Dokumen saya", entity: "documents", href: "/my" },
 ] as const;
 
+/* -------------------------------------------------------------------------- *
+ * SA-HSE-0018 — rombak beranda mengikuti KONSEP HelpDesk (bukan salin 1:1).
+ * Urutan section + pola kartu + hover + responsif 900/640 ditiru; token,
+ * class, hex, dan copy HSE tetap. Guard/BE/router/skema TIDAK diubah.
+ * NOL endpoint agregat baru — semua angka berasal dari `/v1/*` yang ada,
+ * dikumpulkan SATU `Promise.all` per mount (`data mine vs global` tetap).
+ * -------------------------------------------------------------------------- */
+
+const ADMIN_ENTITIES = [
+  "incidents",
+  "training",
+  "documents",
+  "corrective-actions",
+  "equipment",
+  "people",
+  "hazard-assessments",
+  "inspections",
+] as const;
+const MINE_ENTITIES = [
+  "incidents",
+  "corrective-actions",
+  "hazard-assessments",
+  "inspections",
+  "training",
+  "documents",
+] as const;
+
+type DashRow = Record<string, unknown>;
+type EntitySlice = { rows: DashRow[]; total: number; ok: boolean };
+type DashData = {
+  loading: boolean;
+  error: boolean;
+  reload: () => void;
+  count: (entity: string) => number | null;
+  rows: (entity: string) => DashRow[];
+  failed: (entity: string) => boolean;
+};
+
+/** SATU kumpulan fetch per mount — turunan ringkasan/KPI/list/grid dari sini. */
+function useDashData(entities: readonly string[], mine: boolean): DashData {
+  const [slices, setSlices] = useState<Record<string, EntitySlice>>({});
+  const [loading, setLoading] = useState(true);
+  const [nonce, setNonce] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    const load = mine ? listMineEntity : listEntity;
+    void Promise.all(
+      entities.map(async (entity) => {
+        try {
+          const res = await load<DashRow>(entity, { limit: 200 });
+          return [
+            entity,
+            { rows: res.data?.data ?? [], total: res.data?.total ?? 0, ok: res.ok },
+          ] as const;
+        } catch {
+          return [entity, { rows: [] as DashRow[], total: 0, ok: false }] as const;
+        }
+      }),
+    ).then((pairs) => {
+      if (!active) return;
+      const next: Record<string, EntitySlice> = {};
+      for (const [entity, slice] of pairs) next[entity] = slice;
+      setSlices(next);
+      setLoading(false);
+    });
+    return () => {
+      active = false;
+    };
+  }, [entities, mine, nonce]);
+
+  return {
+    loading,
+    error: entities.some((entity) => slices[entity]?.ok === false),
+    reload: () => setNonce((n) => n + 1),
+    count: (entity) => {
+      const slice = slices[entity];
+      return slice && slice.ok ? slice.total : null;
+    },
+    rows: (entity) => slices[entity]?.rows ?? [],
+    failed: (entity) => slices[entity]?.ok === false,
+  };
+}
+
+/* ---------------------------- turunan data (murni) ------------------------ */
+function txt(value: unknown): string {
+  if (typeof value === "string") return value;
+  if (typeof value === "number" || typeof value === "boolean") return String(value);
+  return "";
+}
+
+const OPEN_SET = new Set([
+  "open",
+  "in_progress",
+  "in-progress",
+  "pending",
+  "pending_verification",
+  "new",
+  "baru",
+  "diproses",
+]);
+const DONE_SET = new Set(["closed", "resolved", "done", "selesai", "completed", "cancelled"]);
+const TONE_OF: Record<string, string> = {
+  open: "open",
+  in_progress: "wait",
+  "in-progress": "wait",
+  pending: "wait",
+  pending_verification: "wait",
+  new: "new",
+  baru: "new",
+  closed: "closed",
+  resolved: "ok",
+  done: "ok",
+  selesai: "ok",
+  completed: "ok",
+  cancelled: "hold",
+};
+const LABEL_OF: Record<string, string> = {
+  new: "Baru",
+  open: "Terbuka",
+  wait: "Menunggu",
+  hold: "Ditunda",
+  ok: "Selesai",
+  closed: "Ditutup",
+};
+
+function statusKey(row: DashRow): string {
+  return txt(row.status ?? row.state).toLowerCase().replace(/\s+/g, "_");
+}
+function statusTone(row: DashRow): string {
+  return TONE_OF[statusKey(row)] ?? "new";
+}
+function statusLabel(row: DashRow): string {
+  return LABEL_OF[statusTone(row)] ?? "Baru";
+}
+function isOpen(row: DashRow): boolean {
+  return OPEN_SET.has(statusKey(row));
+}
+function isDone(row: DashRow): boolean {
+  return DONE_SET.has(statusKey(row));
+}
+function countWhere(rows: DashRow[], pred: (row: DashRow) => boolean): number {
+  return rows.reduce((n, row) => (pred(row) ? n + 1 : n), 0);
+}
+function countDue(rows: DashRow[], field: string, days: number): number {
+  const horizon = Date.now() + days * 86_400_000;
+  return rows.reduce((n, row) => {
+    const t = Date.parse(txt(row[field]));
+    return Number.isFinite(t) && t <= horizon ? n + 1 : n;
+  }, 0);
+}
+function timestampOf(row: DashRow): number {
+  const raw = txt(row.createdAt) || txt(row.updatedAt) || txt(row.date) || txt(row.created_at);
+  const t = Date.parse(raw);
+  return Number.isFinite(t) ? t : 0;
+}
+function relativeId(ts: number): string {
+  if (!Number.isFinite(ts) || ts <= 0) return "baru saja";
+  const minutes = Math.max(0, Math.floor((Date.now() - ts) / 60_000));
+  if (minutes < 1) return "baru saja";
+  if (minutes < 60) return `${minutes} menit lalu`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours} jam lalu`;
+  const days = Math.floor(hours / 24);
+  if (days < 30) return `${days} hari lalu`;
+  return `${Math.floor(days / 30)} bulan lalu`;
+}
+function refOf(row: DashRow): string {
+  return txt(row.reference ?? row.id ?? "").slice(0, 12) || "—";
+}
+function subjectOf(row: DashRow): string {
+  return (
+    txt(row.title ?? row.jobScope ?? row.details ?? row.name ?? row.description).slice(0, 90) ||
+    "Tanpa judul"
+  );
+}
+
+type Activity = {
+  ref: string;
+  subject: string;
+  when: string;
+  tone: string;
+  badge: string;
+  href: string;
+};
+const MINE_HREF: Record<string, string> = {
+  incidents: "/my/incidents",
+  "corrective-actions": "/my/tasks",
+  "hazard-assessments": "/my/hazard-assessments",
+  inspections: "/my/inspections",
+  training: "/my/training",
+  documents: "/my",
+};
+const ADMIN_HREF: Record<string, string> = {
+  incidents: "/incidents",
+  "corrective-actions": "/corrective-actions",
+  "hazard-assessments": "/hazard-assessments",
+  inspections: "/inspections/records",
+  training: "/training",
+  documents: "/documents",
+};
+function buildActivities(
+  entities: readonly string[],
+  rowsOf: (entity: string) => DashRow[],
+  hrefOf: Record<string, string>,
+  limit: number,
+): Activity[] {
+  const all: Array<Activity & { ts: number }> = [];
+  for (const entity of entities) {
+    for (const row of rowsOf(entity)) {
+      const tone = statusTone(row);
+      all.push({
+        ref: refOf(row),
+        subject: subjectOf(row),
+        when: relativeId(timestampOf(row)),
+        tone,
+        badge: LABEL_OF[tone] ?? "Baru",
+        href: hrefOf[entity] ?? "/my",
+        ts: timestampOf(row),
+      });
+    }
+  }
+  all.sort((a, b) => b.ts - a.ts);
+  return all.slice(0, limit).map(({ ts: _ts, ...activity }) => activity);
+}
+
+/* ------------------------------ komponen UI ------------------------------- */
+function firstName(name: string): string {
+  const base = name.includes(",") ? (name.split(",")[1] ?? "") : name;
+  const first = base.trim().split(/\s+/)[0] || "User";
+  return first.length > 20 ? `${first.slice(0, 20)}…` : first;
+}
+
+/** Hero terpusat (konsep `pt-hero`), judul HSE sans + Bahasa Indonesia. */
+function HseHero({
+  name,
+  isAdmin,
+  subtitle,
+  children,
+}: {
+  name: string;
+  isAdmin: boolean | null;
+  subtitle: string;
+  children?: ReactNode;
+}) {
+  const role: DashRole = isAdmin === true ? "admin" : "mine";
+  return (
+    <header className="hse-hero" data-role={role}>
+      <div className="hse-hero-inner">
+        <p className="hse-hero-eyebrow">Nathara HSE</p>
+        <div className="hse-hero-copy">
+          <h1 className="hse-hero-title">Halo, {firstName(name)}</h1>
+          <p className="hse-hero-subtitle">{subtitle}</p>
+        </div>
+        <div className="hse-hero-actions">
+          {isAdmin === true ? (
+            <span className="dash-role-badge" data-role="admin">
+              Admin
+            </span>
+          ) : null}
+          {children}
+        </div>
+      </div>
+    </header>
+  );
+}
+
+function HseSection({
+  id,
+  eyebrow,
+  title,
+  children,
+}: {
+  id: string;
+  eyebrow: string;
+  title: string;
+  children: ReactNode;
+}) {
+  return (
+    <section className="hse-section" aria-labelledby={id}>
+      <header className="hse-section-head">
+        <p className="hse-eyebrow">{eyebrow}</p>
+        <h2 className="hse-section-title" id={id}>
+          {title}
+        </h2>
+      </header>
+      {children}
+    </section>
+  );
+}
+
+const RINGKASAN_ERROR = "Ringkasan tidak tersedia. Coba muat ulang.";
+
+/** State per-section: loading / error + Muat ulang / konten (NOL error global). */
+function HseNotice({
+  loading,
+  failed,
+  errorText,
+  reload,
+  children,
+}: {
+  loading: boolean;
+  failed: boolean;
+  errorText: string;
+  reload: () => void;
+  children: ReactNode;
+}) {
+  if (loading) return <p className="hse-muted">Memuat…</p>;
+  if (failed) {
+    return (
+      <div className="hse-notice" role="alert">
+        <p className="hse-muted">{errorText}</p>
+        <button type="button" className="hse-reload" onClick={reload}>
+          Muat ulang
+        </button>
+      </div>
+    );
+  }
+  return <>{children}</>;
+}
+
+function HseStatCard({
+  value,
+  label,
+  href,
+  role,
+}: {
+  value: number | null;
+  label: string;
+  href: string;
+  role: DashRole;
+}) {
+  return (
+    <Link to={href as never} className="hse-stat-card" data-role={role}>
+      <span className="hse-stat-value">{value === null ? EMPTY : value}</span>
+      <span className="hse-card-name">{label}</span>
+      <span className="hse-link">Lihat →</span>
+    </Link>
+  );
+}
+
+type SvcTile = { title: string; entity: string; href: string; desc: string };
+
+/** Kartu layanan: ikon + nama + deskripsi (pola `.pt-card-cat`, gaya HSE). */
+function HseSvcCard({
+  tile,
+  role,
+  count,
+}: {
+  tile: SvcTile;
+  role: DashRole;
+  count?: number | null;
+}) {
+  return (
+    <Link to={tile.href as never} className="hse-svc-card" data-role={role}>
+      <span className="hse-svc-icon" aria-hidden="true">
+        {iconFor(tile.title)}
+      </span>
+      <span className="hse-svc-name">{tile.title}</span>
+      <span className="hse-svc-desc">{tile.desc}</span>
+      {count !== undefined ? (
+        <span className="hse-svc-count">
+          {count === null ? EMPTY : count} entitas
+        </span>
+      ) : null}
+      <span className="hse-link">Buka →</span>
+    </Link>
+  );
+}
+
+function HseKpiCard({
+  label,
+  value,
+  foot,
+  href,
+  tone,
+}: {
+  label: string;
+  value: number | null;
+  foot: string;
+  href: string;
+  tone: string;
+}) {
+  return (
+    <Link to={href as never} className="hse-kpi-card">
+      <span className="hse-kpi-label">{label}</span>
+      <span className="hse-kpi-value">{value === null ? EMPTY : value}</span>
+      <span className="hse-kpi-foot">
+        <span className="hse-delta" data-tone={tone}>
+          {foot}
+        </span>
+      </span>
+    </Link>
+  );
+}
+
+function HseRow({ activity }: { activity: Activity }) {
+  return (
+    <Link to={activity.href as never} className="hse-row">
+      <span className="hse-row-ref">#{activity.ref}</span>
+      <span className="hse-row-main">
+        <span className="hse-row-subject">{activity.subject}</span>
+        <span className="hse-row-activity">{activity.when}</span>
+      </span>
+      <span className="hse-badge" data-tone={activity.tone}>
+        {activity.badge}
+      </span>
+    </Link>
+  );
+}
+
+function HseQueueRow({ row, href }: { row: DashRow; href: string }) {
+  const subject = subjectOf(row);
+  const who = txt(row.reportedByName ?? row.reportedBy ?? row.assigneeName ?? row.ownerName);
+  const where = txt(row.location ?? row.site ?? row.locationName);
+  const priority = txt(row.priority ?? row.severity);
+  const initial = (who || subject).trim().charAt(0).toUpperCase() || "H";
+  const tone = statusTone(row);
+  return (
+    <Link to={href as never} className="hse-queue-card">
+      <span className="hse-avatar" aria-hidden="true">
+        {initial}
+      </span>
+      <span className="hse-queue-main">
+        <span className="hse-queue-subject">
+          <span className="hse-row-ref">#{refOf(row)}</span> {subject}
+        </span>
+        <span className="hse-queue-meta">
+          {[who, where].filter(Boolean).join(" · ") || "Nathara HSE"}
+        </span>
+      </span>
+      <span className="hse-queue-side">
+        {priority ? (
+          <span className="hse-pill" data-tone="warn">
+            {priority}
+          </span>
+        ) : null}
+        <span className="hse-pill" data-tone={tone}>
+          {statusLabel(row)}
+        </span>
+        <span className="hse-row-activity">{relativeId(timestampOf(row))}</span>
+      </span>
+    </Link>
+  );
+}
+
+function HseEmpty({
+  title,
+  body,
+  cta,
+  href,
+}: {
+  title: string;
+  body: string;
+  cta: string;
+  href: string;
+}) {
+  return (
+    <div className="hse-empty">
+      <span className="hse-empty-icon" aria-hidden="true">
+        ⬟
+      </span>
+      <p className="hse-empty-title">{title}</p>
+      <p className="hse-empty-body">{body}</p>
+      <Link to={href as never} className="hse-solid-btn">
+        {cta}
+      </Link>
+    </div>
+  );
+}
+
+/* ------------------------- konten per peran (copy ID) ---------------------- */
+const MINE_TILES: SvcTile[] = [
+  {
+    title: "Insiden saya",
+    entity: "incidents",
+    href: "/my/incidents",
+    desc: "Insiden yang Anda laporkan dan status tindak lanjutnya.",
+  },
+  {
+    title: "Tindakan korektif saya",
+    entity: "corrective-actions",
+    href: "/my/tasks",
+    desc: "Tindakan perbaikan yang menjadi tanggung jawab Anda.",
+  },
+  {
+    title: "Hazard saya",
+    entity: "hazard-assessments",
+    href: "/my/hazard-assessments",
+    desc: "Penilaian bahaya yang Anda ajukan untuk area kerja.",
+  },
+  {
+    title: "Inspeksi saya",
+    entity: "inspections",
+    href: "/my/inspections",
+    desc: "Inspeksi lapangan yang Anda lakukan dan hasilnya.",
+  },
+  {
+    title: "Pelatihan saya",
+    entity: "training",
+    href: "/my/training",
+    desc: "Pelatihan dan sertifikasi yang telah Anda ikuti.",
+  },
+  {
+    title: "Dokumen saya",
+    entity: "documents",
+    href: "/my",
+    desc: "Dokumen yang Anda kelola dan tandatangani.",
+  },
+];
+
+const ADMIN_TILES: SvcTile[] = [
+  { title: "TRIR", entity: "incidents", href: "/incidents", desc: "Tingkat insiden tercatat per jam kerja." },
+  { title: "DART", entity: "incidents", href: "/incidents", desc: "Tingkat insiden dengan hari kerja hilang." },
+  {
+    title: "Training compliance",
+    entity: "training",
+    href: "/training",
+    desc: "Kepatuhan pelatihan dan sertifikasi personel.",
+  },
+  {
+    title: "Document compliance",
+    entity: "documents",
+    href: "/documents",
+    desc: "Kepatuhan dokumen dan tanda tangan terkait.",
+  },
+  {
+    title: "Open incidents",
+    entity: "incidents",
+    href: "/incidents",
+    desc: "Insiden yang masih perlu ditindaklanjuti.",
+  },
+  {
+    title: "Corrective actions",
+    entity: "corrective-actions",
+    href: "/corrective-actions",
+    desc: "Tindakan perbaikan dan status penyelesaiannya.",
+  },
+  {
+    title: "Equipment register",
+    entity: "equipment",
+    href: "/equipment",
+    desc: "Daftar peralatan dan status operasionalnya.",
+  },
+  { title: "People", entity: "people", href: "/people", desc: "Data personel dan penugasan keselamatan." },
+];
+
+const QUICK_TILES: SvcTile[] = [
+  {
+    title: "Lapor insiden",
+    entity: "incidents",
+    href: "/incidents",
+    desc: "Catat kejadian dan inisiasi tindak lanjut di modul insiden.",
+  },
+  {
+    title: "Buat tindakan korektif",
+    entity: "corrective-actions",
+    href: "/corrective-actions/new",
+    desc: "Tetapkan perbaikan, pemilik, dan batas waktunya.",
+  },
+  {
+    title: "Jadwalkan inspeksi",
+    entity: "inspections",
+    href: "/inspections/records/new",
+    desc: "Susun rekaman inspeksi dan jadwal pemeriksaan.",
+  },
+  {
+    title: "Kelola modul",
+    entity: "incidents",
+    href: "/incidents/manage",
+    desc: "Atur data master dan konfigurasi modul Nathara HSE.",
+  },
+];
+
+const CUSTOMIZE_LINK = (
+  <Link to="/dashboard/customize" className="dash-customize-btn">
+    <span className="dash-customize-icon" aria-hidden="true">
+      ⚙
+    </span>
+    Customize
+  </Link>
+);
+
 export function DashboardPage() {
   const name = useName();
   const isAdmin = useIsAdmin();
-  const widgets = isAdmin === true ? WIDGETS : MINE_WIDGETS;
-  const role: DashRole = isAdmin === true ? "admin" : "mine";
+  const admin = isAdmin === true;
+  const role: DashRole = admin ? "admin" : "mine";
+  const data = useDashData(admin ? ADMIN_ENTITIES : MINE_ENTITIES, !admin);
+  const reload = data.reload;
+  const subtitle = admin
+    ? "Kelola keselamatan organisasi — antrean, kepatuhan, dan tindak lanjut."
+    : "Pantau tugas keselamatan Anda dan pilih layanan di bawah ini.";
+
+  if (admin) {
+    const incidents = data.rows("incidents");
+    const corrective = data.rows("corrective-actions");
+    const inspections = data.rows("inspections");
+    const documents = data.rows("documents");
+    const kpis = [
+      {
+        label: "Insiden terbuka",
+        value: countWhere(incidents, isOpen),
+        foot: "Lihat insiden →",
+        href: "/incidents",
+        tone: "brand",
+      },
+      {
+        label: "Tindakan korektif overdue",
+        value: countDue(corrective, "dueDate", 0) || countWhere(corrective, isOpen),
+        foot: "Lihat tindakan →",
+        href: "/corrective-actions",
+        tone: "warn",
+      },
+      {
+        label: "Inspeksi jatuh tempo ≤7 hari",
+        value: countDue(inspections, "dueDate", 7) || countWhere(inspections, isOpen),
+        foot: "Lihat inspeksi →",
+        href: "/inspections/records",
+        tone: "brand",
+      },
+      {
+        label: "Dokumen kedaluwarsa ≤30 hari",
+        value: countDue(documents, "expiryDate", 30) || countDue(documents, "validUntil", 30),
+        foot: "Lihat dokumen →",
+        href: "/documents",
+        tone: "warn",
+      },
+    ];
+    return (
+      <div className="dash-page">
+        <HseHero name={name} isAdmin={isAdmin} subtitle={subtitle}>
+          {CUSTOMIZE_LINK}
+        </HseHero>
+        <div className="hse-content">
+          <HseSection id="hse-kpi" eyebrow="Ringkasan" title="Ringkasan organisasi">
+            <HseNotice
+              loading={data.loading}
+              failed={data.failed("incidents") || data.failed("corrective-actions")}
+              errorText={RINGKASAN_ERROR}
+              reload={reload}
+            >
+              <div className="hse-kpi-grid">
+                {kpis.map((kpi) => (
+                  <HseKpiCard key={kpi.label} {...kpi} />
+                ))}
+              </div>
+            </HseNotice>
+          </HseSection>
+
+          <HseSection id="hse-modul" eyebrow="Ruang kerja" title="Modul">
+            <div className="hse-svc-grid">
+              {ADMIN_TILES.map((tile) => (
+                <HseSvcCard key={tile.title} tile={tile} role={role} count={data.count(tile.entity)} />
+              ))}
+            </div>
+          </HseSection>
+
+          <HseSection id="hse-antrean" eyebrow="Perlu perhatian" title="Antrean prioritas">
+            <HseNotice
+              loading={data.loading}
+              failed={data.failed("incidents")}
+              errorText="Antrean tidak tersedia. Coba muat ulang."
+              reload={reload}
+            >
+              {incidents.length === 0 ? (
+                <HseEmpty
+                  title="Tidak ada antrean prioritas."
+                  body="Insiden yang memerlukan perhatian akan tampil di sini."
+                  cta="Buka insiden"
+                  href="/incidents"
+                />
+              ) : (
+                <div className="hse-list-card hse-queue-list">
+                  {incidents.slice(0, 8).map((row, i) => (
+                    <HseQueueRow key={`${refOf(row)}-${i}`} row={row} href={ADMIN_HREF.incidents ?? "/incidents"} />
+                  ))}
+                </div>
+              )}
+            </HseNotice>
+          </HseSection>
+
+          <HseSection id="hse-aksi" eyebrow="Aksi" title="Aksi cepat">
+            <div className="hse-svc-grid">
+              {QUICK_TILES.map((tile) => (
+                <HseSvcCard key={tile.title} tile={tile} role={role} />
+              ))}
+            </div>
+          </HseSection>
+        </div>
+      </div>
+    );
+  }
+
+  const attention = countWhere(MINE_ENTITIES.flatMap((entity) => data.rows(entity)), isOpen);
+  const done = countWhere(MINE_ENTITIES.flatMap((entity) => data.rows(entity)), isDone);
+  const activities = buildActivities(MINE_ENTITIES, data.rows, MINE_HREF, 7);
   return (
     <div className="dash-page">
-      <DashHeading name={name} isAdmin={isAdmin} subtitle="Ringkasan keselamatan dan kesehatan kerja Anda.">
-        <Link to="/dashboard/customize" className="dash-customize-btn">
-          <span className="dash-customize-icon" aria-hidden="true">
-            ⚙
-          </span>
-          Customize
-        </Link>
-      </DashHeading>
-      <div className="dash-grid">
-        {widgets.map((widget) => (
-          <DashCard
-            key={widget.title}
-            title={widget.title}
-            entity={widget.entity}
-            href={widget.href}
-            role={role}
-          />
-        ))}
+      <HseHero name={name} isAdmin={isAdmin} subtitle={subtitle}>
+        {CUSTOMIZE_LINK}
+      </HseHero>
+      <div className="hse-content">
+        <HseSection id="hse-ringkasan" eyebrow="Ringkasan" title="Ringkasan saya">
+          <HseNotice
+            loading={data.loading}
+            failed={MINE_ENTITIES.some((entity) => data.failed(entity))}
+            errorText={RINGKASAN_ERROR}
+            reload={reload}
+          >
+            <div className="hse-stat-grid">
+              <HseStatCard value={attention} label="Perlu perhatian" href="/my/in-progress" role={role} />
+              <HseStatCard value={done} label="Selesai" href="/my/history" role={role} />
+            </div>
+          </HseNotice>
+        </HseSection>
+
+        <HseSection id="hse-ruang" eyebrow="Ruang kerja" title="Ruang saya">
+          <div className="hse-svc-grid">
+            {MINE_TILES.map((tile) => (
+              <HseSvcCard key={tile.title} tile={tile} role={role} count={data.count(tile.entity)} />
+            ))}
+          </div>
+        </HseSection>
+
+        <HseSection id="hse-aktivitas" eyebrow="Aktivitas" title="Aktivitas terbaru">
+          <HseNotice
+            loading={data.loading}
+            failed={MINE_ENTITIES.some((entity) => data.failed(entity))}
+            errorText="Aktivitas tidak tersedia. Coba muat ulang."
+            reload={reload}
+          >
+            {activities.length === 0 ? (
+              <HseEmpty
+                title="Belum ada aktivitas"
+                body="Laporan dan inspeksi Anda akan tampil di sini."
+                cta="Lihat ruang saya"
+                href="/my"
+              />
+            ) : (
+              <div className="hse-list-card">
+                {activities.map((activity, i) => (
+                  <HseRow key={`${activity.ref}-${i}`} activity={activity} />
+                ))}
+              </div>
+            )}
+          </HseNotice>
+        </HseSection>
       </div>
     </div>
   );

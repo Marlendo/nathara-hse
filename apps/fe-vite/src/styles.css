@@ -475,3 +475,433 @@ p { line-height: 1.6; }
   .dash-customize-btn:hover,
   .dash-card:hover { transform: none; }
 }
+
+/* ==========================================================================
+ * SA-HSE-0018 — Beranda: urutan section / pola kartu / hover / responsif
+ * mengikuti KONSEP HelpDesk, TAPI memakai sistem desain HSE yang ada.
+ * ADITIF: kelas dash-* lama TIDAK diubah artinya. Token `--hse-*` yang ada
+ * saja (NOL token/hex baru). CSS statis: NOL inline style.
+ * ========================================================================== */
+
+/* Hero full-bleed terpusat (konsep `pt-hero`). */
+.hse-hero {
+  padding: 68px 36px;
+  border-bottom: 1px solid var(--hse-line);
+  background: linear-gradient(120deg, var(--hse-brand-t) 0%, var(--hse-canvas) 72%);
+}
+.hse-hero-inner {
+  max-width: 640px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  text-align: center;
+}
+.hse-hero-eyebrow {
+  margin: 0;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--hse-brand-strong);
+}
+.hse-hero[data-role="mine"] .hse-hero-eyebrow { color: var(--hse-mine-strong); }
+.hse-hero-copy { display: flex; flex-direction: column; gap: 10px; }
+.hse-hero-title {
+  margin: 0;
+  font-family: var(--hse-font-title);
+  font-size: 40px;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  line-height: 1.15;
+  color: var(--hse-ink);
+}
+.hse-hero-subtitle {
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.55;
+  color: var(--hse-ink-3);
+}
+.hse-hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 6px;
+}
+
+/* Konten + section yang teratur (konsep `pt-content` / `pt-section`). */
+.hse-content {
+  width: 100%;
+  max-width: 1060px;
+  margin: 0 auto;
+  padding: 48px 36px 56px;
+  display: flex;
+  flex-direction: column;
+  gap: 46px;
+}
+.hse-section { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.hse-section-head { display: flex; flex-direction: column; gap: 5px; }
+.hse-eyebrow {
+  margin: 0;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--hse-brand-strong);
+}
+.hse-section-title {
+  margin: 0;
+  font-family: var(--hse-font-title);
+  font-size: 24px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+  color: var(--hse-ink);
+}
+
+/* State: loading / error + Muat ulang / empty ber-CTA. */
+.hse-muted { margin: 0; font-size: 13.5px; color: var(--hse-ink-3); }
+.hse-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 20px;
+  border: 1px solid var(--hse-line);
+  border-left-width: 3px;
+  border-left-color: var(--hse-brand);
+  border-radius: 12px;
+  background: var(--hse-panel);
+}
+.hse-reload {
+  height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--hse-brand);
+  border-radius: 9px;
+  background: var(--hse-panel);
+  color: var(--hse-brand-strong);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 140ms ease, transform 140ms ease;
+}
+.hse-reload:hover,
+.hse-reload:focus-visible { background: var(--hse-brand-t); transform: translateY(-1px); }
+.hse-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 72px 24px;
+  border: 1px solid var(--hse-line);
+  border-radius: 16px;
+  background: var(--hse-panel);
+  text-align: center;
+}
+.hse-empty-icon {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: var(--hse-brand-t);
+  color: var(--hse-brand-strong);
+  font-size: 22px;
+  line-height: 1;
+}
+.hse-empty-title {
+  margin: 0;
+  font-family: var(--hse-font-title);
+  font-size: 26px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--hse-ink);
+}
+.hse-empty-body {
+  max-width: 44ch;
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.5;
+  color: var(--hse-ink-3);
+}
+.hse-solid-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 48px;
+  padding: 0 20px;
+  border-radius: 10px;
+  background: var(--hse-brand);
+  color: var(--hse-panel);
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: background-color 140ms ease, transform 140ms ease;
+}
+.hse-solid-btn:hover,
+.hse-solid-btn:focus-visible {
+  background: var(--hse-brand-strong);
+  color: var(--hse-panel);
+  text-decoration: none;
+  transform: translateY(-1px);
+}
+
+/* Ringkasan saya — 2 kartu angka (pola `pt-card-cat` + `pt-stat-value`). */
+.hse-stat-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.hse-stat-card {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 22px;
+  border: 1px solid var(--hse-line);
+  border-radius: 16px;
+  background: var(--hse-panel);
+  color: var(--hse-ink);
+  text-decoration: none;
+  box-shadow: 0 1px 2px rgb(15 23 42 / 0.04), 0 10px 24px -20px rgb(15 23 42 / 0.28);
+  transition: transform 170ms ease, box-shadow 170ms ease, border-color 170ms ease;
+}
+.hse-stat-card[data-role="mine"] { border-left: 3px solid var(--hse-mine); }
+.hse-stat-card:hover,
+.hse-stat-card:focus-visible {
+  transform: translateY(-3px);
+  border-color: var(--hse-brand);
+  box-shadow: 0 6px 12px rgb(15 23 42 / 0.08), 0 22px 38px -22px rgb(15 118 110 / 0.4);
+  text-decoration: none;
+}
+.hse-stat-card[data-role="mine"]:hover,
+.hse-stat-card[data-role="mine"]:focus-visible { border-color: var(--hse-mine); }
+.hse-stat-value {
+  font-family: var(--hse-font-title);
+  font-size: 40px;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: var(--hse-ink);
+}
+.hse-card-name { font-size: 15px; font-weight: 600; color: var(--hse-ink); }
+.hse-link { font-size: 12.5px; font-weight: 700; color: var(--hse-brand); }
+[data-role="mine"] .hse-link { color: var(--hse-mine); }
+.hse-stat-card:hover .hse-link,
+.hse-svc-card:hover .hse-link { text-decoration: underline; }
+
+/* Ruang saya / Modul / Aksi cepat — kartu layanan ikon + nama + desc. */
+.hse-svc-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.hse-svc-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 9px;
+  min-width: 0;
+  padding: 22px;
+  border: 1px solid var(--hse-line);
+  border-radius: 16px;
+  background: var(--hse-panel);
+  color: var(--hse-ink);
+  text-decoration: none;
+  box-shadow: 0 1px 2px rgb(15 23 42 / 0.04), 0 10px 24px -20px rgb(15 23 42 / 0.28);
+  transition: transform 170ms ease, box-shadow 170ms ease, border-color 170ms ease;
+}
+.hse-svc-card:hover,
+.hse-svc-card:focus-visible {
+  transform: translateY(-3px);
+  border-color: var(--hse-brand);
+  box-shadow: 0 6px 12px rgb(15 23 42 / 0.08), 0 22px 38px -22px rgb(15 118 110 / 0.4);
+  text-decoration: none;
+}
+.hse-svc-card[data-role="mine"]:hover,
+.hse-svc-card[data-role="mine"]:focus-visible { border-color: var(--hse-mine); }
+.hse-svc-icon {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  flex: none;
+  border-radius: 11px;
+  background: var(--hse-brand-t);
+  color: var(--hse-brand-strong);
+  font-size: 18px;
+  line-height: 1;
+}
+.hse-svc-card[data-role="mine"] .hse-svc-icon { background: var(--hse-mine-t); color: var(--hse-mine-strong); }
+.hse-svc-name { font-size: 16.5px; font-weight: 600; letter-spacing: -0.012em; color: var(--hse-ink); }
+.hse-svc-desc { font-size: 14px; line-height: 1.5; color: var(--hse-ink-3); }
+.hse-svc-count { font-size: 12.5px; font-weight: 600; color: var(--hse-brand-strong); }
+.hse-svc-card[data-role="mine"] .hse-svc-count { color: var(--hse-mine-strong); }
+
+/* Aktivitas terbaru / antrean — baris ringkas + badge status teks. */
+.hse-list-card {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--hse-line);
+  border-radius: 16px;
+  background: var(--hse-panel);
+  overflow: hidden;
+  box-shadow: 0 1px 2px rgb(15 23 42 / 0.04), 0 16px 32px -26px rgb(15 23 42 / 0.3);
+}
+.hse-row,
+.hse-queue-card {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--hse-line);
+  color: var(--hse-ink);
+  text-decoration: none;
+  transition: background-color 140ms ease;
+}
+.hse-row:last-child,
+.hse-queue-card:last-child { border-bottom: 0; }
+.hse-row:hover,
+.hse-queue-card:hover { background: var(--hse-canvas); text-decoration: none; }
+.hse-row-ref {
+  flex: none;
+  font-size: 12.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--hse-brand-strong);
+}
+.hse-row-main,
+.hse-queue-main {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.hse-row-subject,
+.hse-queue-subject {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--hse-ink);
+}
+.hse-row-activity { font-size: 12.5px; color: var(--hse-ink-3); }
+.hse-badge,
+.hse-pill {
+  flex: none;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.hse-badge[data-tone="new"],
+.hse-pill[data-tone="new"] { background: var(--hse-mine-t); color: var(--hse-mine-strong); }
+.hse-badge[data-tone="open"],
+.hse-badge[data-tone="wait"],
+.hse-pill[data-tone="open"],
+.hse-pill[data-tone="warn"] { background: var(--hse-brand-t); color: var(--hse-brand-strong); }
+.hse-badge[data-tone="hold"],
+.hse-pill[data-tone="hold"] { background: var(--hse-canvas); color: var(--hse-ink-3); }
+.hse-badge[data-tone="ok"],
+.hse-badge[data-tone="closed"],
+.hse-pill[data-tone="ok"],
+.hse-pill[data-tone="closed"] { background: var(--hse-dang-t); color: var(--hse-dang); }
+
+/* Ringkasan organisasi — 4 KPI (konsep `nh-rpt-kpi`, NOL sparkline fase-1). */
+.hse-kpi-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+.hse-kpi-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 20px;
+  border: 1px solid var(--hse-line);
+  border-radius: 16px;
+  background: var(--hse-panel);
+  text-decoration: none;
+  transition: transform 170ms ease, box-shadow 170ms ease, border-color 170ms ease;
+  box-shadow: 0 1px 2px rgb(15 23 42 / 0.04), 0 10px 24px -20px rgb(15 23 42 / 0.28);
+}
+.hse-kpi-card:hover,
+.hse-kpi-card:focus-visible {
+  transform: translateY(-3px);
+  border-color: var(--hse-brand);
+  box-shadow: 0 6px 12px rgb(15 23 42 / 0.08), 0 22px 38px -22px rgb(15 118 110 / 0.4);
+  text-decoration: none;
+}
+.hse-kpi-label {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--hse-ink-3);
+}
+.hse-kpi-value {
+  font-family: var(--hse-font-title);
+  font-size: 32px;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: var(--hse-ink);
+}
+.hse-kpi-foot { display: flex; align-items: center; min-height: 18px; }
+.hse-delta { font-size: 12.5px; font-weight: 600; color: var(--hse-brand-strong); }
+.hse-delta[data-tone="warn"] { color: var(--hse-dang); }
+
+/* Antrean prioritas admin (konsep `nh-card`: inisial + ref + meta + pill). */
+.hse-avatar {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--hse-mine-t);
+  color: var(--hse-mine-strong);
+  font-size: 14px;
+  font-weight: 700;
+}
+.hse-queue-side {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+}
+.hse-queue-meta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12.5px;
+  color: var(--hse-ink-3);
+}
+
+/* Responsif sesuai konsep HelpDesk: 900px (grid/kolom) + 640px (hero/chrome). */
+@media (max-width: 900px) {
+  .hse-svc-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .hse-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 640px) {
+  .hse-hero { padding: 38px 18px; }
+  .hse-hero-title { font-size: 30px; }
+  .hse-hero-subtitle { font-size: 15px; }
+  .hse-content { padding: 28px 18px 40px; gap: 34px; }
+  .hse-section-title { font-size: 21px; }
+  .hse-stat-grid,
+  .hse-svc-grid,
+  .hse-kpi-grid { grid-template-columns: minmax(0, 1fr); }
+  .hse-row,
+  .hse-queue-card { flex-wrap: wrap; gap: 10px; padding: 14px 16px; }
+  .hse-queue-side { width: 100%; justify-content: flex-start; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hse-stat-card,
+  .hse-svc-card,
+  .hse-kpi-card,
+  .hse-solid-btn,
+  .hse-reload { transition: none; }
+  .hse-stat-card:hover,
+  .hse-svc-card:hover,
+  .hse-kpi-card:hover,
+  .hse-solid-btn:hover,
+  .hse-reload:hover { transform: none; }
+}

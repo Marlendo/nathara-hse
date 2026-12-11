@@ -9,7 +9,7 @@
  *     404 fileId invalid, 401 token invalid, 503 Collabora belum dikonfigurasi,
  *     404 file tidak tersedia (TANPA baca DB/R2 — jujur, bukan 200 palsu).
  *
- * TANPA auth lokal, TANPA better-auth/bcrypt, TANPA log token/body.
+ * TANPA auth lokal/kredensial password, TANPA log token/body.
  */
 import { Hono } from "hono";
 import type { Context } from "hono";

@@ -15,6 +15,19 @@ const SSO_UNAVAILABLE =
 const RATE_LIMITED =
   "Terlalu banyak permintaan, tunggu ±60 detik lalu 1x initiate baru. Jangan refresh/klik berulang.";
 
+/**
+ * Copy error /login — verbatim dari kontrak lama untuk `sso-failed`/
+ * `?sso=unavailable`; code BARU dari redirect browser compat BE (underscore)
+ * memakai copy yang sama sehingga tidak ada alert/JSON mentah.
+ */
+const LOGIN_ERROR_COPY: Record<string, string> = {
+  sso_state: "Sesi masuk sudah dipakai atau berakhir. Silakan masuk kembali.",
+  invalid_body: "Tautan masuk tidak lengkap. Silakan mulai masuk kembali.",
+  sso_failed: SSO_UNAVAILABLE,
+  "sso-failed": SSO_UNAVAILABLE,
+  forbidden: ACCESS_DENIED,
+};
+
 function Brand() {
   return (
     <div className="app-header">
@@ -71,13 +84,24 @@ export function LoginPage() {
   const sso = params.get("sso");
   const next = params.get("next");
   const initiate = `/v1/auth/sso/login${next ? `?next=${encodeURIComponent(next)}` : ""}`;
+  const errorCopy = error ? LOGIN_ERROR_COPY[error] : undefined;
+  const ssoCopy =
+    sso === "unavailable" ? SSO_UNAVAILABLE : sso === "rate-limited" ? RATE_LIMITED : undefined;
   return (
     <div className="page">
       <div className="card">
         <h1>Sign in to Nathara HSE</h1>
         <p>Use your Nathara work account (SSO) to continue.</p>
-        {error === "sso-failed" && <p role="alert">{SSO_UNAVAILABLE}</p>}
-        {sso === "rate-limited" && <p role="alert">{RATE_LIMITED}</p>}
+        {errorCopy && (
+          <p className="notice notice-error" role="alert">
+            {errorCopy}
+          </p>
+        )}
+        {ssoCopy && (
+          <p className="notice notice-error" role="alert">
+            {ssoCopy}
+          </p>
+        )}
         <a className="btn" href={initiate}>
           Sign in with Nathara SSO
         </a>

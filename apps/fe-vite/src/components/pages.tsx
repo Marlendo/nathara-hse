@@ -5,8 +5,9 @@
  * modul bisnis di bawah `appLayout` (tanpa mengubah kontrak ini).
  */
 import { useEffect, useRef } from "react";
-import { Outlet } from "@tanstack/react-router";
+import { Link, Outlet } from "@tanstack/react-router";
 import { fetchGeneralMe } from "../lib/auth";
+import { useIsAdmin } from "../lib/use-is-admin";
 import { runCallback } from "../lib/sso/callback";
 
 const ACCESS_DENIED = "Akun Anda tidak memiliki akses HSE — hubungi admin.";
@@ -29,17 +30,58 @@ const LOGIN_ERROR_COPY: Record<string, string> = {
 };
 
 function Brand() {
+  return <span className="brand">Nathara HSE</span>;
+}
+
+/**
+ * SA-HSE-0016 §5(a) / 0017 §5 — link umum untuk semua sesi G1; link sensitif/
+ * admin HANYA saat `/v1/auth/me` 200 (kosmetik dari `useIsAdmin`).
+ * Guard SEJATI 100% BE — menyembunyikan link TIDAK membuka/menutup rute.
+ */
+const COMMON_NAV = [
+  { label: "Dashboard", href: "/dashboard" },
+  { label: "My workspace", href: "/my" },
+  { label: "Notifikasi", href: "/notifications" },
+  { label: "Akun", href: "/account" },
+  { label: "Bantuan", href: "/help" },
+] as const;
+
+const ADMIN_NAV = [
+  { label: "Insiden", href: "/incidents" },
+  { label: "Tindakan korektif", href: "/corrective-actions" },
+  { label: "Dokumen", href: "/documents" },
+  { label: "Peralatan", href: "/equipment" },
+  { label: "People", href: "/people" },
+  { label: "Admin", href: "/admin/navigation" },
+] as const;
+
+function AppNav() {
+  const isAdmin = useIsAdmin();
   return (
-    <div className="app-header">
-      <span className="brand">Nathara HSE</span>
-    </div>
+    <nav className="app-nav" aria-label="Navigasi utama">
+      {COMMON_NAV.map((item) => (
+        <Link key={item.href} to={item.href as never} className="app-nav-link">
+          {item.label}
+        </Link>
+      ))}
+      {isAdmin === true
+        ? ADMIN_NAV.map((item) => (
+            <Link key={item.href} to={item.href as never} className="app-nav-link app-nav-admin">
+              {item.label}
+            </Link>
+          ))
+        : null}
+    </nav>
   );
 }
 
 export function AppShell() {
   return (
     <div className="app-shell">
-      <Brand />
+      <header className="app-header">
+        <Brand />
+        <AppNav />
+      </header>
       <main className="app-main">
         <Outlet />
       </main>

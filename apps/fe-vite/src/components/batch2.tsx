@@ -5,7 +5,8 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { fetchGeneralMe, fetchMe } from "../lib/auth";
+import { fetchGeneralMe } from "../lib/auth";
+import { useIsAdmin } from "../lib/use-is-admin";
 import {
   generalSearch,
   globalSearch,
@@ -42,23 +43,8 @@ function useName(): string {
   return name;
 }
 
-/**
- * Kosmetik SAHJA: nav/label admin. Keputusan otorisasi 100% di BE (`/me` 403
- * untuk non-HSE) — status 0/403 ditafsirkan "bukan admin", bukan "boleh".
- */
-function useIsAdmin(): boolean | null {
-  const [admin, setAdmin] = useState<boolean | null>(null);
-  useEffect(() => {
-    let active = true;
-    void fetchMe().then(({ status }) => {
-      if (active) setAdmin(status === 200);
-    });
-    return () => {
-      active = false;
-    };
-  }, []);
-  return admin;
-}
+/* `useIsAdmin` (kosmetik) ada di `lib/use-is-admin.ts` — dipakai bareng
+ * DashboardPage/SearchPage dan nav shell. Guard SEJATI tetap BE. */
 
 function CountCard({
   title,
@@ -135,7 +121,7 @@ export function DashboardPage() {
         </Link>
       </header>
       <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
-        {WIDGETS.map((widget) => (
+        {widgets.map((widget) => (
           <CountCard
             key={widget.title}
             title={widget.title}
@@ -151,6 +137,11 @@ export function DashboardPage() {
 
 export function DashboardCustomizePage() {
   const name = useName();
+  const isAdmin = useIsAdmin();
+  // SA-HSE-0017 §6.2: daftar widget mengikuti peran — admin = 8 global,
+  // non-admin = 6 milik-sendiri. Halaman ini TIDAK menulis layout global/
+  // tenant (0016 §5(a)-1): preferensi tetap milik-sendiri per akun.
+  const widgets = isAdmin === true ? WIDGETS : MINE_WIDGETS;
   return (
     <div className="space-y-5">
       <header className="flex flex-wrap items-end justify-between gap-3">
@@ -167,7 +158,7 @@ export function DashboardCustomizePage() {
         <h2 className="text-lg font-semibold">Customize dashboard</h2>
         <p className="muted">Susun widget yang tampil di beranda Anda.</p>
         <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-          {WIDGETS.map((widget) => (
+          {widgets.map((widget) => (
             <div key={widget.title} className="rounded-md border p-3 text-sm">
               {widget.title}
             </div>

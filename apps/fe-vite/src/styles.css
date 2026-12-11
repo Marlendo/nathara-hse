@@ -41,8 +41,17 @@ p { line-height: 1.6; }
   background: #1b2b4a;
   color: #fff;
   padding: 0.85rem 1.25rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1.25rem;
 }
 .app-header .brand { color: #fff; }
+/* SA-HSE-0017 — nav kosmetik: link umum + link admin (admin-only via/useIsAdmin). */
+.app-nav { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; }
+.app-nav-link { color: #fff; font-size: 0.875rem; text-decoration: none; opacity: 0.9; }
+.app-nav-link:hover { opacity: 1; text-decoration: underline; }
+.app-nav-admin { color: #f5a623; }
 .app-main { max-width: 64rem; margin: 0 auto; padding: 1.5rem 1.25rem; }
 
 /* B2-1 — utility classes dipertahankan dari UI Next lama (NOL dep Tailwind). */

@@ -10,7 +10,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { getSsoConfig, ssoCallbackUrl } from "./config";
 import { auditReject } from "./audit";
-import { SsoJwtError, verifySupabaseJwt, type VerifiedClaims } from "./verify";
+import { extractEmail, SsoJwtError, verifySupabaseJwt, type VerifiedClaims } from "./verify";
 
 function b64url(bytes: Uint8Array): string {
   return Buffer.from(bytes).toString("base64url");
@@ -74,19 +74,12 @@ function subFrom(data: unknown): string {
   return "";
 }
 
-function emailFrom(data: unknown): string {
-  if (!data || typeof data !== "object") return "";
-  const user = (data as Record<string, unknown>).user;
-  if (user && typeof user === "object") {
-    const email = (user as Record<string, unknown>).email;
-    if (typeof email === "string") return email;
-  }
-  return "";
-}
-
 /**
  * Satu code = SATU POST. TANPA role layanan istimewa, TANPA retry, TANPA log nilai.
  * JWT diverifikasi di sini juga (kanonis = signature terverifikasi).
+ * email response edge memakai extractor SAMA dengan JWT (verify.ts):
+ * first-present-wins + fail-closed, termasuk varian `user.email` lama.
+ * Request/contract edge (url/body/header) TIDAK diubah.
  */
 export async function exchangeAuthCode(input: {
   code: string;
@@ -131,5 +124,5 @@ export async function exchangeAuthCode(input: {
     auditReject("sub-mismatch");
     throw new SsoJwtError("sub hasil exchange tidak cocok dengan sub JWT", "sub-mismatch");
   }
-  return { claims, email: claims.email || emailFrom(data) };
+  return { claims, email: claims.email || extractEmail(data) };
 }

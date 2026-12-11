@@ -144,6 +144,32 @@ function firstPresent(payload: Record<string, unknown>, paths: string[]): unknow
 }
 
 /**
+ * Ekstraksi email first-present-wins + fail-closed (SA-HSE-0014 §F4).
+ * Kandidat berurutan: `email` → `user.email` (varian edge/kode lama) →
+ * `user_metadata.email` → `app_metadata.email`.
+ *
+ * Kandidat PERTAMA yang benar-benar hadir (bukan `undefined`) yang dipakai.
+ * Bila nilai itu bukan string / kosong / gagal format sederhana → "" (TOLAK),
+ * TANPA jatuh ke kandidat berikutnya — mencegah bypass lewat field prioritas
+ * rendah. Trim + lowercase terjadi di sini; TIDAK ADA nilai email yang dicatat
+ * ke log (pemanggil hanya memakai label reason stabil).
+ */
+const EMAIL_PATHS = ["email", "user.email", "user_metadata.email", "app_metadata.email"];
+const EMAIL_FORMAT = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+export function normalizeEmail(raw: unknown): string {
+  if (typeof raw !== "string") return "";
+  const email = raw.trim().toLowerCase();
+  if (!email || !EMAIL_FORMAT.test(email)) return "";
+  return email;
+}
+
+export function extractEmail(payload: unknown): string {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return "";
+  return normalizeEmail(firstPresent(payload as Record<string, unknown>, EMAIL_PATHS));
+}
+
+/**
  * Terima `string | string[]`; tiap elemen array boleh multi-nilai (gabung lalu
  * split). `null` = bentuk klaim salah (number/object/null) → pemanggil memberi
  * reason `claim-shape`. Elemen array bukan-string DIABAIKAN — tidak pernah
@@ -274,7 +300,7 @@ async function verifyInner(token: string): Promise<VerifiedClaims> {
       mapped.reason,
     );
   }
-  const email = typeof payload.email === "string" ? payload.email.trim().toLowerCase() : "";
+  const email = extractEmail(payload);
   const name =
     (typeof payload.name === "string" && payload.name.trim()) ||
     (typeof payload.preferred_username === "string" && payload.preferred_username.trim()) ||

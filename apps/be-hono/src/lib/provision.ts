@@ -18,7 +18,7 @@ const users = usersTable as any;
 import { HSE_REQUIRED_ROLE, HSE_REQUIRED_SCOPE } from "./config";
 import { getAdminDb } from "./db";
 import { auditSsoEvent } from "./audit";
-import { SsoAccessDeniedError } from "./verify";
+import { normalizeEmail, SsoAccessDeniedError } from "./verify";
 
 export class SsoEmailLinkRequiredError extends Error {
   constructor() {
@@ -53,7 +53,10 @@ export async function provisionUser(input: ProvisionInput): Promise<{ userId: st
     auditSsoEvent("sso.login.denied", { reason: "role-scope" });
     throw new SsoAccessDeniedError("guard admin/HSE gagal");
   }
-  const email = input.email.trim().toLowerCase();
+  // Fail-closed: trim + lowercase + format sederhana. Email kosong ATAU
+  // format tak valid → SsoEmailLinkRequiredError → 403 reason=email-missing
+  // (routes/auth.ts), TANPA nilai email masuk log.
+  const email = normalizeEmail(input.email);
   if (!email) throw new SsoEmailLinkRequiredError();
 
   const db = getAdminDb();

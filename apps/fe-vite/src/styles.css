@@ -107,10 +107,8 @@ p { line-height: 1.6; }
   --hse-brand: #0f766e;
   --hse-brand-strong: #115e59;
   --hse-brand-t: #e7f2f0;
-  /* Palet aksen non-admin ("Saya"): biru, beda dari teal admin. */
-  --hse-mine: #2563eb;
-  --hse-mine-strong: #1d4ed8;
-  --hse-mine-t: #eff6ff;
+  /* Aksen "Saya" (non-admin) memakai token teal HSE yang sama dengan admin:
+   * NOL palet aksen tambahan, NOL token/hex baru. Beda peran lewat data-role. */
   --hse-canvas: #f8fafc;
   --hse-panel: #ffffff;
   --hse-line: #e2e8f0;
@@ -228,9 +226,9 @@ p { line-height: 1.6; }
 /* ---------- Dashboard /dashboard + /dashboard/customize — kartu metrik ----------
  * Terjemahan gaya HelpDesk (`nh-rpt-kpi` / `pt-card-cat` + `pt-hero`) ke brand
  * HSE. CSS statis SAJA: NOL inline style, NOL font/image pihak ketiga, CSP
- * `script-src 'self'` utuh. Varian admin = aksen teal, non-admin = biru lewat
- * atribut `data-role` (bukan style inline). Hanya kelas visual — data, guard,
- * router, dan BE TIDAK diubah.
+ * `script-src 'self'` utuh. Semua varian (admin & non-admin) = aksen teal HSE
+ * lewat atribut `data-role` (bukan style inline). Hanya kelas visual — data,
+ * guard, router, dan BE TIDAK diubah.
  */
 .dash-page { width: 100%; }
 
@@ -290,7 +288,7 @@ p { line-height: 1.6; }
   background: currentColor;
 }
 .dash-role-badge[data-role="admin"] { background: var(--hse-brand-t); color: var(--hse-brand-strong); }
-.dash-role-badge[data-role="mine"] { background: var(--hse-mine-t); color: var(--hse-mine-strong); }
+.dash-role-badge[data-role="mine"] { background: var(--hse-brand-t); color: var(--hse-brand-strong); }
 
 .dash-customize-btn {
   display: inline-flex;
@@ -357,7 +355,7 @@ p { line-height: 1.6; }
   box-shadow: 0 1px 2px rgb(15 23 42 / 0.04), 0 10px 24px -20px rgb(15 23 42 / 0.28);
   transition: transform 160ms ease, box-shadow 160ms ease, border-color 160ms ease;
 }
-/* Aksen kiri: teal (admin) / biru (mine). */
+/* Aksen kiri: teal HSE (admin & "Saya"/mine). */
 .dash-card::before {
   content: "";
   position: absolute;
@@ -367,7 +365,7 @@ p { line-height: 1.6; }
   width: 4px;
   background: var(--hse-brand);
 }
-.dash-card[data-role="mine"]::before { background: var(--hse-mine); }
+.dash-card[data-role="mine"]::before { background: var(--hse-brand); }
 .dash-card:hover,
 .dash-card:focus-visible {
   transform: translateY(-2px);
@@ -377,8 +375,8 @@ p { line-height: 1.6; }
 }
 .dash-card[data-role="mine"]:hover,
 .dash-card[data-role="mine"]:focus-visible {
-  border-color: var(--hse-mine);
-  box-shadow: 0 6px 12px rgb(15 23 42 / 0.08), 0 22px 38px -22px rgb(37 99 235 / 0.4);
+  border-color: var(--hse-brand);
+  box-shadow: 0 6px 12px rgb(15 23 42 / 0.08), 0 22px 38px -22px rgb(15 118 110 / 0.4);
 }
 .dash-card-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
 .dash-card-icon {
@@ -393,7 +391,7 @@ p { line-height: 1.6; }
   font-size: 18px;
   line-height: 1;
 }
-.dash-card[data-role="mine"] .dash-card-icon { background: var(--hse-mine-t); color: var(--hse-mine-strong); }
+.dash-card[data-role="mine"] .dash-card-icon { background: var(--hse-brand-t); color: var(--hse-brand-strong); }
 .dash-card-tag {
   padding: 3px 9px;
   border-radius: 999px;
@@ -402,7 +400,7 @@ p { line-height: 1.6; }
   font-size: 11px;
   font-weight: 700;
 }
-.dash-card[data-role="mine"] .dash-card-tag { color: var(--hse-mine-strong); }
+.dash-card[data-role="mine"] .dash-card-tag { color: var(--hse-brand-strong); }
 .dash-card-label { margin: 14px 0 0; font-size: 13px; font-weight: 600; color: var(--hse-ink-3); }
 .dash-card-value {
   margin: 5px 0 0;
@@ -422,7 +420,7 @@ p { line-height: 1.6; }
   font-weight: 700;
   color: var(--hse-brand);
 }
-.dash-card[data-role="mine"] .dash-card-link { color: var(--hse-mine); }
+.dash-card[data-role="mine"] .dash-card-link { color: var(--hse-brand); }
 .dash-card:hover .dash-card-link { text-decoration: underline; }
 
 /* Panel + chip halaman Customize. */
@@ -453,7 +451,7 @@ p { line-height: 1.6; }
   color: var(--hse-ink);
 }
 .dash-chip[data-role="admin"] { border-left-color: var(--hse-brand); }
-.dash-chip[data-role="mine"] { border-left-color: var(--hse-mine); }
+.dash-chip[data-role="mine"] { border-left-color: var(--hse-brand); }
 .dash-chip-icon {
   display: grid;
   place-items: center;
@@ -466,7 +464,7 @@ p { line-height: 1.6; }
   font-size: 15px;
   line-height: 1;
 }
-.dash-chip[data-role="mine"] .dash-chip-icon { background: var(--hse-mine-t); color: var(--hse-mine-strong); }
+.dash-chip[data-role="mine"] .dash-chip-icon { background: var(--hse-brand-t); color: var(--hse-brand-strong); }
 
 @media (prefers-reduced-motion: reduce) {
   .dash-customize-btn,
@@ -506,7 +504,7 @@ p { line-height: 1.6; }
   text-transform: uppercase;
   color: var(--hse-brand-strong);
 }
-.hse-hero[data-role="mine"] .hse-hero-eyebrow { color: var(--hse-mine-strong); }
+.hse-hero[data-role="mine"] .hse-hero-eyebrow { color: var(--hse-brand-strong); }
 .hse-hero-copy { display: flex; flex-direction: column; gap: 10px; }
 .hse-hero-title {
   margin: 0;
@@ -665,7 +663,7 @@ p { line-height: 1.6; }
   box-shadow: 0 1px 2px rgb(15 23 42 / 0.04), 0 10px 24px -20px rgb(15 23 42 / 0.28);
   transition: transform 170ms ease, box-shadow 170ms ease, border-color 170ms ease;
 }
-.hse-stat-card[data-role="mine"] { border-left: 3px solid var(--hse-mine); }
+.hse-stat-card[data-role="mine"] { border-left: 3px solid var(--hse-brand); }
 .hse-stat-card:hover,
 .hse-stat-card:focus-visible {
   transform: translateY(-3px);
@@ -674,7 +672,7 @@ p { line-height: 1.6; }
   text-decoration: none;
 }
 .hse-stat-card[data-role="mine"]:hover,
-.hse-stat-card[data-role="mine"]:focus-visible { border-color: var(--hse-mine); }
+.hse-stat-card[data-role="mine"]:focus-visible { border-color: var(--hse-brand); }
 .hse-stat-value {
   font-family: var(--hse-font-title);
   font-size: 40px;
@@ -686,7 +684,7 @@ p { line-height: 1.6; }
 }
 .hse-card-name { font-size: 15px; font-weight: 600; color: var(--hse-ink); }
 .hse-link { font-size: 12.5px; font-weight: 700; color: var(--hse-brand); }
-[data-role="mine"] .hse-link { color: var(--hse-mine); }
+[data-role="mine"] .hse-link { color: var(--hse-brand); }
 .hse-stat-card:hover .hse-link,
 .hse-svc-card:hover .hse-link { text-decoration: underline; }
 
@@ -715,7 +713,7 @@ p { line-height: 1.6; }
   text-decoration: none;
 }
 .hse-svc-card[data-role="mine"]:hover,
-.hse-svc-card[data-role="mine"]:focus-visible { border-color: var(--hse-mine); }
+.hse-svc-card[data-role="mine"]:focus-visible { border-color: var(--hse-brand); }
 .hse-svc-icon {
   display: grid;
   place-items: center;
@@ -728,11 +726,11 @@ p { line-height: 1.6; }
   font-size: 18px;
   line-height: 1;
 }
-.hse-svc-card[data-role="mine"] .hse-svc-icon { background: var(--hse-mine-t); color: var(--hse-mine-strong); }
+.hse-svc-card[data-role="mine"] .hse-svc-icon { background: var(--hse-brand-t); color: var(--hse-brand-strong); }
 .hse-svc-name { font-size: 16.5px; font-weight: 600; letter-spacing: -0.012em; color: var(--hse-ink); }
 .hse-svc-desc { font-size: 14px; line-height: 1.5; color: var(--hse-ink-3); }
 .hse-svc-count { font-size: 12.5px; font-weight: 600; color: var(--hse-brand-strong); }
-.hse-svc-card[data-role="mine"] .hse-svc-count { color: var(--hse-mine-strong); }
+.hse-svc-card[data-role="mine"] .hse-svc-count { color: var(--hse-brand-strong); }
 
 /* Aktivitas terbaru / antrean — baris ringkas + badge status teks. */
 .hse-list-card {
@@ -794,7 +792,7 @@ p { line-height: 1.6; }
   white-space: nowrap;
 }
 .hse-badge[data-tone="new"],
-.hse-pill[data-tone="new"] { background: var(--hse-mine-t); color: var(--hse-mine-strong); }
+.hse-pill[data-tone="new"] { background: var(--hse-brand-t); color: var(--hse-brand-strong); }
 .hse-badge[data-tone="open"],
 .hse-badge[data-tone="wait"],
 .hse-pill[data-tone="open"],
@@ -856,8 +854,8 @@ p { line-height: 1.6; }
   height: 36px;
   flex: none;
   border-radius: 50%;
-  background: var(--hse-mine-t);
-  color: var(--hse-mine-strong);
+  background: var(--hse-brand-t);
+  color: var(--hse-brand-strong);
   font-size: 14px;
   font-weight: 700;
 }

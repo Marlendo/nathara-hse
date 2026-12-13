@@ -37,8 +37,10 @@ p { line-height: 1.6; }
 .btn:hover { background: #115e59; }
 .brand { font-weight: 700; color: #1b2b4a; }
 .app-shell { min-height: 100vh; }
+/* FIX HEADER 13/12 — satu header untuk admin & non-admin, kini hijau/teal HSE.
+ * Background pakai token --hse-brand; brand/link tetap putih (kontras AA). */
 .app-header {
-  background: #1b2b4a;
+  background: var(--hse-brand);
   color: #fff;
   padding: 0.85rem 1.25rem;
   display: flex;
@@ -49,9 +51,17 @@ p { line-height: 1.6; }
 .app-header .brand { color: #fff; }
 /* SA-HSE-0017 — nav kosmetik: link umum + link admin (admin-only via/useIsAdmin). */
 .app-nav { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; }
-.app-nav-link { color: #fff; font-size: 0.875rem; text-decoration: none; opacity: 0.9; }
-.app-nav-link:hover { opacity: 1; text-decoration: underline; }
-.app-nav-admin { color: #f5a623; }
+.app-nav-link { color: #fff; font-size: 0.875rem; text-decoration: none; opacity: 0.95; }
+.app-nav-link:hover,
+.app-nav-link:focus-visible,
+.app-nav-link[aria-current="page"] { opacity: 1; text-decoration: underline; }
+/* Link admin tetap putih di atas teal; aksen amber jadi underline, bukan warna teks. */
+.app-nav-admin {
+  color: #fff;
+  text-decoration: underline;
+  text-decoration-color: #f5a623;
+  text-underline-offset: 4px;
+}
 .app-main { max-width: 64rem; margin: 0 auto; padding: 1.5rem 1.25rem; }
 
 /* B2-1 — utility classes dipertahankan dari UI Next lama (NOL dep Tailwind). */

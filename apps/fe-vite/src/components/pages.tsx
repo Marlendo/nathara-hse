@@ -5,7 +5,7 @@
  * modul bisnis di bawah `appLayout` (tanpa mengubah kontrak ini).
  */
 import { createContext, useContext, useEffect, useRef, useState } from "react";
-import { Link, Outlet } from "@tanstack/react-router";
+import { Link, Outlet, useLocation } from "@tanstack/react-router";
 import { fetchGeneralMe } from "../lib/auth";
 import { useIsAdmin } from "../lib/use-is-admin";
 import { runCallback } from "../lib/sso/callback";
@@ -98,7 +98,6 @@ const COMMON_NAV = [
   { label: "Dashboard", href: "/dashboard" },
   { label: "My workspace", href: "/my" },
   { label: "Notifikasi", href: "/notifications" },
-  { label: "Akun", href: "/account" },
   { label: "Bantuan", href: "/help" },
 ] as const;
 
@@ -111,21 +110,45 @@ const ADMIN_NAV = [
   { label: "Admin", href: "/admin/navigation" },
 ] as const;
 
+/**
+ * Pola tab HelpDesk non-admin (`deskActiveTab`): SATU penentu tab aktif —
+ * paling banyak satu `aria-current="page"`. Cocok persis atau awalan
+ * `/…/`, pemenang awalan terpanjang. Murni kosmetik; guard tetap 100% BE.
+ */
+function activeNavHref(pathname: string, hrefs: readonly string[]): string | null {
+  const raw = pathname.split("?")[0]!.split("#")[0]!;
+  const path = raw.length > 1 ? raw.replace(/\/+$/, "") : raw;
+  let winner: string | null = null;
+  for (const href of hrefs) {
+    const match = path === href || path.startsWith(`${href}/`);
+    if (match && (winner === null || href.length > winner.length)) winner = href;
+  }
+  return winner;
+}
+
 function AppNav({ isAdmin }: { isAdmin: boolean | null }) {
+  const pathname = useLocation({ select: (l) => l.pathname });
+  const commonHrefs = COMMON_NAV.map((item) => item.href);
+  const adminHrefs = ADMIN_NAV.map((item) => item.href);
+  const activeHref = activeNavHref(
+    pathname,
+    isAdmin === true ? [...commonHrefs, ...adminHrefs] : commonHrefs,
+  );
+  const renderTab = (item: { label: string; href: string }) => (
+    <Link
+      key={item.href}
+      to={item.href as never}
+      activeOptions={{ exact: true }}
+      className="app-nav-link"
+      aria-current={activeHref === item.href ? "page" : undefined}
+    >
+      {item.label}
+    </Link>
+  );
   return (
     <nav className="app-nav" aria-label="Navigasi utama">
-      {COMMON_NAV.map((item) => (
-        <Link key={item.href} to={item.href as never} className="app-nav-link">
-          {item.label}
-        </Link>
-      ))}
-      {isAdmin === true
-        ? ADMIN_NAV.map((item) => (
-            <Link key={item.href} to={item.href as never} className="app-nav-link app-nav-admin">
-              {item.label}
-            </Link>
-          ))
-        : null}
+      {COMMON_NAV.map(renderTab)}
+      {isAdmin === true ? ADMIN_NAV.map(renderTab) : null}
     </nav>
   );
 }

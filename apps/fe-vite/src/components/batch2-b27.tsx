@@ -16,6 +16,7 @@ import { useParams } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { DetailExport, ListExport } from "./batch2-b26";
 import { ModulePage } from "./batch2-b25";
+import { initials, useHseViewerContext } from "./pages";
 
 type Nav = { label: string; href: string };
 type Page = () => ReactNode;
@@ -272,7 +273,39 @@ export const HelpPage = info("Help", "Panduan penggunaan Nathara HSE.", "/dashbo
 export const HelpArticlePage = detailInfo("Help article", "Artikel panduan Nathara HSE.", "/help", HELP_NAV);
 
 /* ================================ ACCOUNT (1) ============================== */
-export const AccountPage = info("Account", "Profil akun SSO Nathara HSE. Perubahan identitas dikelola di SSO.", "/dashboard");
+/**
+ * SA-HSE-0019 §3.2 — kartu profil read-only (SSO-only). Identitas berasal dari
+ * context satu `general-me` di AppShell; badge admin KOSMETIK dari useIsAdmin.
+ * NOL form edit, NOL password, NOL endpoint/kolom baru, guard G1 TETAP di BE.
+ */
+function AccountCard(): ReactNode {
+  const viewer = useHseViewerContext();
+  const admin = viewer.isAdmin === true;
+  return (
+    <section className="card space-y-4">
+      <h1>Akun</h1>
+      <div className="hse-account-card">
+        <span className="hse-account-avatar">{initials(viewer.name, viewer.email)}</span>
+        <div className="min-w-0">
+          <p className="hse-account-name">{viewer.name || "User"}</p>
+          <p className="hse-account-email muted">{viewer.email || "—"}</p>
+          <span className="dash-role-badge" data-role={admin ? "admin" : "mine"}>
+            {admin ? "admin · HSE" : "Pengguna SSO"}
+          </span>
+        </div>
+      </div>
+      <p className="muted">
+        Perubahan nama/email dikelola di SSO Nathara — halaman ini hanya menampilkan.
+      </p>
+      <div className="flex flex-wrap items-center gap-3">
+        <a className="btn" href="/v1/auth/logout">Keluar</a>
+        <a className="dash-back-btn" href="/dashboard">Kembali ke Dashboard</a>
+      </div>
+    </section>
+  );
+}
+
+export const AccountPage: Page = () => <AccountCard />;
 
 /* ============================ KIOSK HISTORY (1) =========================== */
 export const KioskHistoryPage = info(

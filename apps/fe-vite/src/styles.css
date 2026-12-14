@@ -62,6 +62,70 @@ p { line-height: 1.6; }
   text-decoration-color: #f5a623;
   text-underline-offset: 4px;
 }
+
+/* SA-HSE-0019 — pill profil ala HelpDesk, satu header untuk dua peran.
+ * Palet HSE: pill putih di atas header teal (kontras AA), avatar teal muda.
+ * NOL inline style; dropdown native <details> (NOL JS toggle / dep baru). */
+.hse-menu-wrap { margin-left: auto; flex: none; }
+.hse-menu { position: relative; }
+.hse-menu > summary { list-style: none; cursor: pointer; }
+.hse-menu > summary::-webkit-details-marker { display: none; }
+.hse-menu-summary {
+  display: flex; align-items: center; gap: 9px;
+  border-radius: 999px; padding: 4px 5px 4px 13px;
+  border: 1px solid rgba(255, 255, 255, 0.6); background: #fff;
+  transition: border-color 0.16s ease;
+}
+.hse-menu-summary:hover,
+.hse-menu-summary:focus-visible { border-color: #f5a623; }
+.hse-user-name {
+  font-size: 14px; font-weight: 500; color: var(--hse-ink);
+  max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.hse-avatar {
+  width: 26px; height: 26px; flex: none; display: grid; place-items: center;
+  border-radius: 50%; background: var(--hse-brand-t); color: var(--hse-brand-strong);
+  font-size: 10px; font-weight: 700;
+}
+.hse-menu-card {
+  position: absolute; top: calc(100% + 6px); right: 0; z-index: 20;
+  display: flex; flex-direction: column; width: 240px; padding: 6px;
+  border: 1px solid var(--hse-line); border-radius: 16px;
+  background: var(--hse-panel); box-shadow: 0 10px 28px rgb(15 23 42 / 0.16);
+}
+.hse-menu-email {
+  margin: 0; padding: 4px 10px 6px; font-size: 12.5px;
+  color: var(--hse-ink-3); overflow-wrap: anywhere;
+}
+.hse-menu-badge {
+  margin: 0 10px 6px; padding: 2px 8px; align-self: flex-start;
+  border-radius: 999px; background: var(--hse-brand-t); color: var(--hse-brand-strong);
+  font-size: 11.5px; font-weight: 600;
+}
+.hse-menu-item {
+  display: block; width: 100%; padding: 8px 10px; border: 0; border-radius: 8px;
+  background: transparent; color: var(--hse-ink); font-size: 14.5px;
+  text-align: left; text-decoration: none;
+}
+.hse-menu-item:hover { background: var(--hse-brand-t); text-decoration: none; }
+
+/* SA-HSE-0019 §3.2 — kartu /account read-only (NOL form, NOL password). */
+.hse-account-card { display: flex; align-items: center; gap: 16px; }
+.hse-account-avatar {
+  width: 64px; height: 64px; flex: none; display: grid; place-items: center;
+  border-radius: 50%; background: var(--hse-brand-t); color: var(--hse-brand-strong);
+  font-size: 20px; font-weight: 700;
+}
+.hse-account-name { margin: 0 0 2px; font-size: 1.05rem; font-weight: 600; color: var(--hse-ink); }
+.hse-account-email { margin: 0 0 6px; }
+
+@media (max-width: 480px) {
+  .app-header { gap: 0.5rem 0.75rem; }
+  .hse-user-name { max-width: 104px; }
+  .hse-menu-card { width: min(240px, calc(100vw - 2rem)); }
+  .hse-account-card { gap: 12px; }
+}
+
 .app-main { max-width: 64rem; margin: 0 auto; padding: 1.5rem 1.25rem; }
 
 /* B2-1 — utility classes dipertahankan dari UI Next lama (NOL dep Tailwind). */

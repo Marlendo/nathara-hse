@@ -4,7 +4,7 @@
  * kredensial, NOL jalur login lokal. Batch port berikutnya menambahkan
  * modul bisnis di bawah `appLayout` (tanpa mengubah kontrak ini).
  */
-import { useEffect, useRef } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { Link, Outlet } from "@tanstack/react-router";
 import { fetchGeneralMe } from "../lib/auth";
 import { useIsAdmin } from "../lib/use-is-admin";
@@ -28,6 +28,62 @@ const LOGIN_ERROR_COPY: Record<string, string> = {
   "sso-failed": SSO_UNAVAILABLE,
   forbidden: ACCESS_DENIED,
 };
+
+/**
+ * SA-HSE-0019 §3 — identitas pembaca untuk pill header + kartu `/account`.
+ * Satu `general-me` (G1, berlaku admin + non-admin) di-fetch sekali per mount
+ * `AppShell`, lalu dibagikan via context ke `Outlet` (R7 HelpDesk: NOL fetch
+ * kedua di `/account`). Status admin murni KOSMETIK dari `useIsAdmin` (fetch
+ * `/me` 200 vs 403) — guard sejati tetap 100% BE Hono.
+ */
+export type HseViewer = { name: string; email: string; isAdmin: boolean | null };
+export const HseViewerContext = createContext<HseViewer>({
+  name: "",
+  email: "",
+  isAdmin: null,
+});
+export function useHseViewerContext(): HseViewer {
+  return useContext(HseViewerContext);
+}
+
+function useHseViewer(): HseViewer {
+  const isAdmin = useIsAdmin();
+  const [viewer, setViewer] = useState<{ name: string; email: string }>({
+    name: "",
+    email: "",
+  });
+  useEffect(() => {
+    let alive = true;
+    void fetchGeneralMe().then((result) => {
+      if (!alive || result.status !== 200 || !result.me) return;
+      const user = result.me.user;
+      setViewer({
+        name: user?.name || user?.email || "",
+        email: user?.email ?? "",
+      });
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+  return { ...viewer, isAdmin };
+}
+
+/** Port 1:1 `shortName`/`initials` SSOT HelpDesk PortalShell.tsx:53-66. */
+export function shortName(name: string, email: string): string {
+  const value = name.trim() || email.trim();
+  if (!value) return "User";
+  const first = value.split(/\s+/)[0] ?? value;
+  return first.length > 20 ? `${first.slice(0, 19)}\u2026` : first;
+}
+
+export function initials(name: string, email: string): string {
+  const value = name.trim() || email.trim();
+  const parts = value.split(/\s+/).filter(Boolean);
+  const a = parts[0]?.[0] ?? value[0] ?? "?";
+  const b = parts.length > 1 ? (parts[parts.length - 1]?.[0] ?? "") : "";
+  return (a + b).toUpperCase();
+}
 
 function Brand() {
   return <span className="brand">Nathara HSE</span>;
@@ -55,8 +111,7 @@ const ADMIN_NAV = [
   { label: "Admin", href: "/admin/navigation" },
 ] as const;
 
-function AppNav() {
-  const isAdmin = useIsAdmin();
+function AppNav({ isAdmin }: { isAdmin: boolean | null }) {
   return (
     <nav className="app-nav" aria-label="Navigasi utama">
       {COMMON_NAV.map((item) => (
@@ -75,17 +130,51 @@ function AppNav() {
   );
 }
 
-export function AppShell() {
+/**
+ * SA-HSE-0019 §3.1 — pill profil native `<details>` (NOL JS toggle, NOL dep).
+ * Email read-only + Akun + Bantuan + Keluar; badge admin·HSE KOSMETIK dari
+ * `useIsAdmin` (BUKAN guard). Satu komponen dipakai `appLayout` + `generalLayout`
+ * → admin dan non-admin otomatis mendapat header identitas yang sama.
+ */
+function HseUserMenu({ viewer }: { viewer: HseViewer }) {
   return (
-    <div className="app-shell">
-      <header className="app-header">
-        <Brand />
-        <AppNav />
-      </header>
-      <main className="app-main">
-        <Outlet />
-      </main>
+    <div className="hse-menu-wrap">
+      <details className="hse-menu">
+        <summary className="hse-menu-summary">
+          <span className="hse-user-name">
+            {shortName(viewer.name, viewer.email)}
+          </span>
+          <span className="hse-avatar">{initials(viewer.name, viewer.email)}</span>
+        </summary>
+        <div className="hse-menu-card">
+          {viewer.email ? <p className="hse-menu-email">{viewer.email}</p> : null}
+          {viewer.isAdmin === true ? (
+            <p className="hse-menu-badge">admin · HSE</p>
+          ) : null}
+          <a className="hse-menu-item" href="/account">Akun</a>
+          <a className="hse-menu-item" href="/help">Bantuan</a>
+          <a className="hse-menu-item" href="/v1/auth/logout">Keluar</a>
+        </div>
+      </details>
     </div>
+  );
+}
+
+export function AppShell() {
+  const viewer = useHseViewer();
+  return (
+    <HseViewerContext.Provider value={viewer}>
+      <div className="app-shell">
+        <header className="app-header">
+          <Brand />
+          <AppNav isAdmin={viewer.isAdmin} />
+          <HseUserMenu viewer={viewer} />
+        </header>
+        <main className="app-main">
+          <Outlet />
+        </main>
+      </div>
+    </HseViewerContext.Provider>
   );
 }
 

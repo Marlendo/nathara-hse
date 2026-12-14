@@ -107,7 +107,7 @@ const MODULE_NAV = [
   { label: "Tindakan korektif", href: "/corrective-actions" },
   { label: "Dokumen", href: "/documents" },
   { label: "Peralatan", href: "/equipment" },
-  { label: "People", href: "/people" },
+  { label: "Karyawan", href: "/people" },
 ] as const;
 
 /**

@@ -20,9 +20,9 @@ const EMPTY = "—";
 
 /* --------------------------------- shared -------------------------------- */
 function greetingFor(name: string): string {
-  const hour = Number(new Intl.DateTimeFormat("en-US", { hour: "2-digit", hour12: false }).format(new Date()));
+  const hour = Number(new Intl.DateTimeFormat("id-ID", { hour: "2-digit", hour12: false }).format(new Date()));
   const h = hour === 24 ? 0 : hour;
-  const stem = h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening";
+  const stem = h < 11 ? "Selamat pagi" : h < 15 ? "Selamat siang" : h < 18 ? "Selamat sore" : "Selamat malam";
   const base = name.includes(",") ? (name.split(",")[1] ?? "") : name;
   const first = base.trim().split(/\s+/)[0] || "";
   return first ? `${stem}, ${first}` : stem;
@@ -89,12 +89,12 @@ function CountCard({
 const WIDGET_ICON: Record<string, string> = {
   TRIR: "◎",
   DART: "◈",
-  "Training compliance": "◆",
-  "Document compliance": "▤",
-  "Open incidents": "⚠",
-  "Corrective actions": "✔",
-  "Equipment register": "⚙",
-  People: "◉",
+  "Kepatuhan pelatihan": "◆",
+  "Kepatuhan dokumen": "▤",
+  "Insiden terbuka": "⚠",
+  "Tindakan korektif": "✔",
+  "Register peralatan": "⚙",
+  Karyawan: "◉",
   "Insiden saya": "⚠",
   "Tindakan korektif saya": "✔",
   "Hazard saya": "◈",
@@ -175,12 +175,12 @@ function DashHeading({
 const WIDGETS = [
   { title: "TRIR", entity: "incidents", href: "/incidents" },
   { title: "DART", entity: "incidents", href: "/incidents" },
-  { title: "Training compliance", entity: "training", href: "/training" },
-  { title: "Document compliance", entity: "documents", href: "/documents" },
-  { title: "Open incidents", entity: "incidents", href: "/incidents" },
-  { title: "Corrective actions", entity: "corrective-actions", href: "/corrective-actions" },
-  { title: "Equipment register", entity: "equipment", href: "/equipment" },
-  { title: "People", entity: "people", href: "/people" },
+  { title: "Kepatuhan pelatihan", entity: "training", href: "/training" },
+  { title: "Kepatuhan dokumen", entity: "documents", href: "/documents" },
+  { title: "Insiden terbuka", entity: "incidents", href: "/incidents" },
+  { title: "Tindakan korektif", entity: "corrective-actions", href: "/corrective-actions" },
+  { title: "Register peralatan", entity: "equipment", href: "/equipment" },
+  { title: "Karyawan", entity: "people", href: "/people" },
 ];
 
 /** Non-admin: HANYA entitas yang punya kolom pemilik di BE (R2).
@@ -417,7 +417,7 @@ function buildActivities(
 /* ------------------------------ komponen UI ------------------------------- */
 function firstName(name: string): string {
   const base = name.includes(",") ? (name.split(",")[1] ?? "") : name;
-  const first = base.trim().split(/\s+/)[0] || "User";
+  const first = base.trim().split(/\s+/)[0] || "Pengguna";
   return first.length > 20 ? `${first.slice(0, 20)}…` : first;
 }
 
@@ -664,36 +664,36 @@ const ADMIN_TILES: SvcTile[] = [
   { title: "TRIR", entity: "incidents", href: "/incidents", desc: "Tingkat insiden tercatat per jam kerja." },
   { title: "DART", entity: "incidents", href: "/incidents", desc: "Tingkat insiden dengan hari kerja hilang." },
   {
-    title: "Training compliance",
+    title: "Kepatuhan pelatihan",
     entity: "training",
     href: "/training",
     desc: "Kepatuhan pelatihan dan sertifikasi personel.",
   },
   {
-    title: "Document compliance",
+    title: "Kepatuhan dokumen",
     entity: "documents",
     href: "/documents",
     desc: "Kepatuhan dokumen dan tanda tangan terkait.",
   },
   {
-    title: "Open incidents",
+    title: "Insiden terbuka",
     entity: "incidents",
     href: "/incidents",
     desc: "Insiden yang masih perlu ditindaklanjuti.",
   },
   {
-    title: "Corrective actions",
+    title: "Tindakan korektif",
     entity: "corrective-actions",
     href: "/corrective-actions",
     desc: "Tindakan perbaikan dan status penyelesaiannya.",
   },
   {
-    title: "Equipment register",
+    title: "Register peralatan",
     entity: "equipment",
     href: "/equipment",
     desc: "Daftar peralatan dan status operasionalnya.",
   },
-  { title: "People", entity: "people", href: "/people", desc: "Data personel dan penugasan keselamatan." },
+  { title: "Karyawan", entity: "people", href: "/people", desc: "Data personel dan penugasan keselamatan." },
 ];
 
 const QUICK_TILES: SvcTile[] = [
@@ -728,7 +728,7 @@ const CUSTOMIZE_LINK = (
     <span className="dash-customize-icon" aria-hidden="true">
       ⚙
     </span>
-    Customize
+    Sesuaikan
   </Link>
 );
 
@@ -907,11 +907,11 @@ export function DashboardCustomizePage() {
     <div className="dash-page">
       <DashHeading name={name} isAdmin={isAdmin} subtitle="Atur widget yang tampil di beranda Anda.">
         <Link to="/dashboard" className="dash-back-btn">
-          <span aria-hidden="true">← </span>Back to dashboard
+          <span aria-hidden="true">← </span>Kembali ke dashboard
         </Link>
       </DashHeading>
       <section className="dash-customize-card">
-        <h2 className="dash-section-title">Customize dashboard</h2>
+        <h2 className="dash-section-title">Sesuaikan dashboard</h2>
         <p className="dash-section-sub">Susun widget yang tampil di beranda Anda. Preferensi bersifat pribadi per akun.</p>
         <div className="dash-chip-grid">
           {widgets.map((widget) => (
@@ -933,22 +933,22 @@ const ENTITY_META: Record<
   SearchGroup["type"],
   { label: string; viewAllHref: (q: string) => string }
 > = {
-  incidents: { label: "Incidents", viewAllHref: (q) => `/incidents?q=${encodeURIComponent(q)}` },
+  incidents: { label: "Insiden", viewAllHref: (q) => `/incidents?q=${encodeURIComponent(q)}` },
   corrective_actions: {
-    label: "Corrective Actions",
+    label: "Tindakan korektif",
     viewAllHref: (q) => `/corrective-actions?q=${encodeURIComponent(q)}&status=all`,
   },
-  people: { label: "People", viewAllHref: (q) => `/people?q=${encodeURIComponent(q)}&status=active` },
+  people: { label: "Karyawan", viewAllHref: (q) => `/people?q=${encodeURIComponent(q)}&status=active` },
   equipment: {
-    label: "Equipment",
+    label: "Peralatan",
     viewAllHref: (q) => `/equipment?q=${encodeURIComponent(q)}&status=in_service`,
   },
   documents: {
-    label: "Documents",
+    label: "Dokumen",
     viewAllHref: (q) => `/documents?q=${encodeURIComponent(q)}&status=active`,
   },
   hazid_assessments: {
-    label: "Hazard Assessments",
+    label: "Penilaian bahaya",
     viewAllHref: (q) => `/hazard-assessments?q=${encodeURIComponent(q)}`,
   },
 };
@@ -1010,12 +1010,12 @@ export function SearchPage() {
   return (
     <div className="space-y-5">
       <div className="card">
-        <h1 className="text-2xl font-semibold tracking-tight">Search</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">Cari</h1>
         <input
           type="search"
           value={value}
-          placeholder="Search incidents, people, equipment…"
-          aria-label="Search"
+          placeholder="Cari insiden, karyawan, peralatan…"
+          aria-label="Cari"
           className="w-full rounded-md border px-3 py-2"
           onChange={(e) => setValue(e.target.value)}
           onKeyDown={(e) => {
@@ -1040,7 +1040,7 @@ export function SearchPage() {
                     })
                   }
                 >
-                  View all ({group.total})
+                  Lihat semua ({group.total})
                 </button>
               ) : null}
             </div>

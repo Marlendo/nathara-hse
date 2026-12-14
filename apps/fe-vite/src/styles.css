@@ -1109,3 +1109,193 @@ p { line-height: 1.6; }
 @media (prefers-reduced-motion: reduce) {
   .hse-filter-chip { transition: none; }
 }
+
+/* --------------------------------------------------------------------------
+ * Create form modal — hse-modal-* (SA-HSE-0011 create-modal).
+ * Satu tampilan dialog untuk create di SEMUA modul. Overlay gelap + dialog
+ * putih radius 16 shadow besar max-width 640; header judul + X, body scroll
+ * max-height 80vh, footer Batal + Simpan (primary). A11y via role=dialog,
+ * aria-modal, aria-labelledby, fokus awal/trap/Esc/backdrop/restoreFocus —
+ * semua state ada di hse-create-modal.tsx. NOL inline style.
+ * -------------------------------------------------------------------------- */
+body.hse-modal-open {
+  overflow: hidden;
+}
+
+.hse-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgb(15 23 42 / 0.55);
+}
+
+.hse-modal-dialog {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 640px;
+  max-height: 90vh;
+  background: var(--hse-panel);
+  border: 1px solid var(--hse-line);
+  border-radius: 16px;
+  box-shadow: 0 24px 64px rgb(15 23 42 / 0.28);
+  overflow: hidden;
+}
+
+.hse-modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 18px 24px;
+  border-bottom: 1px solid var(--hse-line);
+}
+
+.hse-modal-title {
+  margin: 0;
+  font-size: 1.15rem;
+  font-weight: 600;
+  color: var(--hse-ink);
+}
+
+.hse-modal-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 32px;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--hse-ink-3);
+  font-size: 1.5rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.hse-modal-close:hover {
+  background: var(--hse-brand-t);
+  color: var(--hse-ink);
+}
+
+.hse-modal-close:focus-visible,
+.hse-modal-btn-cancel:focus-visible,
+.hse-modal-btn-save:focus-visible,
+.hse-modal-input:focus-visible {
+  outline: 2px solid var(--hse-brand);
+  outline-offset: 2px;
+}
+
+.hse-modal-form {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.hse-modal-body {
+  padding: 20px 24px;
+  max-height: 80vh;
+  overflow-y: auto;
+}
+
+.hse-modal-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+
+@media (min-width: 640px) {
+  .hse-modal-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+.hse-modal-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 14px;
+  color: var(--hse-ink);
+}
+
+.hse-modal-input {
+  width: 100%;
+  padding: 9px 12px;
+  border: 1px solid var(--hse-line);
+  border-radius: 8px;
+  background: var(--hse-panel);
+  color: var(--hse-ink);
+  font: inherit;
+}
+
+.hse-modal-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 16px 24px;
+  border-top: 1px solid var(--hse-line);
+}
+
+.hse-modal-message {
+  margin: 0;
+  font-size: 13px;
+  color: var(--hse-ink-3);
+}
+
+.hse-modal-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.hse-modal-btn-cancel {
+  background: var(--hse-panel);
+  color: var(--hse-ink);
+  border: 1px solid var(--hse-line);
+}
+
+.hse-modal-btn-cancel:hover {
+  background: var(--hse-canvas);
+}
+
+.hse-modal-btn-save {
+  background: var(--hse-brand);
+  color: #fff;
+}
+
+.hse-modal-btn-save:hover {
+  background: var(--hse-brand-strong);
+}
+
+.hse-modal-btn-save:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+/* Mobile: dialog full-width, tanpa radius/border, body mengambil sisa ruang. */
+@media (max-width: 640px) {
+  .hse-modal-backdrop { padding: 0; align-items: stretch; }
+  .hse-modal-dialog {
+    max-width: none;
+    max-height: none;
+    height: 100%;
+    border: 0;
+    border-radius: 0;
+  }
+  .hse-modal-body { max-height: none; flex: 1; }
+  .hse-modal-header,
+  .hse-modal-footer { padding-left: 16px; padding-right: 16px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hse-modal-close,
+  .hse-modal-btn-cancel,
+  .hse-modal-btn-save { transition: none; }
+}

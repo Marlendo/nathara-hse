@@ -10,6 +10,7 @@ import { Link, useParams, useSearch } from "@tanstack/react-router";
 import { apiFetch } from "../lib/api";
 import { listEntity, type EntityPage } from "../lib/data";
 import { DetailExport, ListExport } from "./batch2-b26";
+import { HseCreateModal } from "./hse-create-modal";
 import { HseSubNavTabs as SubNav } from "./hse-module-tabs";
 
 type Row = Record<string, unknown>;
@@ -289,27 +290,16 @@ function DomainListPage({ spec }: { spec: ListSpec }) {
       <SubNav items={spec.nav} />
       <ListExport basePath={spec.basePath} />
       {showCreate && (
-        <section className="card">
-          <h2 className="text-lg font-semibold">{spec.createLabel ?? "New"} · {spec.title}</h2>
-          <form className="mt-3 grid gap-3 md:grid-cols-2" onSubmit={submit}>
-            {(spec.createFields ?? [{ name: "title", label: "Title", required: true }]).map((field) => (
-              <label key={field.name} className="flex flex-col gap-1 text-sm">
-                <span>{field.label}</span>
-                <input
-                  className="rounded-md border px-3 py-2"
-                  type={field.type ?? "text"}
-                  required={field.required}
-                  value={form[field.name] ?? ""}
-                  onChange={(event) => setForm((prev) => ({ ...prev, [field.name]: event.target.value }))}
-                />
-              </label>
-            ))}
-            <div className="md:col-span-2 flex items-center gap-3">
-              <button type="submit" className="btn" disabled={saving}>{saving ? "Menyimpan…" : "Save"}</button>
-              {message && <Notice>{message}</Notice>}
-            </div>
-          </form>
-        </section>
+        <HseCreateModal
+          title={`${spec.createLabel ?? "New"} · ${spec.title}`}
+          fields={spec.createFields ?? [{ name: "title", label: "Title", required: true }]}
+          values={form}
+          onChange={(name, value) => setForm((prev) => ({ ...prev, [name]: value }))}
+          onSubmit={submit}
+          onClose={() => setQuery(spec.basePath, { drawer: undefined })}
+          saving={saving}
+          message={message}
+        />
       )}
       <section className="card space-y-4">
         <div className="flex flex-wrap items-center gap-3">

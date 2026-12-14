@@ -98,7 +98,6 @@ const COMMON_NAV = [
   { label: "Dashboard", href: "/dashboard" },
   { label: "My workspace", href: "/my" },
   { label: "Notifikasi", href: "/notifications" },
-  { label: "Bantuan", href: "/help" },
 ] as const;
 
 const ADMIN_NAV = [

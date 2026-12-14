@@ -1030,6 +1030,7 @@ p { line-height: 1.6; }
   font-size: 14px;
   font-weight: 600;
   line-height: 1.3;
+  border-bottom: 0; /* idle TANPA garis; hanya [aria-current] yang bergaris */
   text-decoration: none;
   box-shadow: inset 0 -3px 0 transparent;
   transition: color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;

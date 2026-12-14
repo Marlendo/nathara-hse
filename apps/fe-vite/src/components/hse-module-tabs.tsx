@@ -5,24 +5,43 @@
  * actions, hazard assessments, dokumen, dll). NOL perubahan rute/href/handler,
  * NOL guard/BE, NOL data. `to` dan `label` dipakai apa adanya dari spec modul.
  *
- * Satu tab aktif ditentukan dari pathname via kecocokan awalan terpanjang —
- * pola yang sama dengan `activeNavHref` di `pages.tsx` → paling banyak satu
- * `aria-current="page"`. Murni kosmetik; guard tetap 100% di BE.
+ * TEPAT SATU tab aktif: exact match menang; tanpa exact, awalan terpanjang
+ * yang menang (awalan lebih pendek sengaja tidak ikut aktif). Pola yang sama
+ * dengan `activeNavHref` di `pages.tsx` → paling banyak satu `aria-current`.
+ * Link juga memakai `activeOptions={{ exact: true }}` agar state aktif bawaan
+ * TanStack Router tidak menandai tab induk pada rute anak. Murni kosmetik;
+ * guard tetap 100% di BE.
  */
 import { Link, useLocation } from "@tanstack/react-router";
 
 type SubNavItem = { label: string; href: string };
 
-/** Pemenang awalan terpanjang; `path === href` atau `path.startsWith(href + "/")`. */
+/** Trailing slash dinetralisir (kecuali root) supaya `/documents/` == `/documents`. */
+const canonical = (value: string): string =>
+  value.length > 1 ? value.replace(/\/+$/, "") : value;
+
+/**
+ * SATU pemenang, dua prioritas:
+ *  1. exact match — menang walau ada item lain yang merupakan awalannya
+ *     (`/documents/categories` TIDAK boleh mengaktifkan `/documents`).
+ *  2. tanpa exact → awalan TERPANJANG (`path === href || path.startsWith(href + "/")`).
+ * Item dengan awalan lebih pendek sengaja tidak dikembalikan; pemakai
+ * (`activeHref === item.href`) dengan demikian hanya menandai satu tab.
+ */
 export function activeSubNavHref(pathname: string, items: readonly SubNavItem[]): string | null {
   const raw = pathname.split("?")[0]!.split("#")[0]!;
-  const path = raw.length > 1 ? raw.replace(/\/+$/, "") : raw;
-  let winner: string | null = null;
+  const path = canonical(raw);
+
+  const exact = items.find((item) => canonical(item.href) === path);
+  if (exact) return exact.href;
+
+  let winner: SubNavItem | null = null;
   for (const item of items) {
-    const match = path === item.href || path.startsWith(`${item.href}/`);
-    if (match && (winner === null || item.href.length > winner.length)) winner = item.href;
+    const base = canonical(item.href);
+    if (!path.startsWith(`${base}/`)) continue;
+    if (winner === null || base.length > canonical(winner.href).length) winner = item;
   }
-  return winner;
+  return winner?.href ?? null;
 }
 
 /** Strip tab horizontal: garis bawah kontainer, tab aktif teal + garis 3px. */
@@ -35,6 +54,7 @@ export function HseSubNavTabs({ items, label = "Navigasi modul" }: { items: SubN
         <Link
           key={item.href}
           to={item.href as never}
+          activeOptions={{ exact: true }}
           className="hse-tab"
           aria-current={activeHref === item.href ? "page" : undefined}
         >

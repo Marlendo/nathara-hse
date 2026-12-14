@@ -226,8 +226,8 @@ type ListSpec = {
 function DomainListPage({ spec }: { spec: ListSpec }) {
   const query = listQuery();
   const { rows, total, loading, reload } = useList(spec.entity, query);
-  const search = useSearch({ strict: false }) as Record<string, unknown>;
-  const showCreate = search.drawer === "new";
+  // Modal create lokal: URL tidak berubah (tetap /people dll).
+  const [createOpen, setCreateOpen] = useState(false);
   const [form, setForm] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
@@ -249,6 +249,7 @@ function DomainListPage({ spec }: { spec: ListSpec }) {
     }
     setForm({});
     setMessage("Tersimpan.");
+    setCreateOpen(false);
     reload();
   }
 
@@ -258,21 +259,21 @@ function DomainListPage({ spec }: { spec: ListSpec }) {
         title={spec.title}
         description={spec.description}
         actions={spec.createFields ? (
-          <button type="button" className="btn" onClick={() => setQuery(spec.basePath, { drawer: showCreate ? undefined : "new" })}>
+          <button type="button" className="btn" onClick={() => setCreateOpen(true)}>
             {spec.createLabel ?? "New"}
           </button>
         ) : undefined}
       />
       <SubNav items={spec.nav} />
       <ListExport basePath={spec.basePath} />
-      {showCreate && (
+      {createOpen && (
         <HseCreateModal
           title={`${spec.createLabel ?? "New"} · ${spec.title}`}
           fields={spec.createFields ?? []}
           values={form}
           onChange={(name, value) => setForm((prev) => ({ ...prev, [name]: value }))}
           onSubmit={submit}
-          onClose={() => setQuery(spec.basePath, { drawer: undefined })}
+          onClose={() => setCreateOpen(false)}
           saving={saving}
           message={message}
         />
@@ -447,7 +448,7 @@ export function PersonDetailPage() {
     workflow={{ field: "status", statuses: PEOPLE_STATUSES.filter((s) => s !== "all") }}
   />;
 }
-export function PersonNewPage() { return <NewRedirect to="/people?drawer=new" />; }
+export function PersonNewPage() { return <NewRedirect to="/people" />; }
 export function PeopleBadgeDesignPage() {
   return <ModulePage title="Badge design" description="Tata letak kartu identitas people. Pratinjau data via GET /v1/people/:id/badge (JSON); cetak kartu/QR menyusul pada modul ekspor." back="/people" nav={PEOPLE_NAV} />;
 }
@@ -656,7 +657,7 @@ export function PpePage() {
     ],
   }} />;
 }
-export function PpeNewPage() { return <NewRedirect to="/ppe?drawer=new" />; }
+export function PpeNewPage() { return <NewRedirect to="/ppe" />; }
 export function PpeDetailPage() {
   return <DomainDetailPage
     entity="ppe" basePath="/ppe" title="PPE item"

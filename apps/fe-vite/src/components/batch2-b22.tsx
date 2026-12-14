@@ -250,8 +250,8 @@ type ListSpec = {
 function DomainListPage({ spec }: { spec: ListSpec }) {
   const query = listQuery();
   const { rows, total, loading, reload } = useList(spec.entity, query);
-  const search = useSearch({ strict: false }) as Record<string, unknown>;
-  const showCreate = search.drawer === "new";
+  // Modal create lokal: URL tidak berubah (tetap /incidents dll).
+  const [createOpen, setCreateOpen] = useState(false);
   const [form, setForm] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
@@ -273,6 +273,7 @@ function DomainListPage({ spec }: { spec: ListSpec }) {
     }
     setForm({});
     setMessage("Tersimpan.");
+    setCreateOpen(false);
     reload();
   }
 
@@ -282,21 +283,21 @@ function DomainListPage({ spec }: { spec: ListSpec }) {
         title={spec.title}
         description={spec.description}
         actions={
-          <button type="button" className="btn" onClick={() => setQuery(spec.basePath, { drawer: showCreate ? undefined : "new" })}>
+          <button type="button" className="btn" onClick={() => setCreateOpen(true)}>
             {spec.createLabel ?? "New"}
           </button>
         }
       />
       <SubNav items={spec.nav} />
       <ListExport basePath={spec.basePath} />
-      {showCreate && (
+      {createOpen && (
         <HseCreateModal
           title={`${spec.createLabel ?? "New"} · ${spec.title}`}
           fields={spec.createFields ?? [{ name: "title", label: "Title", required: true }]}
           values={form}
           onChange={(name, value) => setForm((prev) => ({ ...prev, [name]: value }))}
           onSubmit={submit}
-          onClose={() => setQuery(spec.basePath, { drawer: undefined })}
+          onClose={() => setCreateOpen(false)}
           saving={saving}
           message={message}
         />
@@ -588,7 +589,7 @@ export function CorrectiveActionPrintPage() {
 }
 
 export function CorrectiveActionNewPage() {
-  return <NewRedirect to="/corrective-actions?drawer=new" />;
+  return <NewRedirect to="/corrective-actions" />;
 }
 export function CorrectiveActionFlowsPage() {
   return <ModulePage title="Corrective action automations" description="Alur otomasi actions. Konfigurasi alur dikelola di modul admin." back="/corrective-actions" nav={CA_NAV} />;
@@ -657,7 +658,7 @@ export function HazardAssessmentDetailPage() {
 
 export function HazardOwnSignaturePage() { return <OwnSignaturePage />; }
 export function HazardSignedVersionPage() { return <SignedVersionPage />; }
-export function HazardAssessmentNewPage() { return <NewRedirect to="/hazard-assessments?drawer=new" />; }
+export function HazardAssessmentNewPage() { return <NewRedirect to="/hazard-assessments" />; }
 export function HazardAssessmentFlowsPage() {
   return <ModulePage title="Hazard automations" description="Alur otomasi hazard assessment. Konfigurasi alur dikelola di modul admin." back="/hazard-assessments" nav={HAZID_NAV} />;
 }

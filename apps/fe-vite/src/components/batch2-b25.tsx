@@ -226,8 +226,8 @@ type ListSpec = {
 function DomainListPage({ spec }: { spec: ListSpec }) {
   const query = listQuery();
   const { rows, total, loading, reload } = useList(spec.entity, query);
-  const search = useSearch({ strict: false }) as Record<string, unknown>;
-  const showCreate = search.drawer === "new";
+  // Modal create lokal: URL tidak berubah (tetap /documents dll).
+  const [createOpen, setCreateOpen] = useState(false);
   const [form, setForm] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
@@ -249,6 +249,7 @@ function DomainListPage({ spec }: { spec: ListSpec }) {
     }
     setForm({});
     setMessage("Tersimpan.");
+    setCreateOpen(false);
     reload();
   }
 
@@ -258,21 +259,21 @@ function DomainListPage({ spec }: { spec: ListSpec }) {
         title={spec.title}
         description={spec.description}
         actions={spec.createFields ? (
-          <button type="button" className="btn" onClick={() => setQuery(spec.basePath, { drawer: showCreate ? undefined : "new" })}>
+          <button type="button" className="btn" onClick={() => setCreateOpen(true)}>
             {spec.createLabel ?? "New"}
           </button>
         ) : undefined}
       />
       <SubNav items={spec.nav} />
       <ListExport basePath={spec.basePath} />
-      {showCreate && (
+      {createOpen && (
         <HseCreateModal
           title={`${spec.createLabel ?? "New"} · ${spec.title}`}
           fields={spec.createFields ?? []}
           values={form}
           onChange={(name, value) => setForm((prev) => ({ ...prev, [name]: value }))}
           onSubmit={submit}
-          onClose={() => setQuery(spec.basePath, { drawer: undefined })}
+          onClose={() => setCreateOpen(false)}
           saving={saving}
           message={message}
         />
@@ -655,7 +656,7 @@ function rptListSpec(basePath = "/reports", title = "Reports"): ListSpec {
 
 export function ReportsPage() { return <DomainListPage spec={rptListSpec()} />; }
 export function ReportDefinitionsPage() { return <DomainListPage spec={rptListSpec("/reports/definitions", "Report definitions")} />; }
-export function ReportDefinitionNewPage() { return <NewRedirect to="/reports/definitions?drawer=new" />; }
+export function ReportDefinitionNewPage() { return <NewRedirect to="/reports/definitions" />; }
 export function ReportDefinitionDetailPage() {
   const params = useParams({ strict: false }) as { id?: string };
   return (

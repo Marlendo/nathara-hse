@@ -9,7 +9,7 @@
  *
  * - role=dialog / aria-modal / aria-labelledby (useId, unik per instance)
  * - fokus awal ke input pertama (fallback tombol), focus trap Tab/Shift+Tab
- * - Esc + klik backdrop = tutup (via onClose → navigate ?drawer=new)
+ * - Esc + klik backdrop = tutup (via onClose → state lokal pemanggil, URL tidak berubah)
  * - scroll lock body via kelas `hse-modal-open` (NOL inline style)
  * - restore fokus ke elemen sebelum modal dibuka saat unmount
  * NOL dependency baru, NOL secret, NOL next/*.

@@ -221,8 +221,8 @@ type ListSpec = {
 function DomainListPage({ spec }: { spec: ListSpec }) {
   const query = listQuery();
   const { rows, total, loading, reload } = useList(spec.entity, query);
-  const search = useSearch({ strict: false }) as Record<string, unknown>;
-  const showCreate = search.drawer === "new";
+  // Modal create lokal: URL tidak berubah (tetap /inspections dll).
+  const [createOpen, setCreateOpen] = useState(false);
   const [form, setForm] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
@@ -244,6 +244,7 @@ function DomainListPage({ spec }: { spec: ListSpec }) {
     }
     setForm({});
     setMessage("Tersimpan.");
+    setCreateOpen(false);
     reload();
   }
 
@@ -253,21 +254,21 @@ function DomainListPage({ spec }: { spec: ListSpec }) {
         title={spec.title}
         description={spec.description}
         actions={spec.createFields ? (
-          <button type="button" className="btn" onClick={() => setQuery(spec.basePath, { drawer: showCreate ? undefined : "new" })}>
+          <button type="button" className="btn" onClick={() => setCreateOpen(true)}>
             {spec.createLabel ?? "New"}
           </button>
         ) : undefined}
       />
       <SubNav items={spec.nav} />
       <ListExport basePath={spec.basePath} />
-      {showCreate && (
+      {createOpen && (
         <HseCreateModal
           title={`${spec.createLabel ?? "New"} · ${spec.title}`}
           fields={spec.createFields ?? []}
           values={form}
           onChange={(name, value) => setForm((prev) => ({ ...prev, [name]: value }))}
           onSubmit={submit}
-          onClose={() => setQuery(spec.basePath, { drawer: undefined })}
+          onClose={() => setCreateOpen(false)}
           saving={saving}
           message={message}
         />
@@ -495,7 +496,7 @@ export function InspectionRecordsPage() {
 }
 
 export function InspectionRecordNewPage() {
-  return <NewRedirect to="/inspections/records?drawer=new" />;
+  return <NewRedirect to="/inspections/records" />;
 }
 
 export function InspectionRecordDetailPage() {
@@ -566,7 +567,7 @@ export function EquipmentPage() {
 }
 
 export function EquipmentNewPage() {
-  return <NewRedirect to="/equipment?drawer=new" />;
+  return <NewRedirect to="/equipment" />;
 }
 
 export function EquipmentDetailPage() {
@@ -632,7 +633,7 @@ export function EquipmentInspectionsPage() {
   }} />;
 }
 export function EquipmentInspectionNewPage() {
-  return <NewRedirect to="/equipment/inspections?drawer=new" />;
+  return <NewRedirect to="/equipment/inspections" />;
 }
 export function EquipmentInspectionDetailPage() {
   return <DomainDetailPage
@@ -723,7 +724,7 @@ export function LocationDetailPage() {
 }
 
 export function LocationNewPage() {
-  return <NewRedirect to="/locations?drawer=new" />;
+  return <NewRedirect to="/locations" />;
 }
 
 export function LocationUnitsPage() {

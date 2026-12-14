@@ -44,7 +44,6 @@ const ADMIN_NAV: Nav[] = [
   { label: "Data sources", href: "/admin/data-sources" },
   { label: "PDF templates", href: "/admin/pdf-templates" },
   { label: "Printing", href: "/admin/printing" },
-  { label: "Navigation", href: "/admin/navigation" },
   { label: "Export", href: "/admin/export" },
   { label: "Walkthroughs", href: "/admin/walkthroughs" },
   { label: "Assistant log", href: "/admin/assistant-log" },
@@ -203,7 +202,6 @@ export const AdminIntegrationRunDetailPage = detailInfo("Integration run", "Deta
 export const AdminIntegrationTrackersPage = detailInfo("Integration trackers", "Pelacak integrasi.", "/admin/integrations", ADMIN_NAV);
 export const AdminIntegrationTrackerDetailPage = detailInfo("Integration tracker", "Detail pelacak integrasi.", "/admin/integrations", ADMIN_NAV);
 export const AdminOutboundIntegrationDetailPage = detailInfo("Outbound integration", "Detail integrasi keluar.", "/admin/integrations", ADMIN_NAV);
-export const AdminNavigationPage = info("Navigation", "Susunan navigasi aplikasi Nathara HSE.", "/admin", ADMIN_NAV);
 export const AdminNotificationsPage = info("Notifications", "Pengaturan notifikasi admin.", "/admin", ADMIN_NAV);
 export const AdminPdfTemplatesPage = info("PDF templates", "Templat cetak PDF (diproses BE).", "/admin", ADMIN_NAV);
 export const AdminPdfTemplateDetailPage = detailInfo("PDF template", "Detail templat PDF.", "/admin/pdf-templates", ADMIN_NAV);

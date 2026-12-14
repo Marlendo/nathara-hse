@@ -31,8 +31,6 @@ import {
 import {
   DashboardCustomizePage,
   DashboardPage,
-  MyListPage,
-  MyPage,
   SearchPage,
 } from "./components/batch2";
 // B2-2 — 32 halaman incidents + corrective-actions + hazard-assessments.
@@ -253,7 +251,6 @@ import {
   AdminIntegrationTrackersPage,
   AdminIntegrationTrackerDetailPage,
   AdminOutboundIntegrationDetailPage,
-  AdminNavigationPage,
   AdminNotificationsPage,
   AdminPage,
   AdminPdfTemplatesPage,
@@ -493,37 +490,7 @@ const searchRoute = createRoute({
   path: "/search",
   component: SearchPage,
 });
-const myRoute = createRoute({
-  getParentRoute: () => generalLayout,
-  path: "/my",
-  component: MyPage,
-});
-const myChild = (path: string, key: keyof typeof MY_LIST_PATHS) =>
-  createRoute({
-    getParentRoute: () => generalLayout,
-    path,
-    component: () => <MyListPage path={MY_LIST_PATHS[key]} />,
-  });
-const MY_LIST_PATHS = {
-  tasks: "/my/tasks",
-  incidents: "/my/incidents",
-  inProgress: "/my/in-progress",
-  history: "/my/history",
-  notifications: "/my/notifications",
-  training: "/my/training",
-  wallet: "/my/wallet",
-  assessments: "/my/hazard-assessments",
-  inspections: "/my/inspections",
-} as const;
-const myTasksRoute = myChild("/my/tasks", "tasks");
-const myIncidentsRoute = myChild("/my/incidents", "incidents");
-const myInProgressRoute = myChild("/my/in-progress", "inProgress");
-const myHistoryRoute = myChild("/my/history", "history");
-const myNotificationsRoute = myChild("/my/notifications", "notifications");
-const myTrainingRoute = myChild("/my/training", "training");
-const myWalletRoute = myChild("/my/wallet", "wallet");
-const myAssessmentsRoute = myChild("/my/hazard-assessments", "assessments");
-const myInspectionsRoute = myChild("/my/inspections", "inspections");
+/* SA-HSE-0021 — `/my` + 9 anak DIHAPUS total; URL lama → 404 ramah root. */
 
 /* ---------------- B2-2 — incidents (7 rute, URL identik) ---------------- */
 const incidentsRoute = createRoute({ getParentRoute: () => appLayout, path: "/incidents", component: IncidentsPage });
@@ -779,7 +746,6 @@ const adminIntegrationRunDetailRoute = createRoute({ getParentRoute: () => admin
 const adminIntegrationTrackersRoute = createRoute({ getParentRoute: () => adminLayout, path: "/admin/integrations/$id/trackers", component: AdminIntegrationTrackersPage });
 const adminIntegrationTrackerDetailRoute = createRoute({ getParentRoute: () => adminLayout, path: "/admin/integrations/$id/trackers/$trackerId", component: AdminIntegrationTrackerDetailPage });
 const adminOutboundIntegrationDetailRoute = createRoute({ getParentRoute: () => adminLayout, path: "/admin/integrations/outbound/$id", component: AdminOutboundIntegrationDetailPage });
-const adminNavigationRoute = createRoute({ getParentRoute: () => adminLayout, path: "/admin/navigation", component: AdminNavigationPage });
 const adminNotificationsRoute = createRoute({ getParentRoute: () => adminLayout, path: "/admin/notifications", component: AdminNotificationsPage });
 const adminPdfTemplatesRoute = createRoute({ getParentRoute: () => adminLayout, path: "/admin/pdf-templates", component: AdminPdfTemplatesPage });
 const adminPdfTemplateDetailRoute = createRoute({ getParentRoute: () => adminLayout, path: "/admin/pdf-templates/$id", component: AdminPdfTemplateDetailPage });
@@ -849,16 +815,6 @@ const routeTree = rootRoute.addChildren([
     dashboardRoute,
     dashboardCustomizeRoute,
     searchRoute,
-    myRoute,
-    myTasksRoute,
-    myIncidentsRoute,
-    myInProgressRoute,
-    myHistoryRoute,
-    myNotificationsRoute,
-    myTrainingRoute,
-    myWalletRoute,
-    myAssessmentsRoute,
-    myInspectionsRoute,
     notificationsRoute,
     notificationPreferencesRoute,
     feedRoute,
@@ -1114,7 +1070,6 @@ const routeTree = rootRoute.addChildren([
       adminIntegrationTrackersRoute,
       adminIntegrationTrackerDetailRoute,
       adminOutboundIntegrationDetailRoute,
-      adminNavigationRoute,
       adminNotificationsRoute,
       adminPdfTemplatesRoute,
       adminPdfTemplateDetailRoute,

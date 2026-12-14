@@ -33,7 +33,7 @@ export async function exchangeCode(code: string, state: string): Promise<Exchang
  * `?next=https://evil`, `//evil`, stub/auth/API, backslash dan kontrol ditolak.
  */
 const INTERNAL_NEXT = [
-  "/dashboard", "/my", "/notifications", "/account", "/help",
+  "/dashboard", "/notifications", "/account", "/help",
   "/training/learn", "/training/library", "/search", "/feed",
   "/training", "/admin", "/platform", "/incidents", "/corrective-actions",
   "/hazard-assessments", "/inspections", "/equipment", "/locations",

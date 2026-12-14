@@ -28,7 +28,7 @@ export const MINE_SPECS: Readonly<Record<string, MineSpec>> = {
     ownerColumn: "reportedByTenantUserId",
     kind: "tenantUser",
     search: ["reference", "title", "description"],
-    href: "/my/incidents",
+    href: "/dashboard",
     label: "Insiden",
   },
   "corrective-actions": {
@@ -36,7 +36,7 @@ export const MINE_SPECS: Readonly<Record<string, MineSpec>> = {
     ownerColumn: "ownerTenantUserId",
     kind: "tenantUser",
     search: ["reference", "title"],
-    href: "/my/tasks",
+    href: "/dashboard",
     label: "Tindakan korektif",
   },
   "hazard-assessments": {
@@ -44,7 +44,7 @@ export const MINE_SPECS: Readonly<Record<string, MineSpec>> = {
     ownerColumn: "reportedByTenantUserId",
     kind: "tenantUser",
     search: ["reference", "jobScope"],
-    href: "/my/hazard-assessments",
+    href: "/dashboard",
     label: "Hazard assessment",
   },
   inspections: {
@@ -52,7 +52,7 @@ export const MINE_SPECS: Readonly<Record<string, MineSpec>> = {
     ownerColumn: "inspectorTenantUserId",
     kind: "tenantUser",
     search: ["reference"],
-    href: "/my/inspections",
+    href: "/dashboard",
     label: "Inspeksi",
   },
   documents: {
@@ -60,7 +60,7 @@ export const MINE_SPECS: Readonly<Record<string, MineSpec>> = {
     ownerColumn: "ownerTenantUserId",
     kind: "tenantUser",
     search: ["title", "key", "description"],
-    href: "/my",
+    href: "/dashboard",
     label: "Dokumen",
   },
   compliance: {
@@ -68,7 +68,7 @@ export const MINE_SPECS: Readonly<Record<string, MineSpec>> = {
     ownerColumn: "ownerTenantUserId",
     kind: "tenantUser",
     search: ["title", "key"],
-    href: "/my",
+    href: "/dashboard",
     label: "Kepatuhan",
   },
   journals: {
@@ -76,7 +76,7 @@ export const MINE_SPECS: Readonly<Record<string, MineSpec>> = {
     ownerColumn: "createdByTenantUserId",
     kind: "tenantUser",
     search: ["reference", "title"],
-    href: "/my",
+    href: "/dashboard",
     label: "Jurnal",
   },
   training: {
@@ -84,7 +84,7 @@ export const MINE_SPECS: Readonly<Record<string, MineSpec>> = {
     ownerColumn: "personId",
     kind: "person",
     search: ["details"],
-    href: "/my/training",
+    href: "/dashboard",
     label: "Pelatihan",
   },
   notifications: {
@@ -100,7 +100,7 @@ export const MINE_SPECS: Readonly<Record<string, MineSpec>> = {
     ownerColumn: "userId",
     kind: "user",
     search: ["firstName", "lastName", "employeeNo"],
-    href: "/my",
+    href: "/dashboard",
     label: "People",
   },
 };

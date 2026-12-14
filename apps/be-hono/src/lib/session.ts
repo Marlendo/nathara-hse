@@ -201,7 +201,6 @@ export const SSO_DETECT_NEXT = "__detect__";
 /** Rute umum G1 — dipakai exchange untuk memilih provision cabang umum. */
 const GENERAL_NEXT = [
   "/dashboard",
-  "/my",
   "/notifications",
   "/account",
   "/help",

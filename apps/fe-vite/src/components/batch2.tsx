@@ -183,14 +183,16 @@ const WIDGETS = [
   { title: "People", entity: "people", href: "/people" },
 ];
 
-/** Non-admin: HANYA entitas yang punya kolom pemilik di BE (R2). */
+/** Non-admin: HANYA entitas yang punya kolom pemilik di BE (R2).
+ *  SA-HSE-0021 — judul tetap (data milik-sendiri), `href` dihapus: widget
+ *  ini TIDAK dirender sebagai link di `/dashboard/customize`. */
 const MINE_WIDGETS = [
-  { title: "Insiden saya", entity: "incidents", href: "/my/incidents" },
-  { title: "Tindakan korektif saya", entity: "corrective-actions", href: "/my/tasks" },
-  { title: "Hazard saya", entity: "hazard-assessments", href: "/my/hazard-assessments" },
-  { title: "Inspeksi saya", entity: "inspections", href: "/my/inspections" },
-  { title: "Pelatihan saya", entity: "training", href: "/my/training" },
-  { title: "Dokumen saya", entity: "documents", href: "/my" },
+  { title: "Insiden saya", entity: "incidents" },
+  { title: "Tindakan korektif saya", entity: "corrective-actions" },
+  { title: "Hazard saya", entity: "hazard-assessments" },
+  { title: "Inspeksi saya", entity: "inspections" },
+  { title: "Pelatihan saya", entity: "training" },
+  { title: "Dokumen saya", entity: "documents" },
 ] as const;
 
 /* -------------------------------------------------------------------------- *
@@ -379,14 +381,6 @@ type Activity = {
   badge: string;
   href: string;
 };
-const MINE_HREF: Record<string, string> = {
-  incidents: "/my/incidents",
-  "corrective-actions": "/my/tasks",
-  "hazard-assessments": "/my/hazard-assessments",
-  inspections: "/my/inspections",
-  training: "/my/training",
-  documents: "/my",
-};
 const ADMIN_HREF: Record<string, string> = {
   incidents: "/incidents",
   "corrective-actions": "/corrective-actions",
@@ -411,7 +405,7 @@ function buildActivities(
         when: relativeId(timestampOf(row)),
         tone,
         badge: LABEL_OF[tone] ?? "Baru",
-        href: hrefOf[entity] ?? "/my",
+        href: hrefOf[entity] ?? "/dashboard",
         ts: timestampOf(row),
       });
     }
@@ -666,45 +660,6 @@ function HseEmpty({
 }
 
 /* ------------------------- konten per peran (copy ID) ---------------------- */
-const MINE_TILES: SvcTile[] = [
-  {
-    title: "Insiden saya",
-    entity: "incidents",
-    href: "/my/incidents",
-    desc: "Insiden yang Anda laporkan dan status tindak lanjutnya.",
-  },
-  {
-    title: "Tindakan korektif saya",
-    entity: "corrective-actions",
-    href: "/my/tasks",
-    desc: "Tindakan perbaikan yang menjadi tanggung jawab Anda.",
-  },
-  {
-    title: "Hazard saya",
-    entity: "hazard-assessments",
-    href: "/my/hazard-assessments",
-    desc: "Penilaian bahaya yang Anda ajukan untuk area kerja.",
-  },
-  {
-    title: "Inspeksi saya",
-    entity: "inspections",
-    href: "/my/inspections",
-    desc: "Inspeksi lapangan yang Anda lakukan dan hasilnya.",
-  },
-  {
-    title: "Pelatihan saya",
-    entity: "training",
-    href: "/my/training",
-    desc: "Pelatihan dan sertifikasi yang telah Anda ikuti.",
-  },
-  {
-    title: "Dokumen saya",
-    entity: "documents",
-    href: "/my",
-    desc: "Dokumen yang Anda kelola dan tandatangani.",
-  },
-];
-
 const ADMIN_TILES: SvcTile[] = [
   { title: "TRIR", entity: "incidents", href: "/incidents", desc: "Tingkat insiden tercatat per jam kerja." },
   { title: "DART", entity: "incidents", href: "/incidents", desc: "Tingkat insiden dengan hari kerja hilang." },
@@ -890,7 +845,8 @@ export function DashboardPage() {
 
   const attention = countWhere(MINE_ENTITIES.flatMap((entity) => data.rows(entity)), isOpen);
   const done = countWhere(MINE_ENTITIES.flatMap((entity) => data.rows(entity)), isDone);
-  const activities = buildActivities(MINE_ENTITIES, data.rows, MINE_HREF, 7);
+  // SA-HSE-0021 — tanpa `/my`: baris aktivitas memakai fallback `/dashboard`.
+  const activities = buildActivities(MINE_ENTITIES, data.rows, {}, 7);
   return (
     <div className="dash-page">
       <HseHero name={name} isAdmin={isAdmin} subtitle={subtitle}>
@@ -905,18 +861,10 @@ export function DashboardPage() {
             reload={reload}
           >
             <div className="hse-stat-grid">
-              <HseStatCard value={attention} label="Perlu perhatian" href="/my/in-progress" role={role} />
-              <HseStatCard value={done} label="Selesai" href="/my/history" role={role} />
+              <HseStatCard value={attention} label="Perlu perhatian" href="/search" role={role} />
+              <HseStatCard value={done} label="Selesai" href="/search" role={role} />
             </div>
           </HseNotice>
-        </HseSection>
-
-        <HseSection id="hse-ruang" eyebrow="Ruang kerja" title="Ruang saya">
-          <div className="hse-svc-grid">
-            {MINE_TILES.map((tile) => (
-              <HseSvcCard key={tile.title} tile={tile} role={role} count={data.count(tile.entity)} />
-            ))}
-          </div>
         </HseSection>
 
         <HseSection id="hse-aktivitas" eyebrow="Aktivitas" title="Aktivitas terbaru">
@@ -930,8 +878,8 @@ export function DashboardPage() {
               <HseEmpty
                 title="Belum ada aktivitas"
                 body="Laporan dan inspeksi Anda akan tampil di sini."
-                cta="Lihat ruang saya"
-                href="/my"
+                cta="Cari data saya"
+                href="/search"
               />
             ) : (
               <div className="hse-list-card">
@@ -1003,16 +951,6 @@ const ENTITY_META: Record<
     label: "Hazard Assessments",
     viewAllHref: (q) => `/hazard-assessments?q=${encodeURIComponent(q)}`,
   },
-};
-
-/** Non-admin tidak boleh menuju detail/daftar global (A1) dari hasil search. */
-const MINE_VIEW_ALL: Record<SearchGroup["type"], string> = {
-  incidents: "/my/incidents",
-  corrective_actions: "/my/tasks",
-  people: "/my",
-  equipment: "/my",
-  documents: "/my",
-  hazid_assessments: "/my/hazard-assessments",
 };
 
 export function SearchPage() {
@@ -1092,32 +1030,40 @@ export function SearchPage() {
           <section key={group.type} className="card">
             <div className="flex items-center justify-between gap-3">
               <h2 className="text-lg font-semibold">{ENTITY_META[group.type]?.label ?? group.type}</h2>
-              <button
-                type="button"
-                className="btn"
-                onClick={() =>
-                  navigate({
-                    to: (isAdmin === true
-                      ? (ENTITY_META[group.type]?.viewAllHref(value) ?? "/")
-                      : (MINE_VIEW_ALL[group.type] ?? "/my")) as never,
-                  })
-                }
-              >
-                View all ({group.total})
-              </button>
+              {isAdmin === true ? (
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() =>
+                    navigate({
+                      to: (ENTITY_META[group.type]?.viewAllHref(value) ?? "/") as never,
+                    })
+                  }
+                >
+                  View all ({group.total})
+                </button>
+              ) : null}
             </div>
             <ul className="divide-y">
-              {group.items.map((item) => (
-                <li key={item.id} className="py-2">
-                  <Link
-                    to={(isAdmin === true ? item.href : (MINE_VIEW_ALL[group.type] ?? "/my")) as never}
-                    className="block hover:underline"
-                  >
+              {group.items.map((item) => {
+                const body = (
+                  <>
                     <span className="font-medium">{item.label}</span>
                     {item.sublabel && <span className="muted ml-2">{item.sublabel}</span>}
-                  </Link>
-                </li>
-              ))}
+                  </>
+                );
+                return (
+                  <li key={item.id} className="py-2">
+                    {isAdmin === true ? (
+                      <Link to={item.href as never} className="block hover:underline">
+                        {body}
+                      </Link>
+                    ) : (
+                      <span className="block">{body}</span>
+                    )}
+                  </li>
+                );
+              })}
             </ul>
           </section>
         ))}
@@ -1126,83 +1072,5 @@ export function SearchPage() {
   );
 }
 
-/* ----------------------------------- my ----------------------------------- */
-const MY_TILES = [
-  { label: "In progress", href: "/my/in-progress", entity: "incidents" },
-  { label: "History", href: "/my/history", entity: "incidents" },
-  { label: "Compliance", href: "/my", entity: "compliance" },
-  { label: "Corrective actions", href: "/my/tasks", entity: "corrective-actions" },
-  { label: "Training", href: "/my/training", entity: "training" },
-  { label: "Wallet", href: "/my/wallet", entity: "training" },
-  { label: "Incidents", href: "/my/incidents", entity: "incidents" },
-  { label: "Assessments", href: "/my/hazard-assessments", entity: "hazard-assessments" },
-  { label: "Site Inspections", href: "/my/inspections", entity: "inspections" },
-  { label: "Notifications", href: "/my/notifications", entity: "incidents" },
-] as const;
-
-export function MyPage() {
-  return (
-    <div className="space-y-5">
-      <h1 className="text-2xl font-semibold tracking-tight text-slate-900 dark:text-white">My workspace</h1>
-      <div className="grid grid-cols-2 gap-4 md:grid-cols-3">
-        {MY_TILES.map((tile) => (
-          <CountCard key={tile.label} title={tile.label} entity={tile.entity} href={tile.href} mine />
-        ))}
-      </div>
-    </div>
-  );
-}
-
-const MY_LIST_TITLES: Record<string, { title: string; entity: string }> = {
-  "/my/tasks": { title: "My tasks", entity: "corrective-actions" },
-  "/my/in-progress": { title: "In progress", entity: "incidents" },
-  "/my/history": { title: "History", entity: "incidents" },
-  "/my/notifications": { title: "Notifications", entity: "incidents" },
-  "/my/training": { title: "Training", entity: "training" },
-  "/my/wallet": { title: "Wallet", entity: "training" },
-  "/my/incidents": { title: "Incidents", entity: "incidents" },
-  "/my/hazard-assessments": { title: "Assessments", entity: "hazard-assessments" },
-  "/my/inspections": { title: "Site Inspections", entity: "inspections" },
-};
-
-export function MyListPage({ path }: { path: keyof typeof MY_LIST_TITLES }) {
-  const spec = MY_LIST_TITLES[path] ?? { title: path, entity: "incidents" };
-  const [rows, setRows] = useState<Record<string, unknown>[]>([]);
-  const [loading, setLoading] = useState(true);
-  useEffect(() => {
-    let active = true;
-    setLoading(true);
-    void listMineEntity(spec.entity, { limit: 100 }).then(({ data }) => {
-      if (active) {
-        setRows(data?.data ?? []);
-        setLoading(false);
-      }
-    });
-    return () => {
-      active = false;
-    };
-  }, [spec.entity]);
-  return (
-    <div className="space-y-5">
-      <h1 className="text-2xl font-semibold tracking-tight text-slate-900 dark:text-white">{spec.title}</h1>
-      <section className="card">
-        {loading ? (
-          <p className="muted">Memuat…</p>
-        ) : rows.length === 0 ? (
-          <p className="muted">Tidak ada data.</p>
-        ) : (
-          <ul className="divide-y">
-            {rows.map((row, i) => (
-              <li key={String(row.id ?? i)} className="py-2">
-                <span className="font-medium">
-                  {String(row.title ?? row.name ?? row.reference ?? row.id ?? EMPTY)}
-                </span>
-                {row.status ? <span className="muted ml-2">{String(row.status)}</span> : null}
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-    </div>
-  );
-}
+/* SA-HSE-0021 — seluruh permukaan workspace milik-sendiri dihapus total
+ * bersama 11 rute lama di router (lihat SSOT). */

@@ -96,7 +96,6 @@ function Brand() {
  */
 const COMMON_NAV = [
   { label: "Dashboard", href: "/dashboard" },
-  { label: "My workspace", href: "/my" },
   { label: "Notifikasi", href: "/notifications" },
 ] as const;
 
@@ -106,7 +105,7 @@ const ADMIN_NAV = [
   { label: "Dokumen", href: "/documents" },
   { label: "Peralatan", href: "/equipment" },
   { label: "People", href: "/people" },
-  { label: "Admin", href: "/admin/navigation" },
+  { label: "Admin", href: "/admin" },
 ] as const;
 
 /**
@@ -127,17 +126,9 @@ function activeNavHref(pathname: string, hrefs: readonly string[]): string | nul
 
 function AppNav({ isAdmin }: { isAdmin: boolean | null }) {
   const pathname = useLocation({ select: (l) => l.pathname });
-  /**
-   * SA-HSE-0011 (keputusan human): tab "My workspace" (/my) disembunyikan
-   * KHUSUS admin (isAdmin === true). Non-admin TETAP tampil. Murni kosmetik —
-   * rute /my* tetap dijaga 100% BE dan tetap bisa diakses via URL langsung;
-   * router/guard/CSS presisi/tab lain TIDAK diubah.
-   */
-  const visibleCommonNav =
-    isAdmin === true
-      ? COMMON_NAV.filter((item) => item.href !== "/my")
-      : COMMON_NAV;
-  const commonHrefs = visibleCommonNav.map((item) => item.href);
+  // SA-HSE-0021 — tab "My workspace" DIHAPUS untuk semua peran (bukan
+  // disembunyikan): rute /my* sudah tidak ada; filter 0011 tidak relevan.
+  const commonHrefs = COMMON_NAV.map((item) => item.href);
   const adminHrefs = ADMIN_NAV.map((item) => item.href);
   const activeHref = activeNavHref(
     pathname,
@@ -156,7 +147,7 @@ function AppNav({ isAdmin }: { isAdmin: boolean | null }) {
   );
   return (
     <nav className="app-nav" aria-label="Navigasi utama">
-      {visibleCommonNav.map(renderTab)}
+      {COMMON_NAV.map(renderTab)}
       {isAdmin === true ? ADMIN_NAV.map(renderTab) : null}
     </nav>
   );

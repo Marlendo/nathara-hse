@@ -3,8 +3,8 @@
 // The app's left-hand nav is built from a code-defined *module registry*
 // (apps/web/src/lib/nav/registry.ts) merged with the optional row stored here.
 // If a tenant has no row, the resolver computes sensible defaults from the
-// registry. Admins with `admin.nav.manage` edit the config in the UI at
-// /admin/navigation, which upserts the single row below.
+// registry. Admins with `admin.nav.manage` edit the config from the admin
+// area (`/admin`), which upserts the single row below.
 //
 // One row per tenant (mirrors the userDashboardLayouts precedent in
 // dashboard-layouts.ts). The whole layout lives in a single jsonb `config`

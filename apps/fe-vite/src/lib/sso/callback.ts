@@ -35,7 +35,7 @@ export async function exchangeCode(code: string, state: string): Promise<Exchang
 const INTERNAL_NEXT = [
   "/dashboard", "/notifications", "/account", "/help",
   "/training/learn", "/training/library", "/search", "/feed",
-  "/training", "/admin", "/platform", "/incidents", "/corrective-actions",
+  "/training", "/incidents", "/corrective-actions",
   "/hazard-assessments", "/inspections", "/equipment", "/locations",
   "/people", "/ppe", "/documents", "/compliance", "/journals", "/reports",
   "/apps", "/assistant", "/insights", "/tools", "/kiosk-history",

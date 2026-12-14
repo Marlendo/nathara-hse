@@ -212,14 +212,15 @@ const GENERAL_NEXT = [
 
 /**
  * Allowlist keluarga rute internal. DILARANG wildcard: path luar/host/stub/
- * publik/auth ditolak. `?next=/admin/users` internal (B dipertahankan),
+ * publik/auth ditolak. `?next=/incidents` internal (B dipertahankan),
  * lalu provision A1 memutuskan 403 untuk non-HSE (fail-closed eksplisit).
+ *
+ * SA-HSE-0022 — `/admin` + `/platform` DIHAPUS dari allowlist (FE disinkronkan);
+ * `?next` usang jatuh ke fallback `/dashboard`, bukan ke 404.
  */
 const INTERNAL_NEXT = [
   ...GENERAL_NEXT,
   "/training",
-  "/admin",
-  "/platform",
   "/incidents",
   "/corrective-actions",
   "/hazard-assessments",

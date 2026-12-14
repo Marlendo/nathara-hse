@@ -90,22 +90,24 @@ function Brand() {
 }
 
 /**
- * SA-HSE-0016 §5(a) / 0017 §5 — link umum untuk semua sesi G1; link sensitif/
- * admin HANYA saat `/v1/auth/me` 200 (kosmetik dari `useIsAdmin`).
- * Guard SEJATI 100% BE — menyembunyikan link TIDAK membuka/menutup rute.
+ * SA-HSE-0016 §5(a) / 0017 §5 — link umum untuk semua sesi G1; tab modul
+ * HANYA saat `/v1/auth/me` 200 (kosmetik dari `useIsAdmin`).
+ * Guard SEJATI 100% BE — menyembunyikan tab TIDAK membuka/menutup rute.
+ *
+ * SA-HSE-0022 — tab "Admin" DIHAPUS total: rute administrasi/platform stub
+ * sudah tidak ada; 5 tab modul di bawah ini tetap menunjuk rute hidup.
  */
 const COMMON_NAV = [
   { label: "Dashboard", href: "/dashboard" },
   { label: "Notifikasi", href: "/notifications" },
 ] as const;
 
-const ADMIN_NAV = [
+const MODULE_NAV = [
   { label: "Insiden", href: "/incidents" },
   { label: "Tindakan korektif", href: "/corrective-actions" },
   { label: "Dokumen", href: "/documents" },
   { label: "Peralatan", href: "/equipment" },
   { label: "People", href: "/people" },
-  { label: "Admin", href: "/admin" },
 ] as const;
 
 /**
@@ -129,10 +131,10 @@ function AppNav({ isAdmin }: { isAdmin: boolean | null }) {
   // SA-HSE-0021 — tab "My workspace" DIHAPUS untuk semua peran (bukan
   // disembunyikan): rute /my* sudah tidak ada; filter 0011 tidak relevan.
   const commonHrefs = COMMON_NAV.map((item) => item.href);
-  const adminHrefs = ADMIN_NAV.map((item) => item.href);
+  const moduleHrefs = MODULE_NAV.map((item) => item.href);
   const activeHref = activeNavHref(
     pathname,
-    isAdmin === true ? [...commonHrefs, ...adminHrefs] : commonHrefs,
+    isAdmin === true ? [...commonHrefs, ...moduleHrefs] : commonHrefs,
   );
   const renderTab = (item: { label: string; href: string }) => (
     <Link
@@ -148,7 +150,7 @@ function AppNav({ isAdmin }: { isAdmin: boolean | null }) {
   return (
     <nav className="app-nav" aria-label="Navigasi utama">
       {COMMON_NAV.map(renderTab)}
-      {isAdmin === true ? ADMIN_NAV.map(renderTab) : null}
+      {isAdmin === true ? MODULE_NAV.map(renderTab) : null}
     </nav>
   );
 }

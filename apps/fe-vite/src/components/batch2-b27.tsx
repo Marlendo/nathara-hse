@@ -1,8 +1,9 @@
 /**
- * B2-7 — 82 halaman sisa (apps 12, assistant 2, insights 5, admin 37,
- * platform 15, notifications 2, feed 1, tools 4, help 2, account 1,
- * kiosk-history 1). URL code-based IDENTIK dengan page Next lama
- * (`[x]` → `$x`, group `(app)` → pathless layout + <Outlet/>).
+ * B2-7 — halaman sisa (apps 12, assistant 2, insights 5, notifications 2,
+ * feed 1, tools 4, help 2, account 1, kiosk-history 1). URL code-based IDENTIK
+ * dengan page Next lama (`[x]` → `$x`, group `(app)` → pathless layout + <Outlet/>).
+ *
+ * SA-HSE-0022 — stub administrasi/platform DIHAPUS total (tidak dipakai).
  *
  * Sama seperti B2-2..B2-5: NOL next/*, NOL "use client", NOL secret di bundle,
  * NOL dep baru. Guard SEJATI tetap di BE Hono (`admin` + `HSE`); FE redirect
@@ -30,35 +31,6 @@ const APPS_NAV: Nav[] = [
 const INSIGHT_NAV: Nav[] = [
   { label: "Insights", href: "/insights" },
   { label: "Library", href: "/insights/library" },
-];
-const ADMIN_NAV: Nav[] = [
-  { label: "Overview", href: "/admin" },
-  { label: "Users", href: "/admin/users" },
-  { label: "Roles", href: "/admin/roles" },
-  { label: "API keys", href: "/admin/api-keys" },
-  { label: "Audit", href: "/admin/audit" },
-  { label: "Integrations", href: "/admin/integrations" },
-  { label: "Notifications", href: "/admin/notifications" },
-  { label: "Email", href: "/admin/email" },
-  { label: "SMS", href: "/admin/sms" },
-  { label: "Data sources", href: "/admin/data-sources" },
-  { label: "PDF templates", href: "/admin/pdf-templates" },
-  { label: "Printing", href: "/admin/printing" },
-  { label: "Export", href: "/admin/export" },
-  { label: "Walkthroughs", href: "/admin/walkthroughs" },
-  { label: "Assistant log", href: "/admin/assistant-log" },
-  { label: "AI", href: "/admin/ai" },
-  { label: "Settings", href: "/admin/settings" },
-];
-const PLATFORM_NAV: Nav[] = [
-  { label: "Overview", href: "/platform" },
-  { label: "Tenants", href: "/platform/tenants" },
-  { label: "Users", href: "/platform/users" },
-  { label: "Database", href: "/platform/database" },
-  { label: "Email", href: "/platform/email" },
-  { label: "SMS", href: "/platform/sms" },
-  { label: "Feedback", href: "/platform/feedback" },
-  { label: "AI", href: "/platform/ai" },
 ];
 const NOTIFICATION_NAV: Nav[] = [
   { label: "Notifications", href: "/notifications" },
@@ -180,66 +152,10 @@ export const InsightCardEditPage = detailInfo("Edit insight card", "Perubahan ka
 export const InsightCardNewPage = info("New insight card", "Pembuatan kartu insight dinonaktifkan bersama gate AI.", "/insights", INSIGHT_NAV);
 export const InsightsLibraryPage = info("Insights library", "Pustaka kartu insight Nathara HSE.", "/insights", INSIGHT_NAV);
 
-/* =============================== ADMIN (37) ================================ */
-export const AdminPage = info("Administration", "Pengelolaan pengguna, peran, integrasi, dan pengaturan Nathara HSE.", "/dashboard", ADMIN_NAV);
-export const AdminAiPage = aiInfo("AI settings", "Konfigurasi AI tidak aktif — diperlukan persetujuan PM/SA.", "/admin", ADMIN_NAV);
-export const AdminAiUsagePage = aiInfo("AI usage", "Pemakaian AI tidak tersedia pada batch ini.", "/admin/ai", ADMIN_NAV);
-export const AdminApiKeysPage = info("API keys", "Kunci API untuk integrasi. Kunci hanya dikelola di server.", "/admin", ADMIN_NAV);
-export const AdminApiKeyDetailPage = detailInfo("API key", "Detail kunci API (nilai kunci tidak pernah ditampilkan).", "/admin/api-keys", ADMIN_NAV);
-export const AdminAssistantLogPage = aiInfo("Assistant log", "Log asisten tidak tersedia sampai gate AI dibuka.", "/admin", ADMIN_NAV);
-export const AdminAuditPage = info("Audit", "Jejak audit keamanan dan aktivitas HSE.", "/admin", ADMIN_NAV);
-export const AdminDataSourcesPage = info("Data sources", "Sumber data yang dipakai modul HSE.", "/admin", ADMIN_NAV);
-export const AdminDataSourceDetailPage = detailInfo("Data source", "Konfigurasi sumber data.", "/admin/data-sources", ADMIN_NAV);
-export const AdminEmailPage = info("Email", "Pengaturan pengiriman email notifikasi.", "/admin", ADMIN_NAV);
-export const AdminEmailLogPage = info("Email log", "Riwayat pengiriman email.", "/admin", ADMIN_NAV);
-export const AdminEmailLogDetailPage = detailInfo("Email log", "Detail pengiriman email.", "/admin/email-log", ADMIN_NAV);
-export const AdminEmailTemplatesPage = info("Email templates", "Templat email Nathara HSE.", "/admin", ADMIN_NAV);
-export const AdminEmailTemplateDetailPage = detailInfo("Email template", "Detail templat email.", "/admin/email-templates", ADMIN_NAV);
-export const AdminExportPage = info("Export", "Pengaturan ekspor PDF/CSV (diproses BE).", "/admin", ADMIN_NAV);
-export const AdminIntegrationsPage = info("Integrations", "Integrasi eksternal Nathara HSE.", "/admin", ADMIN_NAV);
-export const AdminIntegrationDetailPage = detailInfo("Integration", "Detail integrasi.", "/admin/integrations", ADMIN_NAV);
-export const AdminIntegrationRunDetailPage = detailInfo("Integration run", "Detail eksekusi integrasi.", "/admin/integrations", ADMIN_NAV);
-export const AdminIntegrationTrackersPage = detailInfo("Integration trackers", "Pelacak integrasi.", "/admin/integrations", ADMIN_NAV);
-export const AdminIntegrationTrackerDetailPage = detailInfo("Integration tracker", "Detail pelacak integrasi.", "/admin/integrations", ADMIN_NAV);
-export const AdminOutboundIntegrationDetailPage = detailInfo("Outbound integration", "Detail integrasi keluar.", "/admin/integrations", ADMIN_NAV);
-export const AdminNotificationsPage = info("Notifications", "Pengaturan notifikasi admin.", "/admin", ADMIN_NAV);
-export const AdminPdfTemplatesPage = info("PDF templates", "Templat cetak PDF (diproses BE).", "/admin", ADMIN_NAV);
-export const AdminPdfTemplateDetailPage = detailInfo("PDF template", "Detail templat PDF.", "/admin/pdf-templates", ADMIN_NAV);
-export const AdminPrintingPage = info("Printing", "Pengaturan pencetakan Nathara HSE.", "/admin", ADMIN_NAV);
-export const AdminRolesPage = info("Roles", "Peran dan izin aplikasi.", "/admin", ADMIN_NAV);
-export const AdminRoleDetailPage = detailInfo("Role", "Detail peran dan izin.", "/admin/roles", ADMIN_NAV);
-export const AdminRoleNewPage = info("New role", "Pembuatan peran baru dikelola oleh admin HSE.", "/admin/roles", ADMIN_NAV);
-export const AdminSettingsPage = info("Settings", "Pengaturan umum aplikasi Nathara HSE.", "/admin", ADMIN_NAV);
-export const AdminSmsPage = info("SMS", "Pengaturan pengiriman SMS notifikasi.", "/admin", ADMIN_NAV);
-export const AdminSmsLogPage = info("SMS log", "Riwayat pengiriman SMS.", "/admin", ADMIN_NAV);
-export const AdminSmsLogDetailPage = detailInfo("SMS log", "Detail pengiriman SMS.", "/admin/sms-log", ADMIN_NAV);
-export const AdminUsersPage = info("Users", "Pengguna Nathara HSE (provision via SSO).", "/admin", ADMIN_NAV);
-export const AdminUserDetailPage = detailInfo("User", "Detail pengguna dan aksesnya.", "/admin/users", ADMIN_NAV);
-export const AdminUserInvitePage = info(
-  "Invite user",
-  "Undangan lama non-SSO dinonaktifkan. Pengguna baru dibuat otomatis saat login SSO.",
-  "/admin/users",
-  ADMIN_NAV,
-  <ClosedNotice>Tidak ada undangan manual — gunakan SSO Nathara.</ClosedNotice>,
-);
-export const AdminWalkthroughsPage = info("Walkthroughs", "Panduan langkah aplikasi.", "/admin", ADMIN_NAV);
-
-/* ============================== PLATFORM (15) ============================== */
-export const PlatformPage = info("Platform", "Pengelolaan tenant dan layanan platform Nathara HSE.", "/dashboard", PLATFORM_NAV);
-export const PlatformAiPage = aiInfo("Platform AI", "Konfigurasi AI platform tidak aktif.", "/platform", PLATFORM_NAV);
-export const PlatformDatabasePage = info("Database", "Status koneksi database pusat (lihat /v1/health).", "/platform", PLATFORM_NAV);
-export const PlatformEmailPage = info("Platform email", "Layanan email platform.", "/platform", PLATFORM_NAV);
-export const PlatformEmailLogPage = info("Platform email log", "Riwayat email platform.", "/platform", PLATFORM_NAV);
-export const PlatformEmailLogDetailPage = detailInfo("Platform email log", "Detail email platform.", "/platform/email-log", PLATFORM_NAV);
-export const PlatformFeedbackPage = aiInfo("Platform feedback", "Masukan platform berbasis AI tidak tersedia.", "/platform", PLATFORM_NAV);
-export const PlatformSmsPage = info("Platform SMS", "Layanan SMS platform.", "/platform", PLATFORM_NAV);
-export const PlatformSmsLogPage = info("Platform SMS log", "Riwayat SMS platform.", "/platform", PLATFORM_NAV);
-export const PlatformSmsLogDetailPage = detailInfo("Platform SMS log", "Detail SMS platform.", "/platform/sms-log", PLATFORM_NAV);
-export const PlatformTenantsPage = info("Tenants", "Tenant Nathara HSE.", "/platform", PLATFORM_NAV);
-export const PlatformTenantNewPage = info("New tenant", "Pembuatan tenant memerlukan persetujuan admin platform.", "/platform/tenants", PLATFORM_NAV);
-export const PlatformSeedTemplatesPage = info("Seed templates", "Pembibitan templat tenant.", "/platform/tenants", PLATFORM_NAV);
-export const PlatformUsersPage = info("Platform users", "Pengguna lintas tenant (provision via SSO).", "/platform", PLATFORM_NAV);
-export const PlatformUserDetailPage = detailInfo("Platform user", "Detail pengguna platform.", "/platform/users", PLATFORM_NAV);
+/* SA-HSE-0022 — 51 stub administrasi/platform dihapus total (tidak dipakai).
+ * Dulu di sini: 36 halaman administrasi + 15 halaman platform, semuanya
+ * info()/aiInfo()/detailInfo() statis — NOL fetch, NOL endpoint khusus.
+ * URL lama jatuh ke 404 ramah root notFoundComponent. */
 
 /* =========================== NOTIFICATIONS (2) ============================= */
 export const NotificationsPage = info("Notifications", "Notifikasi HSE untuk sesi ini.", "/dashboard", NOTIFICATION_NAV);

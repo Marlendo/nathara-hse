@@ -14,6 +14,7 @@ import { Link, useParams, useSearch } from "@tanstack/react-router";
 import { apiFetch } from "../lib/api";
 import { listEntity } from "../lib/data";
 import { DetailExport, ListExport, SpecialExport } from "./batch2-b26";
+import { HseSubNavTabs as SubNav } from "./hse-module-tabs";
 
 type Row = Record<string, unknown>;
 const EMPTY = "—";
@@ -121,18 +122,6 @@ function PageHead({ title, description, actions }: { title: string; description?
   );
 }
 
-function SubNav({ items }: { items: { label: string; href: string }[] }) {
-  return (
-    <nav className="flex flex-wrap gap-3 text-sm">
-      {items.map((item) => (
-        <Link key={item.href} to={item.href as never} className="text-teal-700 underline dark:text-teal-300">
-          {item.label}
-        </Link>
-      ))}
-    </nav>
-  );
-}
-
 function StatusBadge({ value }: { value: unknown }) {
   if (!value) return null;
   return <span className="ml-2 rounded bg-slate-100 px-2 py-0.5 text-xs dark:bg-slate-800">{str(value)}</span>;
@@ -144,12 +133,13 @@ function Notice({ children }: { children: ReactNode }) {
 
 function FilterChips({ basePath, options, active }: { basePath: string; options: readonly string[]; active?: string }) {
   return (
-    <div className="flex flex-wrap gap-2">
+    <div className="hse-filter-chips">
       {options.map((option) => (
         <button
           key={option}
           type="button"
-          className={option === (active ?? "all") ? "btn" : "btn opacity-70"}
+          className="hse-filter-chip"
+          aria-pressed={option === (active ?? "all")}
           onClick={() => setQuery(basePath, { status: option === "all" ? undefined : option, page: undefined })}
         >
           {option === "all" ? "All" : option}

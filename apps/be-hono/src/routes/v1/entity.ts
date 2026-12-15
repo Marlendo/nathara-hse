@@ -19,10 +19,12 @@ import {
   listEntityRows,
   parseEntityQuery,
   patchEntityRow,
+  patchCorrectiveActionRow,
   patchHazardAssessmentRow,
   publicApiEntity,
   transitionIncidentRow,
 } from "../../lib/entity-registry";
+import { capaCreateIssues } from "../../lib/capa-workflow";
 import { isIncidentStatus } from "../../lib/incident-workflow";
 import { ApiWriteError, runIdempotentMutation } from "../../lib/idempotency";
 import { apiError, apiHeaders } from "../../lib/http";
@@ -101,6 +103,16 @@ entityRoutes.post("/:entity", denyNonHseSession, requirePrincipal, csrfGuard, as
       return apiError(c, 400, "invalid_request", "Body entitas tidak valid.", {
         issues: edge.issues,
       });
+    }
+    // SA-HSE-0026 §5 — kontrak create CAPA: title wajib, status hanya
+    // `open` (D4), field server-managed ditolak; reference dibuat server
+    // di insertEntityRow bila tidak dikirim.
+    if (params.data.entity === "corrective-actions") {
+      const issues = capaCreateIssues(body.data as Record<string, unknown>);
+      if (issues.length > 0) {
+        auditReject("entity-validation", { reason: "corrective-actions" });
+        return apiError(c, 400, "invalid_request", "Body corrective action tidak valid.", { issues });
+      }
     }
     const key = c.req.header("idempotency-key") ?? null;
     if (g.principal.kind === "apiKey") {
@@ -248,6 +260,54 @@ entityRoutes.patch("/:entity/:id", denyNonHseSession, requirePrincipal, csrfGuar
                 409,
                 "conflict",
                 "Data berubah bersamaan; muat ulang dan coba lagi.",
+              );
+            case "ok":
+              return { status: 200, body: { entity: params.data.entity, data: outcome.row } };
+          }
+        }
+        // SA-HSE-0026 Step 3 — state machine status CAPA (matrix 8 edge
+        // incl. D1, close wajib ca.verify + verifier ≠ owner saat
+        // verificationRequired, field server-managed 400, audit tanpa PII).
+        if (params.data.entity === "corrective-actions") {
+          const outcome = await patchCorrectiveActionRow(
+            entity,
+            g.principal,
+            params.data.id,
+            body.data as Record<string, unknown>,
+          );
+          switch (outcome.kind) {
+            case "not_found":
+              throw new ApiWriteError(404, "not_found", "Record tidak ditemukan");
+            case "invalid_fields":
+              throw new ApiWriteError(
+                400,
+                "invalid_request",
+                `Field dikelola server: ${outcome.fields.join(", ")}`,
+                { fields: outcome.fields },
+              );
+            case "invalid_transition":
+              auditReject("capa-transition", { status: 409, reason: "invalid-transition" });
+              throw new ApiWriteError(
+                409,
+                "invalid_transition",
+                `Transisi status tidak diizinkan: ${outcome.from} -> ${String(body.data.status)}.`,
+                { from: outcome.from, to: body.data.status, allowed: outcome.allowed },
+              );
+            case "verify_forbidden":
+              throw new ApiWriteError(403, "forbidden", "Butuh permission ca.verify untuk menutup CAPA.");
+            case "verifier_required":
+              throw new ApiWriteError(
+                409,
+                "verifier_required",
+                "Verifikasi CAPA ini wajib dilakukan pengguna lewat sesi, bukan API key.",
+                { reason: "session_required" },
+              );
+            case "verifier_is_owner":
+              throw new ApiWriteError(
+                409,
+                "verifier_is_owner",
+                "Pemeriksa tidak boleh sama dengan penanggung jawab (owner) CAPA.",
+                { reason: "owner_is_verifier" },
               );
             case "ok":
               return { status: 200, body: { entity: params.data.entity, data: outcome.row } };

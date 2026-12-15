@@ -273,12 +273,36 @@ function DomainListPage({ spec }: { spec: ListSpec }) {
   const [form, setForm] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
+  // SA-HSE-0026 §6 (D3 bentuk A): prefill CAPA dari insiden via ?incident_id=.
+  const search = useSearch({ strict: false }) as Record<string, unknown>;
+  const [hidden, setHidden] = useState<Record<string, string>>({});
+  const [prefillHandled, setPrefillHandled] = useState(false);
+  useEffect(() => {
+    const incidentId =
+      spec.entity === "corrective-actions" && typeof search.incident_id === "string"
+        ? search.incident_id
+        : undefined;
+    if (!incidentId || prefillHandled) return;
+    setPrefillHandled(true);
+    void apiFetch<{ data: Row }>(`/incidents/${incidentId}`).then(({ data }) => {
+      const incident = data?.data;
+      if (!incident?.id) return; // 404/soft-deleted: diam, tanpa crash
+      setForm({
+        title: [incident.reference, incident.title]
+          .filter((v): v is string => typeof v === "string" && v !== "")
+          .join(" · "),
+        description: typeof incident.rootCause === "string" ? incident.rootCause : "",
+      });
+      setHidden({ source: "incident", sourceEntityType: "incident", sourceEntityId: String(incident.id) });
+      setCreateOpen(true);
+    });
+  }, [spec.entity, search.incident_id, prefillHandled]);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
     setSaving(true);
     setMessage("");
-    const body: Record<string, unknown> = {};
+    const body: Record<string, unknown> = { ...hidden };
     for (const field of spec.createFields ?? []) {
       const value = form[field.name]?.trim();
       if (value) body[field.name] = field.type === "date" ? value : value;
@@ -289,7 +313,13 @@ function DomainListPage({ spec }: { spec: ListSpec }) {
       setMessage("Gagal menyimpan. Periksa isian dan coba lagi.");
       return;
     }
+    const newId = result.data?.data?.id;
     setForm({});
+    if (hidden.sourceEntityId && newId) {
+      window.location.assign(`${spec.basePath}/${String(newId)}`);
+      return;
+    }
+    setHidden({});
     setMessage("Tersimpan.");
     setCreateOpen(false);
     reload();
@@ -315,7 +345,10 @@ function DomainListPage({ spec }: { spec: ListSpec }) {
           values={form}
           onChange={(name, value) => setForm((prev) => ({ ...prev, [name]: value }))}
           onSubmit={submit}
-          onClose={() => setCreateOpen(false)}
+          onClose={() => {
+            setCreateOpen(false);
+            setHidden({});
+          }}
           saving={saving}
           message={message}
         />
@@ -342,7 +375,7 @@ function DomainListPage({ spec }: { spec: ListSpec }) {
 }
 
 /* ------------------------------ detail page ------------------------------- */
-type WorkflowAction = { to: string; label: string; confirm?: string; notePrompt?: string };
+type WorkflowAction = { to: string; label: string; confirm?: string; notePrompt?: string; noteField?: string };
 
 function DomainDetailPage({
   entity,
@@ -351,6 +384,7 @@ function DomainDetailPage({
   fields,
   workflow,
   externalReloadNonce,
+  extraActions,
 }: {
   entity: string;
   basePath: string;
@@ -362,6 +396,7 @@ function DomainDetailPage({
     actions?: Record<string, readonly WorkflowAction[]>;
   };
   externalReloadNonce?: number;
+  extraActions?: (row: Row) => ReactNode;
 }) {
   const params = useParams({ strict: false }) as { id?: string };
   const id = params.id ?? "";
@@ -374,12 +409,14 @@ function DomainDetailPage({
     if (externalReloadNonce) reload();
   }, [externalReloadNonce, reload]);
 
-  async function transition(status: string, note?: string) {
+  async function transition(status: string, note?: string, noteField?: string) {
     setBusy(true);
     setMessage("");
     const result = await mutate(entity, id, {
       [workflow?.field ?? "status"]: status,
-      ...(note !== undefined ? { reviewNote: note } : {}),
+      ...(note !== undefined && note.trim() !== ""
+        ? { [noteField ?? "reviewNote"]: note }
+        : {}),
     });
     setBusy(false);
     if (result.ok) {
@@ -393,7 +430,9 @@ function DomainDetailPage({
     const allowed = serverError?.details?.allowed;
     const details = serverError?.details;
     const extra = details?.reason
-      ? ` (reason: ${details.reason}, signed ${details.signed ?? "?"}/${details.crewTotal ?? "?"})`
+      ? typeof details.crewTotal === "number"
+        ? ` (reason: ${details.reason}, signed ${details.signed ?? "?"}/${details.crewTotal})`
+        : ` (reason: ${details.reason})`
       : details?.fields && details.fields.length > 0
         ? ` (${details.fields.join(", ")})`
         : details?.current
@@ -408,7 +447,15 @@ function DomainDetailPage({
 
   return (
     <div className="space-y-5">
-      <PageHead title={row ? titleOf(row) : title} actions={<Link to={basePath as never} className="btn">Back</Link>} />
+      <PageHead
+        title={row ? titleOf(row) : title}
+        actions={
+          <>
+            {row ? extraActions?.(row) : null}
+            <Link to={basePath as never} className="btn">Back</Link>
+          </>
+        }
+      />
       <DetailExport basePath={basePath} id={id} />
       {loading ? (
         <Notice>Memuat…</Notice>
@@ -435,7 +482,7 @@ function DomainDetailPage({
                         if (action.notePrompt) {
                           const note = window.prompt(action.notePrompt);
                           if (note === null) return;
-                          void transition(action.to, note);
+                          void transition(action.to, note, action.noteField);
                           return;
                         }
                         void transition(action.to);
@@ -823,6 +870,12 @@ export function IncidentDetailPage() {
     entity="incidents" basePath="/incidents" title="Incident"
     fields={["reference", "type", "severity", "status", "title", "description", "occurredAt", "location", "rootCause", "locked"]}
     workflow={{ field: "status", actions: INCIDENT_ACTIONS }}
+    extraActions={(row) => (
+      <Link
+        to="/corrective-actions" search={{ incident_id: String(row.id) } as never}
+        className="btn"
+      >Buat CAPA</Link>
+    )}
   />;
 }
 
@@ -868,11 +921,38 @@ export function CorrectiveActionsPage() {
   }} />;
 }
 
+/** SA-HSE-0026 Step 3 — tombol workflow CAPA per status (matrix 8 edge incl. D1). */
+const CAPA_ACTIONS: Record<string, readonly WorkflowAction[]> = {
+  open: [
+    { to: "in_progress", label: "Mulai" },
+    { to: "cancelled", label: "Batalkan", confirm: "Batalkan CAPA ini?" },
+  ],
+  in_progress: [
+    { to: "pending_verification", label: "Kirim verifikasi", confirm: "Kirim CAPA ini untuk pemeriksaan?" },
+    { to: "cancelled", label: "Batalkan", confirm: "Batalkan CAPA ini?" },
+  ],
+  pending_verification: [
+    {
+      to: "closed", label: "Verifikasi & tutup", confirm: "Tutup CAPA ini setelah pemeriksaan?",
+      notePrompt: "Catatan pemeriksaan (opsional):", noteField: "verificationNotes",
+    },
+    {
+      to: "in_progress", label: "Kembalikan",
+      notePrompt: "Catatan perbaikan yang diperlukan:", noteField: "verificationNotes",
+    },
+    { to: "cancelled", label: "Batalkan", confirm: "Batalkan CAPA ini?" },
+  ],
+  closed: [
+    { to: "open", label: "Buka lagi", confirm: "Buka lagi CAPA ini? Data verifikasi akan direset." },
+  ],
+  cancelled: [],
+};
+
 export function CorrectiveActionDetailPage() {
   return <DomainDetailPage
     entity="corrective-actions" basePath="/corrective-actions" title="Corrective action"
-    fields={["reference", "title", "description", "severity", "status", "source", "assignedOn", "dueOn", "rootCause", "actionTaken", "verificationRequired", "locked"]}
-    workflow={{ field: "status", statuses: CA_STATUSES.filter((s) => s !== "all") }}
+    fields={["reference", "title", "description", "severity", "status", "source", "assignedOn", "dueOn", "rootCause", "actionTaken", "verificationRequired", "verifiedAt", "verificationNotes", "closedAt", "locked"]}
+    workflow={{ field: "status", actions: CAPA_ACTIONS }}
   />;
 }
 

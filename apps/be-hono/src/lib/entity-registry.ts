@@ -9,6 +9,7 @@
  * schema/database dinormalisasi ke `any` di boundary ini — TANPA ubah dep
  * atau lockfile (SA §12: NOL dep baru).
  */
+import { randomUUID } from "node:crypto";
 import { and, count, eq, ilike, isNull, or } from "drizzle-orm";
 import {
   auditLog,
@@ -43,7 +44,14 @@ import {
   checkApprove,
   isHazidReviewStatus,
 } from "./hazid-workflow";
-import { tenantIdFor, type Principal } from "./principal";
+import {
+  CAPA_MANAGED_FIELDS,
+  allowedCapaTransitions,
+  capaReference,
+  checkCapaClose,
+  isCapaStatus,
+} from "./capa-workflow";
+import { hasPermission, tenantIdFor, type Principal } from "./principal";
 
 type AnyTable = any;
 type AnyDb = any;
@@ -282,6 +290,11 @@ export async function insertEntityRow(
   // tenant milik key — kontrak lama tidak berubah.
   const tenantId = await tenantIdFor(principal);
   if (rawColumn(entity.table, "tenantId") && tenantId) values.tenantId = tenantId;
+  // SA-HSE-0026 §5 — `reference` NOT NULL tanpa default: generate server
+  // bila klien tidak mengirimnya (form FE hanya title/description/dueOn).
+  if (entity.key === "corrective-actions" && !values.reference) {
+    values.reference = capaReference(new Date(), randomUUID());
+  }
   const [row] = await db.insert(entity.table).values(values).returning();
   return safeRow(row);
 }
@@ -661,6 +674,138 @@ export async function patchHazardAssessmentRow(
     if (isHazidStaleError(err)) return { kind: "conflict" };
     throw err;
   }
+}
+
+/* ---------------- SA-HSE-0026 — transisi status CAPA ---------------------- */
+
+export type CapaPatchOutcome =
+  | { kind: "ok"; row: Record<string, unknown> }
+  | { kind: "not_found" }
+  | { kind: "invalid_fields"; fields: string[] }
+  | { kind: "invalid_transition"; from: string; allowed: readonly string[] }
+  | { kind: "verify_forbidden" }
+  | { kind: "verifier_required" }
+  | { kind: "verifier_is_owner" };
+
+/**
+ * PATCH CAPA dengan state machine SA-0026 (matrix 8 edge incl. D1):
+ * - Field server-managed → `invalid_fields` (400).
+ * - Tanpa `status` → jalur generik lama (`patchEntityRow`).
+ * - `from === to` → no-op: status TIDAK di-SET, field lain diterapkan,
+ *   TANPA audit (200 idempotent).
+ * - Ilegal → `invalid_transition` (route 409 + allowed). Transisi sah →
+ *   CAS (`status = from`) + side-effect server + tepat 1 `audit_log`
+ *   TANPA PII dalam satu transaksi. CAS gagal karena request lain lebih
+ *   dulu: baca ulang — aktual == `to` → `ok` tanpa audit ganda; beda →
+ *   `invalid_transition` dari status aktual.
+ * - `pending_verification → closed`: wajib `ca.verify`; bila
+ *   `verificationRequired=true` verifier wajib sesi + verifier ≠ owner
+ *   (`checkCapaClose`, D2) → set `verifiedBy/verifiedAt/closedAt` server.
+ * - `closed → open` (buka lagi): reset verifikasi + `verificationNotes`.
+ */
+export async function patchCorrectiveActionRow(
+  entity: EntityDef,
+  principal: Principal,
+  id: string,
+  body: Record<string, unknown>,
+): Promise<CapaPatchOutcome> {
+  const managed = CAPA_MANAGED_FIELDS.filter((k) => k in body);
+  if (managed.length > 0) return { kind: "invalid_fields", fields: [...managed] };
+
+  const db: AnyDb = getDb();
+  const idCol = rawColumn(entity.table, "id");
+  const statusCol = rawColumn(entity.table, "status");
+  if (!idCol || !statusCol) return { kind: "not_found" };
+  const where = and(eq(idCol, id), tenantFilter(entity, principal), deletedFilter(entity));
+  const incoming = body.status;
+  if (incoming === undefined) {
+    // Tanpa status: jalur generik lama tetap.
+    const row = await patchEntityRow(entity, principal, id, body);
+    return row ? { kind: "ok", row } : { kind: "not_found" };
+  }
+  if (typeof incoming !== "string" || !isCapaStatus(incoming)) {
+    return { kind: "invalid_fields", fields: ["status"] };
+  }
+  const to = incoming;
+  const [current] = await db.select().from(entity.table).where(where).limit(1);
+  if (!current) return { kind: "not_found" };
+  const from = String(current.status);
+
+  if (from === to) {
+    // no-op: status TIDAK di-SET, tanpa audit
+    const values = writableValues(entity, body, ["status", ...CAPA_MANAGED_FIELDS]);
+    if (Object.keys(values).length === 0) return { kind: "ok", row: safeRow(current) };
+    const [row] = await db.update(entity.table).set(values).where(where).returning();
+    return row ? { kind: "ok", row: safeRow(row) } : { kind: "not_found" };
+  }
+
+  const allowed = allowedCapaTransitions(from);
+  if (!allowed.includes(to)) return { kind: "invalid_transition", from, allowed };
+
+  let sideEffects: Record<string, unknown> = {};
+  if (to === "closed") {
+    const actorTenantUserId =
+      principal.kind === "session"
+        ? await resolveActorTenantUserId(db, principal, current.tenantId)
+        : null;
+    const check = checkCapaClose({
+      hasVerifyPermission: hasPermission(principal, "ca.verify"),
+      verificationRequired: Boolean(current.verificationRequired),
+      actorIsSession: principal.kind === "session",
+      actorTenantUserId,
+      ownerTenantUserId: current.ownerTenantUserId ? String(current.ownerTenantUserId) : null,
+    });
+    if (!check.ok) {
+      if (check.reason === "verify_forbidden") return { kind: "verify_forbidden" };
+      if (check.reason === "verifier_required") return { kind: "verifier_required" };
+      return { kind: "verifier_is_owner" };
+    }
+    sideEffects = {
+      verifiedByTenantUserId: actorTenantUserId,
+      verifiedAt: new Date(),
+      closedAt: new Date(),
+    };
+  } else if (to === "open") {
+    // buka lagi: reset verifikasi
+    sideEffects = {
+      verifiedByTenantUserId: null,
+      verifiedAt: null,
+      closedAt: null,
+      verificationNotes: null,
+    };
+  }
+
+  const values = writableValues(entity, body, ["status", ...CAPA_MANAGED_FIELDS]);
+  return await db.transaction(async (tx: AnyDb) => {
+    const [row] = await tx
+      .update(entity.table)
+      .set({ ...values, status: to, ...sideEffects })
+      .where(and(where, eq(statusCol, from))) // CAS
+      .returning();
+    if (!row) {
+      const [latest] = await tx.select().from(entity.table).where(where).limit(1);
+      if (!latest) return { kind: "not_found" } as CapaPatchOutcome;
+      const actual = String(latest.status);
+      if (actual === to) return { kind: "ok", row: safeRow(latest) } as CapaPatchOutcome;
+      return {
+        kind: "invalid_transition",
+        from: actual,
+        allowed: allowedCapaTransitions(actual),
+      } as CapaPatchOutcome;
+    }
+    await tx.insert(auditLogTable).values({
+      tenantId: row.tenantId,
+      actorUserId: principal.kind === "session" ? principal.session.userId : null,
+      entityType: "corrective_action",
+      entityId: id,
+      action: "status_change",
+      summary: `corrective action status: ${from} -> ${to}`,
+      before: { status: from },
+      after: { status: to },
+      metadata: { principal: principal.kind, from, to },
+    });
+    return { kind: "ok", row: safeRow(row) } as CapaPatchOutcome;
+  });
 }
 
 /** Soft-delete bila kolom `deletedAt` ada. */

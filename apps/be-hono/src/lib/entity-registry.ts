@@ -11,6 +11,7 @@
  */
 import { and, count, eq, ilike, isNull, or } from "drizzle-orm";
 import {
+  auditLog,
   complianceObligations,
   correctiveActions,
   documentBooks,
@@ -28,9 +29,14 @@ import {
   reportDefinitions,
   reportRuns,
   reportSchedules,
+  tenantUsers,
   trainingRecords,
 } from "@beaconhs/db/schema";
 import { getDb } from "./db";
+import {
+  allowedIncidentTransitions,
+  type IncidentStatus,
+} from "./incident-workflow";
 import { tenantIdFor, type Principal } from "./principal";
 
 type AnyTable = any;
@@ -274,6 +280,20 @@ export async function insertEntityRow(
   return safeRow(row);
 }
 
+/** Nilai body yang boleh ditulis ke tabel (tanpa `id`/sensitif/`omit`). */
+function writableValues(entity: EntityDef, body: Record<string, unknown>, omit: readonly string[] = []) {
+  const allowed = new Set(Object.keys(entity.table));
+  const skip = new Set(omit);
+  const values: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(body)) {
+    if (!allowed.has(key) || key === "id" || skip.has(key) || SENSITIVE.test(key)) continue;
+    if (value === null || ["string", "number", "boolean"].includes(typeof value) || typeof value === "object") {
+      values[key] = value;
+    }
+  }
+  return values;
+}
+
 export async function patchEntityRow(
   entity: EntityDef,
   principal: Principal,
@@ -283,18 +303,120 @@ export async function patchEntityRow(
   const db: AnyDb = getDb();
   const idCol = rawColumn(entity.table, "id");
   if (!idCol) return null;
-  const allowed = new Set(Object.keys(entity.table));
-  const values: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(body)) {
-    if (!allowed.has(key) || key === "id" || SENSITIVE.test(key)) continue;
-    if (value === null || ["string", "number", "boolean"].includes(typeof value) || typeof value === "object") {
-      values[key] = value;
-    }
-  }
+  const values = writableValues(entity, body);
   if (Object.keys(values).length === 0) return getEntityRow(entity, principal, id);
   const where = and(eq(idCol, id), tenantFilter(entity, principal), deletedFilter(entity));
   const [row] = await db.update(entity.table).set(values).where(where).returning();
   return row ? safeRow(row) : null;
+}
+
+/* ---------------- SA-HSE-0024 — transisi status insiden -------------------- */
+
+export type IncidentTransitionOutcome =
+  | { kind: "ok"; row: Record<string, unknown> }
+  | { kind: "not_found" }
+  | { kind: "invalid"; from: string; allowed: readonly string[] };
+
+// Boundary `any`: schema `@beaconhs/db` terikat drizzle 0.45.2, BE 0.45.4
+// (pola sama seperti `principal.ts` — TANPA ubah dep/lockfile).
+const tenantUsersTable: any = tenantUsers;
+const auditLogTable: any = auditLog;
+
+async function resolveClosedBy(db: AnyDb, principal: Principal, tenantId: string): Promise<string | null> {
+  if (principal.kind !== "session") return null; // API key tidak punya user
+  const [row] = await db
+    .select({ id: tenantUsersTable.id })
+    .from(tenantUsersTable)
+    .where(
+      and(eq(tenantUsersTable.tenantId, tenantId), eq(tenantUsersTable.userId, principal.session.userId)),
+    )
+    .limit(1);
+  return row?.id ?? null;
+}
+
+/**
+ * PATCH status insiden dengan state machine SA-0024:
+ * - `to === from` → no-op: status TIDAK ikut di-SET (tidak menimpa transisi
+ *   bersamaan), field lain tetap diterapkan, TANPA audit.
+ * - Transisi ilegal → `invalid` (route membalas 409 `invalid_transition`).
+ * - Transisi sah → CAS (`status = from`) + side-effect server-managed
+ *   (`closedAt`/`closedByTenantUserId`/`inProgress`/`locked` dari server,
+ *   nilai klien diabaikan) + tepat 1 baris `audit_log` TANPA PII, dalam
+ *   satu transaksi. CAS gagal karena request lain lebih dulu: baca ulang —
+ *   status aktual == `to` → `ok` idempotent tanpa audit ganda; beda →
+ *   `invalid` dari status aktual.
+ */
+export async function transitionIncidentRow(
+  entity: EntityDef,
+  principal: Principal,
+  id: string,
+  to: IncidentStatus,
+  body: Record<string, unknown>,
+): Promise<IncidentTransitionOutcome> {
+  const db: AnyDb = getDb();
+  const idCol = rawColumn(entity.table, "id");
+  const statusCol = rawColumn(entity.table, "status");
+  if (!idCol || !statusCol) return { kind: "not_found" };
+  const where = and(eq(idCol, id), tenantFilter(entity, principal), deletedFilter(entity));
+
+  const [current] = await db.select().from(entity.table).where(where).limit(1);
+  if (!current) return { kind: "not_found" };
+  const from = String(current.status);
+
+  // no-op: status TIDAK ikut di-SET agar tidak menimpa transisi bersamaan
+  if (from === to) {
+    const values = writableValues(entity, body, ["status"]);
+    if (Object.keys(values).length === 0) return { kind: "ok", row: safeRow(current) };
+    const [row] = await db.update(entity.table).set(values).where(where).returning();
+    return row ? { kind: "ok", row: safeRow(row) } : { kind: "not_found" };
+  }
+
+  const allowed = allowedIncidentTransitions(from);
+  if (!allowed.includes(to)) return { kind: "invalid", from, allowed };
+
+  const values = writableValues(entity, body, [
+    "status",
+    "closedAt",
+    "closedByTenantUserId",
+    "inProgress",
+    "locked",
+  ]);
+
+  return await db.transaction(async (tx: AnyDb) => {
+    const sideEffects =
+      to === "closed"
+        ? {
+            closedAt: new Date(),
+            closedByTenantUserId: await resolveClosedBy(tx, principal, current.tenantId),
+            inProgress: false,
+            locked: true,
+          }
+        : { closedAt: null, closedByTenantUserId: null, inProgress: true, locked: false };
+    const [row] = await tx
+      .update(entity.table)
+      .set({ ...values, status: to, ...sideEffects })
+      .where(and(where, eq(statusCol, from))) // CAS: hanya bila status masih `from`
+      .returning();
+    if (!row) {
+      const [latest] = await tx.select().from(entity.table).where(where).limit(1);
+      if (!latest) return { kind: "not_found" };
+      const actual = String(latest.status);
+      if (actual === to) return { kind: "ok", row: safeRow(latest) }; // sudah dilakukan request lain
+      return { kind: "invalid", from: actual, allowed: allowedIncidentTransitions(actual) };
+    }
+    await tx.insert(auditLogTable).values({
+      tenantId: row.tenantId,
+      actorUserId: principal.kind === "session" ? principal.session.userId : null,
+      entityType: "incident",
+      entityId: id,
+      action: "status_change",
+      summary: `incident status: ${from} -> ${to}`,
+      before: { status: from },
+      after: { status: to },
+      metadata: { principal: principal.kind, from, to },
+    });
+    return { kind: "ok", row: safeRow(row) } as IncidentTransitionOutcome;
+  });
 }
 
 /** Soft-delete bila kolom `deletedAt` ada. */

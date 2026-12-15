@@ -20,7 +20,9 @@ import {
   parseEntityQuery,
   patchEntityRow,
   publicApiEntity,
+  transitionIncidentRow,
 } from "../../lib/entity-registry";
+import { isIncidentStatus } from "../../lib/incident-workflow";
 import { ApiWriteError, runIdempotentMutation } from "../../lib/idempotency";
 import { apiError, apiHeaders } from "../../lib/http";
 import { denyNonHseSession } from "../../middlewares/guard";
@@ -38,7 +40,7 @@ export const entityRoutes = new Hono<PrincipalEnv>();
 type GuardResult = { principal: Principal; error?: undefined } | { principal?: undefined; error: Response };
 
 function fail(c: Context, err: unknown) {
-  if (err instanceof ApiWriteError) return apiError(c, err.status, err.code, err.message);
+  if (err instanceof ApiWriteError) return apiError(c, err.status, err.code, err.message, err.details);
   auditReject("entity-error", { reason: err instanceof Error ? err.name : "unknown" });
   return apiError(c, 500, "internal", "Internal server error");
 }
@@ -167,6 +169,36 @@ entityRoutes.patch("/:entity/:id", denyNonHseSession, requirePrincipal, csrfGuar
       g.principal,
       { method: c.req.method, path: new URL(c.req.url).pathname, key, body: body.data },
       async () => {
+        // SA-HSE-0024 Step 1 — state machine status insiden. Kontrak PATCH
+        // tetap; hanya bila body memuat `status` insiden yang sah secara enum.
+        const incoming = (body.data as Record<string, unknown>).status;
+        if (
+          params.data.entity === "incidents" &&
+          typeof incoming === "string" &&
+          isIncidentStatus(incoming)
+        ) {
+          const outcome = await transitionIncidentRow(
+            entity,
+            g.principal,
+            params.data.id,
+            incoming,
+            body.data as Record<string, unknown>,
+          );
+          if (outcome.kind === "not_found") {
+            throw new ApiWriteError(404, "not_found", "Record tidak ditemukan");
+          }
+          if (outcome.kind === "invalid") {
+            auditReject("incident-transition", { status: 409, reason: "invalid-transition" });
+            throw new ApiWriteError(
+              409,
+              "invalid_transition",
+              `Transisi status tidak diizinkan: ${outcome.from} -> ${incoming}.`,
+              { from: outcome.from, to: incoming, allowed: outcome.allowed },
+            );
+          }
+          return { status: 200, body: { entity: params.data.entity, data: outcome.row } };
+        }
+        // Selain itu: jalur generik lama (patchEntityRow) TIDAK berubah.
         const data = await patchEntityRow(entity, g.principal, params.data.id, body.data as Record<string, unknown>);
         if (!data) throw new ApiWriteError(404, "not_found", "Record tidak ditemukan");
         return { status: 200, body: { entity: params.data.entity, data } };

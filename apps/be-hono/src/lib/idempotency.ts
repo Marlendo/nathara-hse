@@ -20,6 +20,7 @@ export class ApiWriteError extends Error {
     readonly status: ErrorStatus,
     readonly code: string,
     message: string,
+    readonly details?: unknown,
   ) {
     super(message);
     this.name = "ApiWriteError";

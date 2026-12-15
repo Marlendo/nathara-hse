@@ -113,7 +113,10 @@ async function mutate(
   body: Record<string, unknown>,
   method: "POST" | "PATCH" = "PATCH",
 ) {
-  return apiFetch<{ data: Row }>(id ? `/${entity}/${id}` : `/${entity}`, {
+  return apiFetch<{
+    data: Row;
+    error?: { code?: string; message?: string; details?: { allowed?: string[] } };
+  }>(id ? `/${entity}/${id}` : `/${entity}`, {
     method,
     body: JSON.stringify(body),
   });
@@ -324,6 +327,8 @@ function DomainListPage({ spec }: { spec: ListSpec }) {
 }
 
 /* ------------------------------ detail page ------------------------------- */
+type WorkflowAction = { to: string; label: string; confirm?: string };
+
 function DomainDetailPage({
   entity,
   basePath,
@@ -335,7 +340,11 @@ function DomainDetailPage({
   basePath: string;
   title: string;
   fields: string[];
-  workflow?: { field: string; statuses: readonly string[] };
+  workflow?: {
+    field: string;
+    statuses?: readonly string[];
+    actions?: Record<string, readonly WorkflowAction[]>;
+  };
 }) {
   const params = useParams({ strict: false }) as { id?: string };
   const id = params.id ?? "";
@@ -348,8 +357,20 @@ function DomainDetailPage({
     setMessage("");
     const result = await mutate(entity, id, { [workflow?.field ?? "status"]: status });
     setBusy(false);
-    setMessage(result.ok ? `Status → ${status}` : "Gagal mengubah status.");
-    if (result.ok) reload();
+    if (result.ok) {
+      setMessage(`Status → ${status}`);
+      reload();
+      return;
+    }
+    // SA-HSE-0024: tampilkan pesan server (mis. 409 invalid_transition)
+    // beserta transisi yang diizinkan bila server mengirimkannya.
+    const serverError = result.data?.error;
+    const allowed = serverError?.details?.allowed;
+    setMessage(
+      serverError?.message
+        ? `${serverError.message}${allowed && allowed.length > 0 ? ` (allowed: ${allowed.join(", ")})` : ""}`
+        : "Gagal mengubah status.",
+    );
   }
 
   return (
@@ -369,11 +390,28 @@ function DomainDetailPage({
             <section className="card space-y-3">
               <h2 className="text-lg font-semibold">Workflow · {str(row[workflow.field])}</h2>
               <div className="flex flex-wrap gap-2">
-                {workflow.statuses.map((status) => (
-                  <button key={status} type="button" className="btn" disabled={busy} onClick={() => void transition(status)}>
-                    {status}
-                  </button>
-                ))}
+                {workflow.actions ? (
+                  (workflow.actions[String(row[workflow.field] ?? "")] ?? []).map((action) => (
+                    <button
+                      key={action.to}
+                      type="button"
+                      className="btn"
+                      disabled={busy}
+                      onClick={() => {
+                        if (action.confirm && !window.confirm(action.confirm)) return;
+                        void transition(action.to);
+                      }}
+                    >
+                      {action.label}
+                    </button>
+                  ))
+                ) : (
+                  (workflow.statuses ?? []).map((status) => (
+                    <button key={status} type="button" className="btn" disabled={busy} onClick={() => void transition(status)}>
+                      {status}
+                    </button>
+                  ))
+                )}
               </div>
               {message && <Notice>{message}</Notice>}
             </section>
@@ -520,11 +558,26 @@ export function IncidentsPage() {
   }} />;
 }
 
+/** SA-HSE-0024 Step 1 — tombol workflow insiden per status (hanya edge sah). */
+const INCIDENT_ACTIONS: Record<string, readonly WorkflowAction[]> = {
+  reported: [{ to: "under_investigation", label: "Mulai investigasi" }],
+  under_investigation: [{ to: "pending_review", label: "Kirim review" }],
+  pending_review: [
+    {
+      to: "closed",
+      label: "Tutup",
+      confirm: "Tutup insiden ini? Gunakan Buka lagi bila perlu dibuka lagi.",
+    },
+  ],
+  closed: [{ to: "reopened", label: "Buka lagi", confirm: "Buka lagi insiden ini?" }],
+  reopened: [{ to: "under_investigation", label: "Mulai investigasi lagi" }],
+};
+
 export function IncidentDetailPage() {
   return <DomainDetailPage
     entity="incidents" basePath="/incidents" title="Incident"
     fields={["reference", "type", "severity", "status", "title", "description", "occurredAt", "location", "rootCause", "locked"]}
-    workflow={{ field: "status", statuses: INCIDENT_STATUSES.filter((s) => s !== "all") }}
+    workflow={{ field: "status", actions: INCIDENT_ACTIONS }}
   />;
 }
 

@@ -561,3 +561,25 @@ export const signatureRosterQuery = z.object({
 export const signatureParam = z.object({
   id: z.uuid("Record id must be a uuid"),
 });
+
+/* ----------------------------------- SA-HSE-0025 Step 2 ------------------- */
+/** A — tambah roster tanda tangan revisi aktif (maks 250 baris). */
+export const signatureCrewBody = z.strictObject({
+  personIds: z.array(z.uuid()).max(250).default([]),
+  externalNames: z.array(z.string().trim().min(1).max(200)).max(250).default([]),
+}).refine((v) => v.personIds.length + v.externalNames.length > 0, {
+  message: "Pilih minimal satu penandatangan",
+});
+
+/** C — param `POST /:id/signatures/:signatureId/sign`. */
+export const signatureActionParam = z.object({
+  id: z.uuid("Record id must be a uuid"),
+  signatureId: z.uuid("Signature id must be a uuid"),
+});
+
+/** C — body catat tanda tangan (ink data URL divalidasi `signature-ink.ts`). */
+export const signatureSignBody = z.strictObject({
+  revision: z.number().int().min(1).max(10_000),
+  ink: z.string().min(1).max(4_000_000),
+  reviewed: z.literal(true),
+});

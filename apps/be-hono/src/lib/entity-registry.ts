@@ -19,6 +19,7 @@ import {
   documents,
   documentTypes,
   equipmentItems,
+  hazidAssessmentSignatures,
   hazidAssessments,
   incidents,
   inspectionRecords,
@@ -37,6 +38,11 @@ import {
   allowedIncidentTransitions,
   type IncidentStatus,
 } from "./incident-workflow";
+import {
+  HAZID_MANAGED_FIELDS,
+  checkApprove,
+  isHazidReviewStatus,
+} from "./hazid-workflow";
 import { tenantIdFor, type Principal } from "./principal";
 
 type AnyTable = any;
@@ -322,7 +328,9 @@ export type IncidentTransitionOutcome =
 const tenantUsersTable: any = tenantUsers;
 const auditLogTable: any = auditLog;
 
-async function resolveClosedBy(db: AnyDb, principal: Principal, tenantId: string): Promise<string | null> {
+const hazidSignatureTable: any = hazidAssessmentSignatures;
+
+async function resolveActorTenantUserId(db: AnyDb, principal: Principal, tenantId: string): Promise<string | null> {
   if (principal.kind !== "session") return null; // API key tidak punya user
   const [row] = await db
     .select({ id: tenantUsersTable.id })
@@ -387,7 +395,7 @@ export async function transitionIncidentRow(
       to === "closed"
         ? {
             closedAt: new Date(),
-            closedByTenantUserId: await resolveClosedBy(tx, principal, current.tenantId),
+            closedByTenantUserId: await resolveActorTenantUserId(tx, principal, current.tenantId),
             inProgress: false,
             locked: true,
           }
@@ -417,6 +425,242 @@ export async function transitionIncidentRow(
     });
     return { kind: "ok", row: safeRow(row) } as IncidentTransitionOutcome;
   });
+}
+
+/* ---------------- SA-HSE-0025 — review HIRA + field terkelola server ------- */
+
+export type HazidPatchOutcome =
+  | { kind: "ok"; row: Record<string, unknown> }
+  | { kind: "not_found" }
+  | { kind: "invalid_fields"; fields: string[] }
+  | { kind: "locked" }
+  | {
+      kind: "signatures_incomplete";
+      reason: "not_frozen" | "no_crew" | "unsigned";
+      crewTotal: number;
+      signed: number;
+    }
+  | { kind: "review_conflict"; current: string }
+  | { kind: "conflict" };
+
+/** Rantai `cause` drizzle/pg untuk deteksi error trigger DB (P0001). */
+function hazidErrorChain(err: unknown): any[] {
+  const chain: any[] = [];
+  let current: any = err;
+  for (let depth = 0; current && depth < 8; depth += 1) {
+    chain.push(current);
+    current = current.cause;
+  }
+  return chain;
+}
+
+function isHazidLockedError(err: unknown): boolean {
+  return hazidErrorChain(err).some(
+    (e) =>
+      e?.code === "P0001" &&
+      String(e?.message ?? "").toLowerCase().includes("locked"),
+  );
+}
+
+function isHazidStaleError(err: unknown): boolean {
+  return hazidErrorChain(err).some(
+    (e) =>
+      e?.code === "P0001" &&
+      String(e?.message ?? "").toLowerCase().includes("changed"),
+  );
+}
+
+/**
+ * PATCH HIRA dengan kontrak SA-0025 §5:
+ * - Field server-managed (`HAZID_MANAGED_FIELDS`) → `invalid_fields` (400).
+ * - `reviewNote` tanpa `reviewStatus`, atau `reviewStatus` + field lain →
+ *   `invalid_fields` (400). Aksi review HANYA review.
+ * - Review: matrix `reviewStatus`; `→ approved` wajib frozen + crew > 0 +
+ *   semua signed (409 `signatures_incomplete` + reason). `from === to` →
+ *   no-op tanpa audit. Transisi sah → side-effect server + 1 audit `review`.
+ *   Review BOLEH saat `locked` (bukan perubahan isi, D5).
+ * - Non-review: konten saat `locked` → `locked` (409). `locked` berubah →
+ *   `lockedAt`/`lockedByTenantUserId` server + audit `lock`/`unlock`.
+ * - Error trigger DB P0001 locked → `locked`; stale → `conflict`.
+ */
+export async function patchHazardAssessmentRow(
+  entity: EntityDef,
+  principal: Principal,
+  id: string,
+  body: Record<string, unknown>,
+): Promise<HazidPatchOutcome> {
+  try {
+    const managed = HAZID_MANAGED_FIELDS.filter((k) => k in body);
+    if (managed.length > 0) return { kind: "invalid_fields", fields: [...managed] };
+    if ("reviewNote" in body && !("reviewStatus" in body)) {
+      return { kind: "invalid_fields", fields: ["reviewNote"] };
+    }
+
+    const idCol = rawColumn(entity.table, "id");
+    const reviewStatusCol = rawColumn(entity.table, "reviewStatus");
+    const lockedCol = rawColumn(entity.table, "locked");
+    if (!idCol || !reviewStatusCol) return { kind: "not_found" };
+    const where = and(eq(idCol, id), tenantFilter(entity, principal), deletedFilter(entity));
+    const db: AnyDb = getDb();
+
+    // --- Jalur review: hanya `reviewStatus` (+ `reviewNote` opsional). ---
+    if ("reviewStatus" in body) {
+      const extra = Object.keys(body).filter(
+        (k) => k !== "reviewStatus" && k !== "reviewNote",
+      );
+      if (extra.length > 0) return { kind: "invalid_fields", fields: extra };
+      const toRaw = body.reviewStatus;
+      if (typeof toRaw !== "string" || !isHazidReviewStatus(toRaw)) {
+        return { kind: "invalid_fields", fields: ["reviewStatus"] };
+      }
+      const to = toRaw;
+      return await db.transaction(async (tx: AnyDb) => {
+        const [parent] = await tx
+          .select()
+          .from(entity.table)
+          .where(where)
+          .limit(1)
+          .for("update");
+        if (!parent) return { kind: "not_found" } as HazidPatchOutcome;
+        const from = String(parent.reviewStatus ?? "pending");
+        // No-op idempotent: TANPA audit, TANPA side-effect (matrix `=`).
+        if (from === to) return { kind: "ok", row: safeRow(parent) };
+
+        if (to === "approved") {
+          const sigRows = await tx
+            .select({
+              signatureAttachmentId: hazidSignatureTable.signatureAttachmentId,
+            })
+            .from(hazidSignatureTable)
+            .where(
+              and(
+                eq(hazidSignatureTable.tenantId, parent.tenantId),
+                eq(hazidSignatureTable.assessmentId, id),
+                eq(hazidSignatureTable.revision, parent.signingRevision),
+              ),
+            );
+          const crewTotal = sigRows.length;
+          const signed = sigRows.filter((r: any) => r.signatureAttachmentId).length;
+          const check = checkApprove({
+            frozen: Boolean(parent.signingFrozenAt),
+            crewTotal,
+            signed,
+          });
+          if (!check.ok) {
+            return {
+              kind: "signatures_incomplete",
+              reason: check.reason,
+              crewTotal: check.crewTotal,
+              signed: check.signed,
+            } as HazidPatchOutcome;
+          }
+        }
+
+        const [row] = await tx
+          .update(entity.table)
+          .set({
+            reviewStatus: to,
+            reviewedAt: new Date(),
+            reviewedByTenantUserId: await resolveActorTenantUserId(
+              tx,
+              principal,
+              parent.tenantId,
+            ),
+            reviewNote: typeof body.reviewNote === "string" ? body.reviewNote : null,
+          })
+          .where(and(where, eq(reviewStatusCol, from))) // CAS: hanya bila masih `from`
+          .returning();
+        if (!row) {
+          const [latest] = await tx.select().from(entity.table).where(where).limit(1);
+          if (!latest) return { kind: "not_found" } as HazidPatchOutcome;
+          const actual = String(latest.reviewStatus);
+          if (actual === to) return { kind: "ok", row: safeRow(latest) }; // sudah dilakukan request lain
+          return { kind: "review_conflict", current: actual } as HazidPatchOutcome;
+        }
+        await tx.insert(auditLogTable).values({
+          tenantId: row.tenantId,
+          actorUserId: principal.kind === "session" ? principal.session.userId : null,
+          entityType: "hazid_assessment",
+          entityId: id,
+          action: "review",
+          summary: `HIRA review: ${from} -> ${to}`,
+          before: { reviewStatus: from },
+          after: { reviewStatus: to },
+          metadata: { principal: principal.kind },
+        });
+        return { kind: "ok", row: safeRow(row) } as HazidPatchOutcome;
+      });
+    }
+
+    // --- Jalur non-review: hormati `locked`, audit lock/unlock. ---
+    const [current] = await db.select().from(entity.table).where(where).limit(1);
+    if (!current) return { kind: "not_found" };
+    const lockAllowedKeys = new Set(["inProgress", "locked", "updatedAt"]);
+    const hasContentBeyondLock = Object.keys(body).some(
+      (k) => !lockAllowedKeys.has(k),
+    );
+    if (current.locked && hasContentBeyondLock) return { kind: "locked" };
+
+    const lockChanges =
+      "locked" in body && Boolean(body.locked) !== Boolean(current.locked);
+    if (!lockChanges) {
+      const row = await patchEntityRow(entity, principal, id, body);
+      return row ? { kind: "ok", row } : { kind: "not_found" };
+    }
+
+    const toLocked = Boolean(body.locked);
+    return await db.transaction(async (tx: AnyDb) => {
+      const [parent] = await tx
+        .select()
+        .from(entity.table)
+        .where(where)
+        .limit(1)
+        .for("update");
+      if (!parent) return { kind: "not_found" } as HazidPatchOutcome;
+      if (parent.locked && hasContentBeyondLock) {
+        return { kind: "locked" } as HazidPatchOutcome;
+      }
+      const fromLocked = Boolean(parent.locked);
+      const lockedAt = toLocked ? new Date() : null;
+      const [row] = await tx
+        .update(entity.table)
+        .set({
+          ...writableValues(entity, body, [...HAZID_MANAGED_FIELDS]),
+          locked: toLocked,
+          lockedAt,
+          lockedByTenantUserId: toLocked
+            ? await resolveActorTenantUserId(tx, principal, parent.tenantId)
+            : null,
+          updatedAt: new Date(),
+        })
+        .where(lockedCol ? and(where, eq(lockedCol, fromLocked)) : where)
+        .returning();
+      if (!row) {
+        const [latest] = await tx.select().from(entity.table).where(where).limit(1);
+        if (!latest) return { kind: "not_found" } as HazidPatchOutcome;
+        if (Boolean(latest.locked) === toLocked) {
+          return { kind: "ok", row: safeRow(latest) }; // request lain sudah mengubah
+        }
+        return { kind: "conflict" } as HazidPatchOutcome;
+      }
+      await tx.insert(auditLogTable).values({
+        tenantId: row.tenantId,
+        actorUserId: principal.kind === "session" ? principal.session.userId : null,
+        entityType: "hazid_assessment",
+        entityId: id,
+        action: toLocked ? "lock" : "unlock",
+        summary: toLocked ? "Assessment locked" : "Assessment unlocked",
+        before: { locked: fromLocked },
+        after: { locked: toLocked },
+        metadata: { principal: principal.kind },
+      });
+      return { kind: "ok", row: safeRow(row) } as HazidPatchOutcome;
+    });
+  } catch (err) {
+    if (isHazidLockedError(err)) return { kind: "locked" };
+    if (isHazidStaleError(err)) return { kind: "conflict" };
+    throw err;
+  }
 }
 
 /** Soft-delete bila kolom `deletedAt` ada. */

@@ -127,6 +127,15 @@ export async function getR2Object(key: string): Promise<{ body: Uint8Array; cont
   }
 }
 
+/** Kompensasi upload yatim (mis. transaksi DB gagal). Best effort, tanpa secret di log. */
+export async function deleteR2Object(key: string): Promise<void> {
+  try {
+    await fetch(presignR2("DELETE", key, 60), { method: "DELETE" });
+  } catch {
+    /* best effort */
+  }
+}
+
 export function r2Key(prefix: string, fileName: string): string {
   const safeName = fileName.replace(/[^A-Za-z0-9._-]/g, "_").slice(-120);
   const stamp = Date.now().toString(36);

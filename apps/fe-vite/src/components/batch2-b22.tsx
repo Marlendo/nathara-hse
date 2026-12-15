@@ -10,6 +10,7 @@ import { Link, useParams, useSearch } from "@tanstack/react-router";
 import { apiFetch } from "../lib/api";
 import { listEntity, type EntityPage } from "../lib/data";
 import { DetailExport, ListExport } from "./batch2-b26";
+import { SignaturePad } from "./signature-pad";
 import { HseCreateModal } from "./hse-create-modal";
 import { HseSubNavTabs as SubNav } from "./hse-module-tabs";
 
@@ -31,6 +32,7 @@ type Roster = {
   signed: number;
   revision: number;
   locked: boolean;
+  frozen: boolean;
   page: number;
   perPage: number;
 };
@@ -95,6 +97,8 @@ function useDetail(entity: string, id: string) {
 
 function useSignatures(id: string) {
   const [roster, setRoster] = useState<Roster | null>(null);
+  const [nonce, setNonce] = useState(0);
+  const reload = useCallback(() => setNonce((n) => n + 1), []);
   useEffect(() => {
     let active = true;
     void apiFetch<Roster>(`/hazard-assessments/${id}/signatures`).then(({ data }) => {
@@ -103,8 +107,8 @@ function useSignatures(id: string) {
     return () => {
       active = false;
     };
-  }, [id]);
-  return roster;
+  }, [id, nonce]);
+  return { roster, reload };
 }
 
 async function mutate(
@@ -115,7 +119,18 @@ async function mutate(
 ) {
   return apiFetch<{
     data: Row;
-    error?: { code?: string; message?: string; details?: { allowed?: string[] } };
+    error?: {
+      code?: string;
+      message?: string;
+      details?: {
+        allowed?: string[];
+        reason?: string;
+        crewTotal?: number;
+        signed?: number;
+        fields?: string[];
+        current?: string;
+      };
+    };
   }>(id ? `/${entity}/${id}` : `/${entity}`, {
     method,
     body: JSON.stringify(body),
@@ -327,7 +342,7 @@ function DomainListPage({ spec }: { spec: ListSpec }) {
 }
 
 /* ------------------------------ detail page ------------------------------- */
-type WorkflowAction = { to: string; label: string; confirm?: string };
+type WorkflowAction = { to: string; label: string; confirm?: string; notePrompt?: string };
 
 function DomainDetailPage({
   entity,
@@ -335,6 +350,7 @@ function DomainDetailPage({
   title,
   fields,
   workflow,
+  externalReloadNonce,
 }: {
   entity: string;
   basePath: string;
@@ -345,6 +361,7 @@ function DomainDetailPage({
     statuses?: readonly string[];
     actions?: Record<string, readonly WorkflowAction[]>;
   };
+  externalReloadNonce?: number;
 }) {
   const params = useParams({ strict: false }) as { id?: string };
   const id = params.id ?? "";
@@ -352,23 +369,39 @@ function DomainDetailPage({
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
 
-  async function transition(status: string) {
+  // SA-HSE-0025: muat ulang detail setelah aksi tanda tangan di panel roster.
+  useEffect(() => {
+    if (externalReloadNonce) reload();
+  }, [externalReloadNonce, reload]);
+
+  async function transition(status: string, note?: string) {
     setBusy(true);
     setMessage("");
-    const result = await mutate(entity, id, { [workflow?.field ?? "status"]: status });
+    const result = await mutate(entity, id, {
+      [workflow?.field ?? "status"]: status,
+      ...(note !== undefined ? { reviewNote: note } : {}),
+    });
     setBusy(false);
     if (result.ok) {
       setMessage(`Status → ${status}`);
       reload();
       return;
     }
-    // SA-HSE-0024: tampilkan pesan server (mis. 409 invalid_transition)
-    // beserta transisi yang diizinkan bila server mengirimkannya.
+    // SA-HSE-0024/0025: tampilkan pesan server (mis. 409 invalid_transition /
+    // signatures_incomplete) beserta details bila server mengirimkannya.
     const serverError = result.data?.error;
     const allowed = serverError?.details?.allowed;
+    const details = serverError?.details;
+    const extra = details?.reason
+      ? ` (reason: ${details.reason}, signed ${details.signed ?? "?"}/${details.crewTotal ?? "?"})`
+      : details?.fields && details.fields.length > 0
+        ? ` (${details.fields.join(", ")})`
+        : details?.current
+          ? ` (sekarang: ${details.current})`
+          : "";
     setMessage(
       serverError?.message
-        ? `${serverError.message}${allowed && allowed.length > 0 ? ` (allowed: ${allowed.join(", ")})` : ""}`
+        ? `${serverError.message}${allowed && allowed.length > 0 ? ` (allowed: ${allowed.join(", ")})` : ""}${extra}`
         : "Gagal mengubah status.",
     );
   }
@@ -399,6 +432,12 @@ function DomainDetailPage({
                       disabled={busy}
                       onClick={() => {
                         if (action.confirm && !window.confirm(action.confirm)) return;
+                        if (action.notePrompt) {
+                          const note = window.prompt(action.notePrompt);
+                          if (note === null) return;
+                          void transition(action.to, note);
+                          return;
+                        }
                         void transition(action.to);
                       }}
                     >
@@ -479,13 +518,133 @@ function DomainReportPage({ spec }: { spec: ReportSpec }) {
 }
 
 /* ----------------------------- signature pages ---------------------------- */
-function SignatureRosterPage({ id }: { id: string }) {
-  const roster = useSignatures(id);
+type PickerOption = { value: string; label: string; hint?: string };
+
+/**
+ * SA-HSE-0025 Step 2 — panel tanda tangan HIRA:
+ * tambah roster (A) → mulai tanda tangan / freeze (B) → tanda tangan per
+ * baris (C). Tombol hanya tampil sesuai status (`frozen`/`locked`/signed);
+ * pesan error server (409 dsb) selalu ditampilkan.
+ */
+function SignatureRosterPage({ id, onChanged }: { id: string; onChanged?: () => void }) {
+  const { roster, reload } = useSignatures(id);
+  const [notice, setNotice] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [query, setQuery] = useState("");
+  const [options, setOptions] = useState<PickerOption[]>([]);
+  const [externalName, setExternalName] = useState("");
+  const [signingRow, setSigningRow] = useState<RosterRow | null>(null);
+  const [signError, setSignError] = useState<string | null>(null);
+  const [signingSaving, setSigningSaving] = useState(false);
+
+  const frozen = Boolean(roster?.frozen);
+  const locked = Boolean(roster?.locked);
+  const canAdd = Boolean(roster) && !frozen && !locked;
+  const canStart = canAdd && (roster?.crewTotal ?? 0) > 0;
+
+  function clearMessages() {
+    setNotice("");
+    setError("");
+  }
+
+  async function searchPeople() {
+    clearMessages();
+    const result = await apiFetch<{ options: PickerOption[]; hasMore: boolean }>(
+      `/picker-options?lookup=people&query=${encodeURIComponent(query.trim())}`,
+    );
+    if (!result.ok) {
+      setError("Gagal mencari penandatangan.");
+      return;
+    }
+    setOptions(result.data?.options ?? []);
+  }
+
+  async function addCrew(body: Record<string, unknown>, successText: string) {
+    setBusy(true);
+    clearMessages();
+    const result = await apiFetch<{ error?: { message?: string } }>(
+      `/hazard-assessments/${id}/signatures`,
+      { method: "POST", body: JSON.stringify(body) },
+    );
+    setBusy(false);
+    if (!result.ok) {
+      setError(result.data?.error?.message ?? "Gagal menambah penandatangan.");
+      return;
+    }
+    setNotice(successText);
+    setOptions([]);
+    reload();
+  }
+
+  function addExternal() {
+    const name = externalName.trim();
+    if (!name) return;
+    setExternalName("");
+    void addCrew({ externalNames: [name] }, "Penandatangan tamu ditambahkan.");
+  }
+
+  async function startSigning() {
+    if (
+      !window.confirm(
+        "Mulai pengumpulan tanda tangan? Roster tidak bisa diubah setelah ini; perubahan isi akan membuat revisi baru.",
+      )
+    ) {
+      return;
+    }
+    setBusy(true);
+    clearMessages();
+    const result = await apiFetch<{ error?: { message?: string } }>(
+      `/hazard-assessments/${id}/signing/start`,
+      { method: "POST", body: JSON.stringify({}) },
+    );
+    setBusy(false);
+    if (!result.ok) {
+      setError(result.data?.error?.message ?? "Gagal memulai pengumpulan tanda tangan.");
+      return;
+    }
+    setNotice("Pengumpulan tanda tangan dimulai.");
+    reload();
+    onChanged?.();
+  }
+
+  async function saveSignature(ink: string) {
+    if (!signingRow || !roster) return;
+    setSigningSaving(true);
+    setSignError(null);
+    const result = await apiFetch<{ error?: { message?: string } }>(
+      `/hazard-assessments/${id}/signatures/${signingRow.id}/sign`,
+      {
+        method: "POST",
+        body: JSON.stringify({ revision: roster.revision, ink, reviewed: true }),
+      },
+    );
+    setSigningSaving(false);
+    if (!result.ok) {
+      setSignError(result.data?.error?.message ?? "Gagal menyimpan tanda tangan.");
+      return;
+    }
+    setSigningRow(null);
+    setNotice("Tanda tangan tersimpan.");
+    reload();
+    onChanged?.();
+  }
+
   return (
     <div className="mx-auto max-w-4xl space-y-4">
       <PageHead title="Crew signatures" actions={<Link to={`/hazard-assessments/${id}` as never} className="btn">Back to assessment</Link>} />
-      <section className="card">
-        <p className="muted">Revision {roster ? roster.revision : EMPTY} · {roster ? `${roster.signed}/${roster.crewTotal} signed` : EMPTY}</p>
+      <section className="card space-y-3">
+        <p className="muted">
+          Revision {roster ? roster.revision : EMPTY} · {roster ? `${roster.signed}/${roster.crewTotal} signed` : EMPTY}
+          {frozen && <StatusBadge value="Frozen" />}
+          {locked && <StatusBadge value="Locked" />}
+        </p>
+        {notice && <Notice>{notice}</Notice>}
+        {error && (
+          <p role="alert" className="text-sm font-medium text-red-700 dark:text-red-300">
+            {error}
+          </p>
+        )}
         {!roster ? <Notice>Memuat…</Notice> : roster.rows.length === 0 ? <Notice>Tidak ada data.</Notice> : (
           <ul className="divide-y">
             {roster.rows.map((row) => (
@@ -493,11 +652,97 @@ function SignatureRosterPage({ id }: { id: string }) {
                 <span className="font-medium">{row.name}</span>
                 <StatusBadge value={row.signedAt ? "Signed" : row.requestedAt ? "Requested" : "Pending"} />
                 {row.active ? null : <span className="muted">Inactive</span>}
+                {frozen && !row.signedAt && row.active && !locked && (
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={busy}
+                    onClick={() => {
+                      setSignError(null);
+                      setSigningRow(row);
+                    }}
+                  >
+                    Tanda tangan
+                  </button>
+                )}
               </li>
             ))}
           </ul>
         )}
+        {canAdd && (
+          <div className="space-y-2 border-t pt-3">
+            <h3 className="font-semibold">Tambah penandatangan</h3>
+            <div className="flex flex-wrap gap-2">
+              <input
+                type="search"
+                className="rounded-md border px-3 py-2"
+                placeholder="Cari nama pekerja…"
+                aria-label="Cari nama pekerja"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") void searchPeople();
+                }}
+              />
+              <button type="button" className="btn" disabled={busy || !query.trim()} onClick={() => void searchPeople()}>
+                Cari
+              </button>
+            </div>
+            {options.length > 0 && (
+              <ul className="divide-y">
+                {options.map((option) => (
+                  <li key={option.value} className="flex items-center justify-between gap-3 py-2">
+                    <span>
+                      {option.label}
+                      {option.hint ? <span className="muted"> · {option.hint}</span> : null}
+                    </span>
+                    <button
+                      type="button"
+                      className="btn"
+                      disabled={busy}
+                      onClick={() => void addCrew({ personIds: [option.value] }, "Penandatangan ditambahkan.")}
+                    >
+                      Tambah
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <div className="flex flex-wrap gap-2">
+              <input
+                type="text"
+                className="rounded-md border px-3 py-2"
+                placeholder="Nama tamu (eksternal)"
+                aria-label="Nama tamu"
+                value={externalName}
+                onChange={(event) => setExternalName(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") addExternal();
+                }}
+              />
+              <button type="button" className="btn" disabled={busy || !externalName.trim()} onClick={addExternal}>
+                Tambah tamu
+              </button>
+            </div>
+          </div>
+        )}
+        {canStart && (
+          <div className="border-t pt-3">
+            <button type="button" className="btn" disabled={busy} onClick={() => void startSigning()}>
+              Mulai tanda tangan
+            </button>
+          </div>
+        )}
       </section>
+      {signingRow && roster && (
+        <SignaturePad
+          title={`Tanda tangan — ${signingRow.name}`}
+          saving={signingSaving}
+          error={signError}
+          onCancel={() => setSigningRow(null)}
+          onSave={(ink) => void saveSignature(ink)}
+        />
+      )}
     </div>
   );
 }
@@ -692,18 +937,39 @@ export function HazardAssessmentsPage() {
   }} />;
 }
 
+/** SA-HSE-0025 Step 2 — aksi review HIRA per status (matrix §2). */
+const HAZID_REVIEW_ACTIONS: Record<string, readonly WorkflowAction[]> = {
+  pending: [
+    { to: "approved", label: "Setujui", confirm: "Setujui penilaian ini? Semua penandatangan harus sudah tanda tangan." },
+    { to: "rejected", label: "Tolak", notePrompt: "Alasan penolakan (opsional):" },
+  ],
+  approved: [
+    { to: "pending", label: "Tarik persetujuan", confirm: "Tarik persetujuan dan kembalikan ke menunggu?" },
+    { to: "rejected", label: "Tolak", notePrompt: "Alasan penolakan (opsional):" },
+  ],
+  rejected: [
+    { to: "pending", label: "Buka lagi tinjauan" },
+    { to: "approved", label: "Setujui", confirm: "Setujui penilaian ini? Semua penandatangan harus sudah tanda tangan." },
+  ],
+};
+
 export function HazardAssessmentDetailPage() {
   const params = useParams({ strict: false }) as { id?: string };
+  const [detailNonce, setDetailNonce] = useState(0);
   return (
     <div className="space-y-5">
       <DomainDetailPage
         entity="hazard-assessments" basePath="/hazard-assessments" title="Hazard assessment"
         fields={["reference", "jobScope", "occurredAt", "locationOnSite", "reviewStatus", "signingRevision", "locked"]}
-        workflow={{ field: "reviewStatus", statuses: HAZID_STATUSES.filter((s) => s !== "all") }}
+        workflow={{ field: "reviewStatus", actions: HAZID_REVIEW_ACTIONS }}
+        externalReloadNonce={detailNonce}
       />
       <section className="card space-y-3">
         <h2 className="text-lg font-semibold">Signatures</h2>
-        <SignatureRosterPage id={str(params.id)} />
+        <SignatureRosterPage
+          id={str(params.id)}
+          onChanged={() => setDetailNonce((n) => n + 1)}
+        />
       </section>
     </div>
   );

@@ -19,6 +19,7 @@ import {
   listEntityRows,
   parseEntityQuery,
   patchEntityRow,
+  patchHazardAssessmentRow,
   publicApiEntity,
   transitionIncidentRow,
 } from "../../lib/entity-registry";
@@ -197,6 +198,60 @@ entityRoutes.patch("/:entity/:id", denyNonHseSession, requirePrincipal, csrfGuar
             );
           }
           return { status: 200, body: { entity: params.data.entity, data: outcome.row } };
+        }
+        // SA-HSE-0025 Step 2 — matrix reviewStatus HIRA + field terkelola
+        // server (400) + konten saat locked (409) + audit lock/unlock.
+        // Kontrak PATCH tetap; hanya pengetatan makna field HIRA.
+        if (params.data.entity === "hazard-assessments") {
+          const outcome = await patchHazardAssessmentRow(
+            entity,
+            g.principal,
+            params.data.id,
+            body.data as Record<string, unknown>,
+          );
+          switch (outcome.kind) {
+            case "not_found":
+              throw new ApiWriteError(404, "not_found", "Record tidak ditemukan");
+            case "invalid_fields":
+              throw new ApiWriteError(
+                400,
+                "invalid_request",
+                `Field dikelola server: ${outcome.fields.join(", ")}`,
+                { fields: outcome.fields },
+              );
+            case "locked":
+              throw new ApiWriteError(
+                409,
+                "locked",
+                "Penilaian terkunci. Buka kunci dulu untuk mengubah isi.",
+              );
+            case "signatures_incomplete":
+              throw new ApiWriteError(
+                409,
+                "signatures_incomplete",
+                "Penilaian belum bisa disetujui: tanda tangan belum lengkap.",
+                {
+                  reason: outcome.reason,
+                  crewTotal: outcome.crewTotal,
+                  signed: outcome.signed,
+                },
+              );
+            case "review_conflict":
+              throw new ApiWriteError(
+                409,
+                "invalid_transition",
+                `Status tinjauan sudah berubah (sekarang: ${outcome.current}).`,
+                { current: outcome.current },
+              );
+            case "conflict":
+              throw new ApiWriteError(
+                409,
+                "conflict",
+                "Data berubah bersamaan; muat ulang dan coba lagi.",
+              );
+            case "ok":
+              return { status: 200, body: { entity: params.data.entity, data: outcome.row } };
+          }
         }
         // Selain itu: jalur generik lama (patchEntityRow) TIDAK berubah.
         const data = await patchEntityRow(entity, g.principal, params.data.id, body.data as Record<string, unknown>);

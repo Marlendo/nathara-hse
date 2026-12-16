@@ -37,6 +37,7 @@ import {
 import { getDb } from "./db";
 import {
   allowedIncidentTransitions,
+  incidentReference,
   type IncidentStatus,
 } from "./incident-workflow";
 import {
@@ -294,6 +295,12 @@ export async function insertEntityRow(
   // bila klien tidak mengirimnya (form FE hanya title/description/dueOn).
   if (entity.key === "corrective-actions" && !values.reference) {
     values.reference = capaReference(new Date(), randomUUID());
+  }
+  // SA-HSE-0027 P1-ADM-1 — `incidents.reference` NOT NULL tanpa default.
+  // Server yang menghasilkan `INC-<tahun>-<8hex>`; nilai kiriman klien
+  // diabaikan (sama seperti jalur G1). Kontrak body tidak berubah.
+  if (entity.key === "incidents") {
+    values.reference = incidentReference(new Date(), randomUUID());
   }
   const [row] = await db.insert(entity.table).values(values).returning();
   return safeRow(row);

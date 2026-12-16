@@ -561,6 +561,57 @@ describe("P1-NA-2 insiden non-admin (D-N1 A, D-N3 B, D-N6 A, D-N7 A, D-N8 A, D-N
   });
 });
 
+/**
+ * SA-HSE-0027 P1-ADM-1 — create insiden A1 (`POST /v1/incidents`) harus
+ * mengisi `reference` NOT NULL di server memakai helper `incidentReference`
+ * (pola `INC-<tahun>-<8hex>`), tanpa mengubah jalur G1 dan kontrak body.
+ */
+describe("P1-ADM-1 create insiden A1 — reference server", () => {
+  test("admin/HSE create lengkap → 201 + reference server + tenant dari sesi", async () => {
+    resetAll();
+    const before = state.incidents.length;
+    const r = await req("POST", "/v1/incidents", validIncident, ADMIN_COOKIE);
+    expect(r.status).toBe(201);
+    expect(r.json.entity).toBe("incidents");
+    expect(/^INC-\d{4}-[0-9A-F]{8}$/.test(String(r.json.data.reference))).toBe(true);
+    expect(r.json.data.tenantId).toBe(TENANT_ID);
+    expect(r.json.data.title).toBe(validIncident.title);
+    expect(r.json.data.type).toBe(validIncident.type);
+    expect(r.json.data.severity).toBe(validIncident.severity);
+    // `status` default 'reported' berasal dari DB (fake DB tidak menerapkan
+    // default), jadi tidak di-assert di sini — yang diuji: reference server.
+    expect(String(r.json.data.occurredAt)).toBe(validIncident.occurredAt);
+    expect(state.incidents).toHaveLength(before + 1);
+  });
+
+  test("client mengirim reference → diabaikan, server tetap yang mengisi", async () => {
+    resetAll();
+    const r = await req("POST", "/v1/incidents", {
+      ...validIncident,
+      reference: "INC-PALSU-9999",
+    }, ADMIN_COOKIE);
+    expect(r.status).toBe(201);
+    expect(r.json.data.reference).not.toBe("INC-PALSU-9999");
+    expect(/^INC-\d{4}-[0-9A-F]{8}$/.test(String(r.json.data.reference))).toBe(true);
+    const stored = state.incidents.find((row) => row.id === r.json.data.id);
+    expect(stored?.reference).toBe(r.json.data.reference);
+  });
+
+  test("G1 non-admin tidak berubah: reference server + client reference tetap 400", async () => {
+    resetAll();
+    const ok = await req("POST", "/v1/general/incidents", validIncident);
+    expect(ok.status).toBe(201);
+    expect(/^INC-\d{4}-[0-9A-F]{8}$/.test(String(ok.json.data.reference))).toBe(true);
+
+    const forged = await req("POST", "/v1/general/incidents", {
+      ...validIncident,
+      reference: "INC-X",
+    });
+    expect(forged.status).toBe(400);
+    expect(forged.json.error.details.issues).toContain("reference");
+  });
+});
+
 describe("P1-NA-3 HIRA crew (D-N1 B, D-N5 B)", () => {
   test("daftar hanya assessment berisi signature saya; detail tanpa signature saya → 404", async () => {
     resetAll();

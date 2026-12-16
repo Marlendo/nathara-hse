@@ -4,22 +4,45 @@
  * Default-deny: G1 = sesi+sub+email (TANPA peran) + permission MINIMAL.
  * SETIAP query dipaksa `milik-sendiri` di BE (tenant + owner), termasuk bila
  * FE tidak mengirim `?scope=mine`. `?scope=all` ditolak 403. Tidak ada
- * mutasi, ekspor, lampiran, atau akses ke entitas tanpa kolom pemilik.
+ * ekspor, lampiran, atau akses ke entitas tanpa kolom pemilik.
+ *
+ * SA-HSE-0027 P1-NA — mutasi/baca detail G1 milik-sendiri di file ini
+ * (insiden pelapor, HIRA crew, CAPA owner) dengan kepemilikan di SQL.
+ * Guard A1 (`admin`+`HSE`) TIDAK dilonggarkan; sesi admin/HSE DITOLAK di
+ * rute non-admin baru ini (D-N12 B). Data orang lain → 404 (D-N6 A);
+ * 403 hanya untuk mapping/role. Field server-managed ditolak 400.
  */
+import { randomUUID } from "node:crypto";
 import { Hono } from "hono";
-import { and, count, eq } from "drizzle-orm";
+import { and, count, desc, eq, ilike, inArray, isNull, or } from "drizzle-orm";
+import { z } from "zod";
 import * as schema from "@beaconhs/db/schema";
+import { auditReject } from "../../lib/audit";
+import { HSE_REQUIRED_ROLE, HSE_REQUIRED_SCOPE } from "../../lib/config";
 import { getDb } from "../../lib/db";
 import { apiError, apiHeaders } from "../../lib/http";
 import { MINE_SPECS, mineWhere, type MineContext, type MineSpec } from "../../lib/general-scope";
 import { parseEntityQuery, safeRow } from "../../lib/entity-registry";
+import { incidentReference, isIncidentStatus } from "../../lib/incident-workflow";
+import { ApiWriteError } from "../../lib/idempotency";
 import {
+  csrfGuard,
   generalTenantUserFor,
   hasPermission,
   requireGeneralPrincipal,
   type GeneralPrincipal,
+  type Principal,
   type PrincipalEnv,
 } from "../../lib/principal";
+import { r2Configured } from "../../lib/r2";
+import { SignatureInkError, decodeSignatureDataUrl } from "../../lib/signature-ink";
+import {
+  CA_STATUSES,
+  INCIDENT_SEVERITIES,
+  INCIDENT_TYPES,
+  signatureSignBody,
+} from "../../schemas/batch2";
+import { signSignatureRow } from "./hazard-signatures";
 
 export const generalRoutes = new Hono<PrincipalEnv>();
 
@@ -155,3 +178,1033 @@ generalRoutes.get("/search", requireGeneralPrincipal, async (c) => {
   apiHeaders(c, principal);
   return c.json({ q, groups });
 });
+
+/* ============================================================================
+ * SA-HSE-0027 §8.2 P1-NA-1..4 — jalur non-admin G1 (`/workspace`).
+ * Keputusan PM: D-N1 A/B, D-N2 A (mapping oleh admin, banner bila kosong),
+ * D-N3 B, D-N4 A, D-N5 B, D-N6 A, D-N7 A, D-N8 A, D-N11 B, D-N12 B.
+ * Kepemilikan ditegakkan di SQL (`WHERE tenant + owner`); body klien tidak
+ * pernah dipercaya untuk tenant/owner/reference/status awal.
+ * ========================================================================== */
+
+const incidentsTable: any = (schema as any).incidents;
+const capaTable: any = (schema as any).correctiveActions;
+const assessmentTable: any = (schema as any).hazidAssessments;
+const signatureTable: any = (schema as any).hazidAssessmentSignatures;
+const assessmentHazardsTable: any = (schema as any).hazidAssessmentHazards;
+const assessmentTasksTable: any = (schema as any).hazidAssessmentTasks;
+const assessmentPpeTable: any = (schema as any).hazidAssessmentPPE;
+const assessmentQuestionsTable: any = (schema as any).hazidAssessmentQuestions;
+const signingRoundsTable: any = (schema as any).hazidSigningRounds;
+const peopleTable: any = (schema as any).people;
+const tenantUsersTable: any = (schema as any).tenantUsers;
+const auditLogTable: any = (schema as any).auditLog;
+
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const NO_PERSON_ID = "00000000-0000-0000-0000-000000000000";
+
+type MyContext = {
+  tenantId: string;
+  tenantUserId: string;
+  userId: string;
+  personIds: string[];
+};
+
+type MappingResolution =
+  | { status: "active"; ctx: MyContext }
+  | { status: "inactive" | "unmapped"; ctx: null; personIds: string[] };
+
+/** D-N12 B — sesi admin/HSE tidak memakai rute non-admin (403 jelas). */
+function isAdminHseSession(principal: GeneralPrincipal): boolean {
+  return (
+    principal.session.role === HSE_REQUIRED_ROLE &&
+    principal.session.scope === HSE_REQUIRED_SCOPE
+  );
+}
+
+/**
+ * Mapping identitas milik saya (D-N2 A): baris `tenant_users` AKTIF dikelola
+ * admin; rantai crew `people.userId = users.id` (D-N1). Tanpa mapping →
+ * fail-closed (banner di FE), TANPA auto-provision dan TANPA eskalasi role.
+ */
+async function resolveMyMapping(principal: GeneralPrincipal): Promise<MappingResolution> {
+  const db: any = getDb();
+  const userId = principal.session.userId;
+  const rows = await db
+    .select()
+    .from(tenantUsersTable)
+    .where(eq(tenantUsersTable.userId, userId))
+    .limit(10);
+  const active = (rows as any[]).find(
+    (r) => r.status === "active" && !r.removedAt,
+  );
+  if (!active) {
+    return {
+      status: rows.length > 0 ? "inactive" : "unmapped",
+      ctx: null,
+      personIds: [],
+    };
+  }
+  const peopleRows = await db
+    .select({ id: peopleTable.id })
+    .from(peopleTable)
+    .where(
+      and(
+        eq(peopleTable.tenantId, active.tenantId),
+        eq(peopleTable.userId, userId),
+        isNull(peopleTable.deletedAt),
+      ),
+    )
+    .limit(200);
+  return {
+    status: "active",
+    ctx: {
+      tenantId: String(active.tenantId),
+      tenantUserId: String(active.id),
+      userId,
+      personIds: peopleRows.map((r: any) => String(r.id)),
+    },
+  };
+}
+
+/** Pagar rute non-admin: admin/HSE → 403; permission tutup → 403; mapping → 403. */
+async function requireMyContext(
+  c: Parameters<typeof apiError>[0],
+  principal: GeneralPrincipal,
+  permission: string,
+): Promise<MyContext | Response> {
+  if (isAdminHseSession(principal)) {
+    auditReject("general-nonadmin", { reason: "admin-session" });
+    return apiError(
+      c,
+      403,
+      "forbidden",
+      "Akun admin/HSE menggunakan modul admin, bukan ruang kerja non-admin.",
+      { reason: "admin_use_a1" },
+    );
+  }
+  if (!hasPermission(principal, permission)) return rejectScope(c);
+  const mapping = await resolveMyMapping(principal);
+  if (!mapping.ctx) {
+    auditReject("general-nonadmin", { reason: `mapping-${mapping.status}` });
+    return apiError(
+      c,
+      403,
+      "forbidden",
+      mapping.status === "inactive"
+        ? "Keanggotaan Anda di organisasi HSE tidak aktif. Hubungi admin HSE."
+        : "Akun Anda belum terhubung ke organisasi HSE. Hubungi admin HSE.",
+      { reason: mapping.status === "inactive" ? "mapping_inactive" : "mapping_missing" },
+    );
+  }
+  return mapping.ctx;
+}
+
+function notFoundMine(c: Parameters<typeof apiError>[0]) {
+  return apiError(c, 404, "not_found", "Data tidak ditemukan.");
+}
+
+/** Nama field dari issue zod — `unrecognized_keys` (strictObject) di `keys`. */
+function zodIssues(error: z.ZodError): string[] {
+  const out: string[] = [];
+  for (const issue of error.issues) {
+    const keys = (issue as unknown as { keys?: string[] }).keys;
+    if (keys?.length) out.push(...keys);
+    else out.push(issue.path.join(".") || "(body)");
+  }
+  return out;
+}
+
+function invalidBody(c: Parameters<typeof apiError>[0], issues: string[]) {
+  return apiError(c, 400, "invalid_request", "Body tidak valid.", {
+    issues: issues.slice(0, 20),
+  });
+}
+
+function failMine(c: Parameters<typeof apiError>[0], err: unknown) {
+  if (err instanceof ApiWriteError) {
+    return apiError(c, err.status, err.code, err.message, err.details);
+  }
+  auditReject("general-nonadmin-error", {
+    reason: err instanceof Error ? err.name : "unknown",
+  });
+  return apiError(c, 500, "internal", "Gagal memproses permintaan.");
+}
+
+/** D-N3 B — investigasi/rootCause insiden hanya tampil setelah `closed`. */
+function projectIncident(row: Record<string, unknown>): Record<string, unknown> {
+  const out = safeRow(row);
+  delete out.flowExecutionKey;
+  if (out.status !== "closed") {
+    delete out.rootCause;
+    delete out.contributingFactors;
+    delete out.assignedInvestigatorTenantUserId;
+  }
+  return out;
+}
+
+async function auditMine(
+  tx: any,
+  ctx: MyContext,
+  entityType: string,
+  entityId: string,
+  action: string,
+  summary: string,
+  before: Record<string, unknown> | null,
+  after: Record<string, unknown> | null,
+) {
+  await tx.insert(auditLogTable).values({
+    tenantId: ctx.tenantId,
+    actorUserId: ctx.userId,
+    entityType,
+    entityId,
+    action,
+    summary,
+    before,
+    after,
+    metadata: { principal: "generalSession" },
+  });
+}
+
+/* ---------------- P1-NA-1 — status mapping saya --------------------------- */
+
+/** GET /v1/general/me/mapping — banner FE bila `mapped:false` (D-N2 A). */
+generalRoutes.get("/me/mapping", requireGeneralPrincipal, async (c) => {
+  const principal = c.get("principal") as GeneralPrincipal;
+  if (isAdminHseSession(principal)) {
+    auditReject("general-nonadmin", { reason: "admin-session" });
+    return apiError(
+      c,
+      403,
+      "forbidden",
+      "Akun admin/HSE menggunakan modul admin, bukan ruang kerja non-admin.",
+      { reason: "admin_use_a1" },
+    );
+  }
+  const mapping = await resolveMyMapping(principal);
+  apiHeaders(c, principal);
+  if (!mapping.ctx) {
+    return c.json({
+      tenantUserId: null,
+      personId: null,
+      personIds: [],
+      mapped: false,
+      status: mapping.status,
+    });
+  }
+  return c.json({
+    tenantUserId: mapping.ctx.tenantUserId,
+    personId: mapping.ctx.personIds[0] ?? null,
+    personIds: mapping.ctx.personIds,
+    mapped: true,
+    status: "active",
+  });
+});
+
+/* ---------------- P1-NA-2 — insiden milik pelapor ------------------------- */
+
+const incidentCreateBody = z.strictObject({
+  type: z.enum(INCIDENT_TYPES),
+  severity: z.enum(INCIDENT_SEVERITIES),
+  title: z.string().trim().min(1).max(240),
+  occurredAt: z.coerce.date(),
+  description: z.string().max(5000).nullish(),
+  location: z.string().max(500).nullish(),
+});
+
+const incidentPatchBody = z
+  .strictObject({
+    type: z.enum(INCIDENT_TYPES).optional(),
+    severity: z.enum(INCIDENT_SEVERITIES).optional(),
+    title: z.string().trim().min(1).max(240).optional(),
+    occurredAt: z.coerce.date().optional(),
+    description: z.string().max(5000).nullish(),
+    location: z.string().max(500).nullish(),
+  })
+  .refine((v) => Object.keys(v).length > 0, { message: "Body kosong" });
+
+function ownIncidentWhere(ctx: MyContext, id?: string, status?: string) {
+  const filters: any[] = [
+    eq(incidentsTable.tenantId, ctx.tenantId),
+    eq(incidentsTable.reportedByTenantUserId, ctx.tenantUserId),
+    isNull(incidentsTable.deletedAt),
+  ];
+  if (id) filters.push(eq(incidentsTable.id, id));
+  if (status) filters.push(eq(incidentsTable.status, status));
+  return and(...filters);
+}
+
+/** POST /v1/general/incidents — owner + reference + status oleh server (D-N7 A). */
+generalRoutes.post(
+  "/incidents",
+  requireGeneralPrincipal,
+  csrfGuard,
+  async (c) => {
+    try {
+      const principal = c.get("principal") as GeneralPrincipal;
+      const checked = await requireMyContext(c, principal, "incident.report.own");
+      if (checked instanceof Response) return checked;
+      const ctx = checked;
+      const body = incidentCreateBody.safeParse(await c.req.json().catch(() => null));
+      if (!body.success) {
+        return invalidBody(
+          c,
+          zodIssues(body.error),
+        );
+      }
+      const db: any = getDb();
+      const now = new Date();
+      const row = await db.transaction(async (tx: any) => {
+        const [created] = await tx
+          .insert(incidentsTable)
+          .values({
+            tenantId: ctx.tenantId,
+            reference: incidentReference(now, randomUUID()),
+            type: body.data.type,
+            severity: body.data.severity,
+            status: "reported",
+            title: body.data.title,
+            description: body.data.description ?? null,
+            occurredAt: body.data.occurredAt,
+            reportedAt: now,
+            location: body.data.location ?? null,
+            reportedByTenantUserId: ctx.tenantUserId,
+          })
+          .returning();
+        await auditMine(tx, ctx, "incident", String(created.id), "create", "Incident reported", null, {
+          status: "reported",
+        });
+        return created;
+      });
+      apiHeaders(c, principal);
+      return c.json({ entity: "incidents", data: projectIncident(row) }, 201);
+    } catch (err) {
+      return failMine(c, err);
+    }
+  },
+);
+
+/** GET /v1/general/incidents — hanya milik saya (+ filter `status` server). */
+generalRoutes.get("/incidents", requireGeneralPrincipal, async (c) => {
+  try {
+    const principal = c.get("principal") as GeneralPrincipal;
+    const checked = await requireMyContext(c, principal, "entity.read.mine");
+    if (checked instanceof Response) return checked;
+    const ctx = checked;
+    const status = c.req.query("status");
+    if (status && !isIncidentStatus(status)) {
+      return invalidBody(c, ["status"]);
+    }
+    const query = parseEntityQuery(c.req.query() as Record<string, string>);
+    const filters: any[] = [ownIncidentWhere(ctx, undefined, status ?? undefined)];
+    if (query.q) {
+      filters.push(
+        or(
+          ilike(incidentsTable.reference, `%${query.q}%`),
+          ilike(incidentsTable.title, `%${query.q}%`),
+        ),
+      );
+    }
+    const where = and(...filters);
+    const db: any = getDb();
+    const [rows, totals] = await Promise.all([
+      db
+        .select()
+        .from(incidentsTable)
+        .where(where)
+        .orderBy(desc(incidentsTable.createdAt))
+        .limit(query.limit)
+        .offset(query.offset),
+      db.select({ c: count() }).from(incidentsTable).where(where),
+    ]);
+    apiHeaders(c, principal);
+    return c.json({
+      entity: "incidents",
+      data: rows.map(projectIncident),
+      total: Number(totals[0]?.c ?? 0),
+      limit: query.limit,
+      offset: query.offset,
+    });
+  } catch (err) {
+    return failMine(c, err);
+  }
+});
+
+/** GET /v1/general/incidents/:id — milik orang lain → 404 (D-N6 A). */
+generalRoutes.get("/incidents/:id", requireGeneralPrincipal, async (c) => {
+  try {
+    const principal = c.get("principal") as GeneralPrincipal;
+    const checked = await requireMyContext(c, principal, "entity.read.mine");
+    if (checked instanceof Response) return checked;
+    const ctx = checked;
+    const id = c.req.param("id");
+    if (!UUID_RE.test(id)) return notFoundMine(c);
+    const db: any = getDb();
+    const [row] = await db
+      .select()
+      .from(incidentsTable)
+      .where(ownIncidentWhere(ctx, id))
+      .limit(1);
+    if (!row) return notFoundMine(c);
+    apiHeaders(c, principal);
+    return c.json({ entity: "incidents", data: projectIncident(row) });
+  } catch (err) {
+    return failMine(c, err);
+  }
+});
+
+/** PATCH /v1/general/incidents/:id — edit terbatas selama `reported` (D-N8 A). */
+generalRoutes.patch(
+  "/incidents/:id",
+  requireGeneralPrincipal,
+  csrfGuard,
+  async (c) => {
+    try {
+      const principal = c.get("principal") as GeneralPrincipal;
+      const checked = await requireMyContext(c, principal, "incident.update.own");
+      if (checked instanceof Response) return checked;
+      const ctx = checked;
+      const id = c.req.param("id");
+      if (!UUID_RE.test(id)) return notFoundMine(c);
+      const body = incidentPatchBody.safeParse(await c.req.json().catch(() => null));
+      if (!body.success) {
+        return invalidBody(
+          c,
+          zodIssues(body.error),
+        );
+      }
+      const db: any = getDb();
+      const where = ownIncidentWhere(ctx, id);
+      const row = await db.transaction(async (tx: any) => {
+        const [current] = await tx
+          .select()
+          .from(incidentsTable)
+          .where(where)
+          .limit(1)
+          .for("update");
+        if (!current) return null;
+        if (String(current.status) !== "reported") {
+          throw new ApiWriteError(
+            409,
+            "invalid_transition",
+            "Laporan hanya bisa diubah selama berstatus dilaporkan (reported).",
+            { from: String(current.status), allowed: ["reported"] },
+          );
+        }
+        const values: Record<string, unknown> = { updatedAt: new Date() };
+        for (const [key, value] of Object.entries(body.data)) {
+          if (value !== undefined) values[key] = value;
+        }
+        const [updated] = await tx
+          .update(incidentsTable)
+          .set(values)
+          .where(where)
+          .returning();
+        if (!updated) return null;
+        await auditMine(tx, ctx, "incident", id, "update", "Incident updated by reporter", null, null);
+        return updated;
+      });
+      if (!row) return notFoundMine(c);
+      apiHeaders(c, principal);
+      return c.json({ entity: "incidents", data: projectIncident(row) });
+    } catch (err) {
+      return failMine(c, err);
+    }
+  },
+);
+
+/** DELETE /v1/general/incidents/:id — batalkan laporan sendiri selama `reported` (D-N8 A). */
+generalRoutes.delete(
+  "/incidents/:id",
+  requireGeneralPrincipal,
+  csrfGuard,
+  async (c) => {
+    try {
+      const principal = c.get("principal") as GeneralPrincipal;
+      const checked = await requireMyContext(c, principal, "incident.update.own");
+      if (checked instanceof Response) return checked;
+      const ctx = checked;
+      const id = c.req.param("id");
+      if (!UUID_RE.test(id)) return notFoundMine(c);
+      const db: any = getDb();
+      const where = ownIncidentWhere(ctx, id);
+      const row = await db.transaction(async (tx: any) => {
+        const [current] = await tx
+          .select()
+          .from(incidentsTable)
+          .where(where)
+          .limit(1)
+          .for("update");
+        if (!current) return null;
+        if (String(current.status) !== "reported") {
+          throw new ApiWriteError(
+            409,
+            "invalid_transition",
+            "Laporan hanya bisa dibatalkan selama berstatus dilaporkan (reported).",
+            { from: String(current.status), allowed: ["reported"] },
+          );
+        }
+        const [updated] = await tx
+          .update(incidentsTable)
+          .set({ deletedAt: new Date(), updatedAt: new Date() })
+          .where(where)
+          .returning({ id: incidentsTable.id });
+        if (!updated) return null;
+        await auditMine(tx, ctx, "incident", id, "delete", "Incident cancelled by reporter", null, null);
+        return updated;
+      });
+      if (!row) return notFoundMine(c);
+      apiHeaders(c, principal);
+      return c.json({ entity: "incidents", data: { id, deleted: true } });
+    } catch (err) {
+      return failMine(c, err);
+    }
+  },
+);
+
+/* ---------------- P1-NA-3 — HIRA crew penandatangan ----------------------- */
+
+const NO_PEOPLE = [NO_PERSON_ID];
+
+function ownSignatureIds(ctx: MyContext): string[] {
+  return ctx.personIds.length ? ctx.personIds : NO_PEOPLE;
+}
+
+/** Baris signature revisi aktif yang memuat `personId` saya (rantai D-N1). */
+async function mySignaturesFor(ctx: MyContext, assessmentId?: string) {
+  const db: any = getDb();
+  const filters: any[] = [
+    eq(signatureTable.tenantId, ctx.tenantId),
+    inArray(signatureTable.personId, ownSignatureIds(ctx)),
+  ];
+  if (assessmentId) filters.push(eq(signatureTable.assessmentId, assessmentId));
+  return db.select().from(signatureTable).where(and(...filters)).limit(200);
+}
+
+function hiraListItem(
+  assessment: Record<string, unknown>,
+  mine: Record<string, unknown>,
+  roster: Array<Record<string, unknown>>,
+) {
+  const revision = Number(assessment.signingRevision ?? mine.revision ?? 1);
+  const active = roster.filter((r) => Number(r.revision) === revision);
+  return {
+    id: String(assessment.id),
+    reference: assessment.reference ?? null,
+    jobScope: assessment.jobScope ?? null,
+    occurredAt: assessment.occurredAt ?? null,
+    locationOnSite: assessment.locationOnSite ?? null,
+    reviewStatus: assessment.reviewStatus ?? null,
+    signingRevision: revision,
+    signingFrozenAt: assessment.signingFrozenAt ?? null,
+    locked: Boolean(assessment.locked),
+    mySignature: {
+      id: String(mine.id),
+      signedAt: mine.signedAt ?? null,
+      revision: Number(mine.revision ?? revision),
+    },
+    crewTotal: active.length,
+    signed: active.filter((r) => r.signatureAttachmentId).length,
+  };
+}
+
+/** GET /v1/general/hira — assessment yang roster-nya memuat signature saya. */
+generalRoutes.get("/hira", requireGeneralPrincipal, async (c) => {
+  try {
+    const principal = c.get("principal") as GeneralPrincipal;
+    const checked = await requireMyContext(c, principal, "hira.read.own");
+    if (checked instanceof Response) return checked;
+    const ctx = checked;
+    if (!ctx.personIds.length) {
+      apiHeaders(c, principal);
+      return c.json({ entity: "hazard-assessments", data: [], total: 0 });
+    }
+    const mine = await mySignaturesFor(ctx);
+    const byAssessment = new Map<string, Record<string, unknown>>();
+    for (const row of mine as Array<Record<string, unknown>>) {
+      const key = String(row.assessmentId);
+      const prev = byAssessment.get(key);
+      // Utamakan baris belum ditandatangani agar tombol tanda tangan tampil.
+      if (!prev || (prev.signatureAttachmentId && !row.signatureAttachmentId)) {
+        byAssessment.set(key, row);
+      }
+    }
+    const assessmentIds = [...byAssessment.keys()];
+    if (!assessmentIds.length) {
+      apiHeaders(c, principal);
+      return c.json({ entity: "hazard-assessments", data: [], total: 0 });
+    }
+    const db: any = getDb();
+    const assessments = await db
+      .select()
+      .from(assessmentTable)
+      .where(
+        and(
+          eq(assessmentTable.tenantId, ctx.tenantId),
+          inArray(assessmentTable.id, assessmentIds),
+          isNull(assessmentTable.deletedAt),
+        ),
+      )
+      .limit(200);
+    const data: unknown[] = [];
+    for (const assessment of assessments as Array<Record<string, unknown>>) {
+      const roster = await db
+        .select()
+        .from(signatureTable)
+        .where(
+          and(
+            eq(signatureTable.tenantId, ctx.tenantId),
+            eq(signatureTable.assessmentId, assessment.id),
+          ),
+        )
+        .limit(300);
+      data.push(
+        hiraListItem(
+          assessment,
+          byAssessment.get(String(assessment.id))!,
+          roster as Array<Record<string, unknown>>,
+        ),
+      );
+    }
+    apiHeaders(c, principal);
+    return c.json({ entity: "hazard-assessments", data, total: data.length });
+  } catch (err) {
+    return failMine(c, err);
+  }
+});
+
+/** Nama roster minimal (tanpa email/ink/capability orang lain). */
+function rosterName(row: Record<string, unknown>, peopleById: Map<string, any>): string {
+  if (typeof row.signerName === "string" && row.signerName.trim()) return row.signerName;
+  const person = row.personId ? peopleById.get(String(row.personId)) : undefined;
+  const full = person
+    ? [person.firstName, person.lastName].filter(Boolean).join(" ").trim()
+    : "";
+  if (full) return full;
+  if (typeof row.externalName === "string" && row.externalName.trim()) return row.externalName;
+  return "Penandatangan";
+}
+
+/**
+ * GET /v1/general/hira/:assessmentId — header + konten revisi read-only
+ * (D-N5 B) + roster minimal. Tanpa signature saya → 404.
+ */
+generalRoutes.get("/hira/:assessmentId", requireGeneralPrincipal, async (c) => {
+  try {
+    const principal = c.get("principal") as GeneralPrincipal;
+    const checked = await requireMyContext(c, principal, "hira.read.own");
+    if (checked instanceof Response) return checked;
+    const ctx = checked;
+    const assessmentId = c.req.param("assessmentId");
+    if (!UUID_RE.test(assessmentId) || !ctx.personIds.length) return notFoundMine(c);
+    const mine = (await mySignaturesFor(ctx, assessmentId)) as Array<
+      Record<string, unknown>
+    >;
+    if (!mine.length) return notFoundMine(c);
+    const db: any = getDb();
+    const [assessment] = await db
+      .select()
+      .from(assessmentTable)
+      .where(
+        and(
+          eq(assessmentTable.tenantId, ctx.tenantId),
+          eq(assessmentTable.id, assessmentId),
+          isNull(assessmentTable.deletedAt),
+        ),
+      )
+      .limit(1);
+    if (!assessment) return notFoundMine(c);
+    const revision = Number(assessment.signingRevision ?? 1);
+    const activeMine =
+      mine.find((r) => Number(r.revision) === revision) ?? mine[0]!;
+    const roster = (await db
+      .select()
+      .from(signatureTable)
+      .where(
+        and(
+          eq(signatureTable.tenantId, ctx.tenantId),
+          eq(signatureTable.assessmentId, assessmentId),
+          eq(signatureTable.revision, revision),
+        ),
+      )
+      .limit(300)) as Array<Record<string, unknown>>;
+    const peopleRows = (await db
+      .select()
+      .from(peopleTable)
+      .where(
+        and(
+          eq(peopleTable.tenantId, ctx.tenantId),
+          inArray(
+            peopleTable.id,
+            roster
+              .map((r) => r.personId)
+              .filter(Boolean)
+              .map(String),
+          ),
+        ),
+      )
+      .limit(300)) as Array<Record<string, unknown>>;
+    const peopleById = new Map(peopleRows.map((p) => [String(p.id), p]));
+    const byAssessment = (table: any) =>
+      db
+        .select()
+        .from(table)
+        .where(
+          and(
+            eq(table.tenantId, ctx.tenantId),
+            eq(table.assessmentId, assessmentId),
+          ),
+        )
+        .limit(300);
+    const [hazards, tasks, ppe, questions] = await Promise.all([
+      byAssessment(assessmentHazardsTable),
+      byAssessment(assessmentTasksTable),
+      byAssessment(assessmentPpeTable),
+      byAssessment(assessmentQuestionsTable),
+    ]);
+    const [round] = await db
+      .select()
+      .from(signingRoundsTable)
+      .where(
+        and(
+          eq(signingRoundsTable.tenantId, ctx.tenantId),
+          eq(signingRoundsTable.assessmentId, assessmentId),
+          eq(signingRoundsTable.revision, revision),
+        ),
+      )
+      .limit(1);
+    apiHeaders(c, principal);
+    return c.json({
+      entity: "hazard-assessments",
+      data: {
+        assessment: safeRow(assessment),
+        signingRevision: revision,
+        frozen: Boolean(assessment.signingFrozenAt),
+        snapshot: round?.snapshot ?? null,
+        hazards: (hazards as Array<Record<string, unknown>>).map(safeRow),
+        tasks: (tasks as Array<Record<string, unknown>>).map(safeRow),
+        ppe: (ppe as Array<Record<string, unknown>>).map(safeRow),
+        questions: (questions as Array<Record<string, unknown>>).map(safeRow),
+        roster: roster.map((r) => ({
+          id: String(r.id),
+          name: rosterName(r, peopleById),
+          signedAt: r.signedAt ?? null,
+          isMine: String(r.id) === String(activeMine.id),
+        })),
+        mySignature: {
+          id: String(activeMine.id),
+          revision: Number(activeMine.revision ?? revision),
+          signedAt: activeMine.signedAt ?? null,
+        },
+        crewTotal: roster.length,
+        signed: roster.filter((r) => r.signatureAttachmentId).length,
+      },
+    });
+  } catch (err) {
+    return failMine(c, err);
+  }
+});
+
+/**
+ * POST /v1/general/hira/signatures/:signatureId/sign — hanya signature saya
+ * (kepemilikan di SQL, orang lain → 404). Eksekusi tanda tangan memakai
+ * `signSignatureRow` A1 yang sama (R2 + CAS + audit) tanpa permission A1.
+ */
+generalRoutes.post(
+  "/hira/signatures/:signatureId/sign",
+  requireGeneralPrincipal,
+  csrfGuard,
+  async (c) => {
+    try {
+      const principal = c.get("principal") as GeneralPrincipal;
+      const checked = await requireMyContext(c, principal, "hira.sign.own");
+      if (checked instanceof Response) return checked;
+      const ctx = checked;
+      const signatureId = c.req.param("signatureId");
+      if (!UUID_RE.test(signatureId) || !ctx.personIds.length) return notFoundMine(c);
+      const body = signatureSignBody.safeParse(await c.req.json().catch(() => null));
+      if (!body.success) {
+        return invalidBody(
+          c,
+          zodIssues(body.error),
+        );
+      }
+      const db: any = getDb();
+      const [slot] = await db
+        .select()
+        .from(signatureTable)
+        .where(
+          and(
+            eq(signatureTable.tenantId, ctx.tenantId),
+            eq(signatureTable.id, signatureId),
+            inArray(signatureTable.personId, ownSignatureIds(ctx)),
+          ),
+        )
+        .limit(1);
+      if (!slot) return notFoundMine(c);
+      if (slot.requestExpiresAt && new Date(slot.requestExpiresAt).getTime() <= Date.now()) {
+        return apiError(c, 409, "request_expired", "Permintaan tanda tangan sudah kedaluwarsa.");
+      }
+      if (!r2Configured()) {
+        return apiError(c, 503, "unavailable", "Penyimpanan R2 belum dikonfigurasi.");
+      }
+      let decoded;
+      try {
+        decoded = decodeSignatureDataUrl(body.data.ink);
+      } catch (err) {
+        if (err instanceof SignatureInkError) {
+          return apiError(c, err.code === "ink_too_large" ? 413 : 400, err.code, err.message);
+        }
+        throw err;
+      }
+      const sessionPrincipal: Principal = {
+        kind: "session",
+        session: principal.session,
+        permissions: ["*"],
+        tenantId: null,
+        rateLimitHeaders: principal.rateLimitHeaders,
+      };
+      const result = await signSignatureRow(
+        ctx.tenantId,
+        sessionPrincipal,
+        String(slot.assessmentId),
+        signatureId,
+        decoded,
+        body.data.revision,
+      );
+      apiHeaders(c, principal);
+      return c.json(result.body, result.status as never);
+    } catch (err) {
+      return failMine(c, err);
+    }
+  },
+);
+
+/* ---------------- P1-NA-4 — CAPA milik owner ------------------------------ */
+
+/** Subset transisi owner non-admin (D-N4 A: verify/close tetap admin/HSE). */
+const OWNER_CAPA_TRANSITIONS: Record<string, readonly string[]> = {
+  open: ["in_progress"],
+  in_progress: ["pending_verification"],
+};
+
+const capaPatchBody = z
+  .strictObject({
+    status: z.enum(CA_STATUSES).optional(),
+    actionTaken: z.string().max(5000).nullish(),
+    verificationNotes: z.string().max(5000).nullish(),
+  })
+  .refine((v) => Object.keys(v).length > 0, { message: "Body kosong" });
+
+function ownCapaWhere(ctx: MyContext, id?: string) {
+  const filters: any[] = [
+    eq(capaTable.tenantId, ctx.tenantId),
+    eq(capaTable.ownerTenantUserId, ctx.tenantUserId),
+    isNull(capaTable.deletedAt),
+  ];
+  if (id) filters.push(eq(capaTable.id, id));
+  return and(...filters);
+}
+
+/** GET /v1/general/capa — CAPA milik saya sebagai owner. */
+generalRoutes.get("/capa", requireGeneralPrincipal, async (c) => {
+  try {
+    const principal = c.get("principal") as GeneralPrincipal;
+    const checked = await requireMyContext(c, principal, "entity.read.mine");
+    if (checked instanceof Response) return checked;
+    const ctx = checked;
+    const query = parseEntityQuery(c.req.query() as Record<string, string>);
+    const filters: any[] = [ownCapaWhere(ctx)];
+    if (query.q) {
+      filters.push(
+        or(
+          ilike(capaTable.reference, `%${query.q}%`),
+          ilike(capaTable.title, `%${query.q}%`),
+        ),
+      );
+    }
+    const where = and(...filters);
+    const db: any = getDb();
+    const [rows, totals] = await Promise.all([
+      db
+        .select()
+        .from(capaTable)
+        .where(where)
+        .orderBy(desc(capaTable.createdAt))
+        .limit(query.limit)
+        .offset(query.offset),
+      db.select({ c: count() }).from(capaTable).where(where),
+    ]);
+    apiHeaders(c, principal);
+    return c.json({
+      entity: "corrective-actions",
+      data: rows.map(safeRow),
+      total: Number(totals[0]?.c ?? 0),
+      limit: query.limit,
+      offset: query.offset,
+    });
+  } catch (err) {
+    return failMine(c, err);
+  }
+});
+
+/** GET /v1/general/capa/:id — milik orang lain → 404 (D-N6 A). */
+generalRoutes.get("/capa/:id", requireGeneralPrincipal, async (c) => {
+  try {
+    const principal = c.get("principal") as GeneralPrincipal;
+    const checked = await requireMyContext(c, principal, "entity.read.mine");
+    if (checked instanceof Response) return checked;
+    const ctx = checked;
+    const id = c.req.param("id");
+    if (!UUID_RE.test(id)) return notFoundMine(c);
+    const db: any = getDb();
+    const [row] = await db
+      .select()
+      .from(capaTable)
+      .where(ownCapaWhere(ctx, id))
+      .limit(1);
+    if (!row) return notFoundMine(c);
+    apiHeaders(c, principal);
+    return c.json({ entity: "corrective-actions", data: safeRow(row) });
+  } catch (err) {
+    return failMine(c, err);
+  }
+});
+
+/**
+ * PATCH /v1/general/capa/:id — progres owner saja:
+ * `open→in_progress`, `in_progress→pending_verification` (+ catatan),
+ * `actionTaken` tanpa ubah status. `closed`/`cancelled`/reopen → 403.
+ */
+generalRoutes.patch(
+  "/capa/:id",
+  requireGeneralPrincipal,
+  csrfGuard,
+  async (c) => {
+    try {
+      const principal = c.get("principal") as GeneralPrincipal;
+      const checked = await requireMyContext(c, principal, "capa.update.own");
+      if (checked instanceof Response) return checked;
+      const ctx = checked;
+      const id = c.req.param("id");
+      if (!UUID_RE.test(id)) return notFoundMine(c);
+      const body = capaPatchBody.safeParse(await c.req.json().catch(() => null));
+      if (!body.success) {
+        return invalidBody(
+          c,
+          zodIssues(body.error),
+        );
+      }
+      const to = body.data.status;
+      if (to === "closed" || to === "cancelled") {
+        return apiError(
+          c,
+          403,
+          "forbidden",
+          "Penutupan dan pembatalan CAPA dilakukan admin/HSE.",
+          { reason: "admin_only_status" },
+        );
+      }
+      const db: any = getDb();
+      const where = ownCapaWhere(ctx, id);
+      const row = await db.transaction(async (tx: any) => {
+        const [current] = await tx
+          .select()
+          .from(capaTable)
+          .where(where)
+          .limit(1)
+          .for("update");
+        if (!current) return null;
+        const from = String(current.status);
+        const values: Record<string, unknown> = { updatedAt: new Date() };
+        if (body.data.actionTaken !== undefined) values.actionTaken = body.data.actionTaken;
+        if (body.data.verificationNotes !== undefined) {
+          values.verificationNotes = body.data.verificationNotes;
+        }
+        if (to === undefined || to === from) {
+          // Update progres tanpa transisi: hanya saat masih dikerjakan owner.
+          if (from !== "open" && from !== "in_progress") {
+            throw new ApiWriteError(
+              409,
+              "invalid_transition",
+              "CAPA tidak bisa diperbarui pada status ini.",
+              { from, allowed: OWNER_CAPA_TRANSITIONS[from] ?? [] },
+            );
+          }
+          if (to === undefined && body.data.verificationNotes !== undefined && from === "open") {
+            // Catatan verifikasi hanya masuk saat kirim verifikasi.
+            throw new ApiWriteError(
+              400,
+              "invalid_request",
+              "Catatan verifikasi hanya bisa diisi saat mengirim verifikasi.",
+              { issues: ["verificationNotes"] },
+            );
+          }
+        } else {
+          const allowed = OWNER_CAPA_TRANSITIONS[from] ?? [];
+          if (to === "open") {
+            throw new ApiWriteError(
+              403,
+              "forbidden",
+              "Pembukaan kembali CAPA dilakukan admin/HSE.",
+              { reason: "admin_only_status" },
+            );
+          }
+          if (!allowed.includes(to)) {
+            throw new ApiWriteError(
+              409,
+              "invalid_transition",
+              `Transisi status tidak diizinkan: ${from} -> ${to}.`,
+              { from, to, allowed },
+            );
+          }
+          values.status = to;
+        }
+        const casWhere =
+          values.status !== undefined
+            ? and(where, eq(capaTable.status, from))
+            : where;
+        const [updated] = await tx
+          .update(capaTable)
+          .set(values)
+          .where(casWhere)
+          .returning();
+        if (!updated) {
+          const [latest] = await tx
+            .select()
+            .from(capaTable)
+            .where(where)
+            .limit(1);
+          if (!latest) return null;
+          const actual = String(latest.status);
+          if (values.status !== undefined && actual === values.status) return latest;
+          throw new ApiWriteError(
+            409,
+            "invalid_transition",
+            "Status CAPA sudah berubah; muat ulang.",
+            { from: actual, allowed: OWNER_CAPA_TRANSITIONS[actual] ?? [] },
+          );
+        }
+        await auditMine(
+          tx,
+          ctx,
+          "corrective_action",
+          id,
+          values.status !== undefined ? "status_change" : "update",
+          values.status !== undefined
+            ? `corrective action status: ${from} -> ${String(values.status)}`
+            : "corrective action progress updated",
+          values.status !== undefined ? { status: from } : null,
+          values.status !== undefined ? { status: String(values.status) } : null,
+        );
+        return updated;
+      });
+      if (!row) return notFoundMine(c);
+      apiHeaders(c, principal);
+      return c.json({ entity: "corrective-actions", data: safeRow(row) });
+    } catch (err) {
+      return failMine(c, err);
+    }
+  },
+);

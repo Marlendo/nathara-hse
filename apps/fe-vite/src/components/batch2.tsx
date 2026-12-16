@@ -853,6 +853,22 @@ export function DashboardPage() {
         {CUSTOMIZE_LINK}
       </HseHero>
       <div className="hse-content">
+        {/* SA-HSE-0027 P1-NA — tautan `/workspace` khusus non-admin di bawah ini. */}
+        <HseSection id="hse-workspace" eyebrow="Ruang kerja" title="Ruang kerja saya">
+          <div className="hse-svc-grid">
+            <Link to="/workspace" className="hse-svc-card" data-role={role}>
+              <span className="hse-svc-icon" aria-hidden="true">
+                ⚠
+              </span>
+              <span className="hse-svc-name">Ruang kerja saya</span>
+              <span className="hse-svc-desc">
+                Lapor insiden, tanda tangan HIRA, dan kerjakan CAPA yang ditugaskan kepada Anda.
+              </span>
+              <span className="hse-link">Buka →</span>
+            </Link>
+          </div>
+        </HseSection>
+
         <HseSection id="hse-ringkasan" eyebrow="Ringkasan" title="Ringkasan saya">
           <HseNotice
             loading={data.loading}

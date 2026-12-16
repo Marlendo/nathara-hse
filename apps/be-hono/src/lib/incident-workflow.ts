@@ -28,3 +28,11 @@ export function isIncidentStatus(value: string): value is IncidentStatus {
 export function allowedIncidentTransitions(from: string): readonly IncidentStatus[] {
   return isIncidentStatus(from) ? INCIDENT_TRANSITIONS[from] : [];
 }
+
+/**
+ * SA-HSE-0027 P1-NA-2 / D-N7 A — referensi insiden dibuat server
+ * `INC-<tahun>-<8 hex>` (pola sama seperti `capaReference` SA-0026).
+ */
+export function incidentReference(now: Date, entropy: string): string {
+  return `INC-${now.getFullYear()}-${entropy.replace(/-/g, "").slice(0, 8).toUpperCase()}`;
+}

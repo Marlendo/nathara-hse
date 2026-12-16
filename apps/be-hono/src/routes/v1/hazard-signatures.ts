@@ -476,7 +476,7 @@ async function startSigning(tenantId: string, principal: Principal, id: string) 
  * (best effort). CAS `signature_attachment_id IS NULL` menjamin baris
  * signed TIDAK pernah ditimpa di revisi yang sama.
  */
-async function signSignatureRow(
+export async function signSignatureRow(
   tenantId: string,
   principal: Principal,
   id: string,

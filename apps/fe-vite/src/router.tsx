@@ -33,6 +33,8 @@ import {
   DashboardPage,
   SearchPage,
 } from "./components/batch2";
+// SA-HSE-0027 P1-NA — ruang kerja non-admin (D-N11 B: `/workspace`).
+import { WorkspacePage } from "./components/workspace";
 // B2-2 — 32 halaman incidents + corrective-actions + hazard-assessments.
 import {
   CorrectiveActionDetailPage,
@@ -417,6 +419,13 @@ const searchRoute = createRoute({
   path: "/search",
   component: SearchPage,
 });
+/* SA-HSE-0027 — `/workspace` non-admin di bawah generalLayout (G1);
+ * guard sejati tetap BE (`/v1/general/*` milik-sendiri + 403 admin D-N12). */
+const workspaceRoute = createRoute({
+  getParentRoute: () => generalLayout,
+  path: "/workspace",
+  component: WorkspacePage,
+});
 /* SA-HSE-0021 — `/my` + 9 anak DIHAPUS total; URL lama → 404 ramah root. */
 
 /* ---------------- B2-2 — incidents (7 rute, URL identik) ---------------- */
@@ -690,6 +699,7 @@ const routeTree = rootRoute.addChildren([
     dashboardRoute,
     dashboardCustomizeRoute,
     searchRoute,
+    workspaceRoute,
     notificationsRoute,
     notificationPreferencesRoute,
     feedRoute,

@@ -56,6 +56,13 @@ export const GENERAL_PERMISSIONS = [
   "notification.read.own",
   "search.read.mine",
   "entity.read.mine",
+  // SA-HSE-0027 §6.5 — mutasi G1 milik-sendiri (daftar tutup, sesi umum saja;
+  // guard A1 admin/HSE TIDAK berubah dan tetap menolak jalur ini di handler).
+  "incident.report.own",
+  "incident.update.own",
+  "hira.read.own",
+  "hira.sign.own",
+  "capa.update.own",
 ] as const;
 
 export type Principal = SessionPrincipal | ApiKeyPrincipal | GeneralPrincipal;

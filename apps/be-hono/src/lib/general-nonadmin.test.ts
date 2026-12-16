@@ -1,0 +1,648 @@
+/**
+ * SA-HSE-0027 P1-NA — integrasi HTTP mock `app.request` jalur non-admin G1
+ * (tanpa DB sungguhan): layer `./db` diganti DB palsu in-memory yang meniru
+ * query drizzle untuk tenantUsers/people/incidents/correctiveActions/
+ * hazidAssessments/signatures/auditLog/attachments. R2 di-stub via fetch.
+ * Matriks: §6.6 SA-0027 (404 orang lain, 400 server-managed, anon 401,
+ * admin/HSE 403 di rute non-admin D-N12, tanda tangan crew sendiri,
+ * transisi CAPA owner saja D-N4).
+ * Jalankan: `bun test apps/be-hono/src/lib/general-nonadmin.test.ts`
+ */
+import { describe, expect, mock, test } from "bun:test";
+import {
+  attachments,
+  auditLog,
+  correctiveActions,
+  hazidAssessmentHazards,
+  hazidAssessmentPPE,
+  hazidAssessmentQuestions,
+  hazidAssessmentSignatures,
+  hazidAssessmentTasks,
+  hazidAssessments,
+  hazidSigningRounds,
+  incidents,
+  people,
+  tenantUsers,
+} from "@beaconhs/db/schema";
+import { createSsoSessionCookie } from "./session";
+
+// Env uji lokal (nilai palsu khusus test, BUKAN secret produksi).
+process.env.APP_URL = "http://localhost:4000";
+process.env.HSE_APP_SECRET = `test-${"x".repeat(48)}`;
+process.env.SSO_AUTHORIZATION_URL = "https://sso.example.test/authorize";
+process.env.SSO_TOKEN_URL = "https://sso.example.test/token";
+process.env.SUPABASE_ANON_KEY = "test-anon-key-bukan-asli";
+process.env.R2_ENDPOINT = "https://r2.example.test";
+process.env.R2_ACCESS_KEY_ID = "test-access-bukan-asli";
+process.env.R2_SECRET_ACCESS_KEY = "test-secret-bukan-asli";
+process.env.R2_BUCKET = "nathara-hse";
+
+const TENANT_ID = "22222222-2222-4222-8222-222222222222";
+const OWNER_TU = "33333333-3333-4333-8333-333333333333";
+const OTHER_TU = "44444444-4444-4444-8444-444444444444";
+const OWNER_USER = "user-owner-1";
+const OTHER_USER = "user-other-1";
+const ADMIN_USER = "user-admin-uji-1";
+const NOMAP_USER = "user-nomapping-1";
+const PERSON_OWNER = "55555555-5555-4555-8555-555555555555";
+const PERSON_OTHER = "66666666-6666-4666-8666-666666666666";
+const ASSESSMENT_ID = "77777777-7777-4777-8777-777777777777";
+const ASSESSMENT2_ID = "88888888-8888-4888-8888-888888888888";
+const INCIDENT_ID = "99999999-9999-4999-8999-999999999999";
+const CAPA_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const PNG_1X1 =
+  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+
+type Row = Record<string, any>;
+
+const state: {
+  incidents: Row[];
+  capas: Row[];
+  assessments: Row[];
+  signatures: Row[];
+  people: Row[];
+  tenantUsers: Row[];
+  audits: Row[];
+  attachments: Row[];
+} = {
+  incidents: [],
+  capas: [],
+  assessments: [],
+  signatures: [],
+  people: [],
+  tenantUsers: [],
+  audits: [],
+  attachments: [],
+};
+
+let uuidCounter = 200;
+function nextUuid(): string {
+  uuidCounter += 1;
+  return `00000000-0000-4000-8000-${String(uuidCounter).padStart(12, "0")}`;
+}
+
+function resetAll() {
+  state.tenantUsers = [
+    { id: OWNER_TU, tenantId: TENANT_ID, userId: OWNER_USER, status: "active", removedAt: null },
+    { id: OTHER_TU, tenantId: TENANT_ID, userId: OTHER_USER, status: "active", removedAt: null },
+    { id: nextUuid(), tenantId: TENANT_ID, userId: ADMIN_USER, status: "active", removedAt: null },
+  ];
+  state.people = [
+    { id: PERSON_OWNER, tenantId: TENANT_ID, userId: OWNER_USER, status: "active", deletedAt: null, firstName: "Budi", lastName: "Uji" },
+    { id: PERSON_OTHER, tenantId: TENANT_ID, userId: OTHER_USER, status: "active", deletedAt: null, firstName: "Sari", lastName: "Uji" },
+  ];
+  state.incidents = [
+    {
+      id: INCIDENT_ID, tenantId: TENANT_ID, reference: "INC-2026-TEST1",
+      type: "injury", severity: "first_aid_only", status: "under_investigation",
+      title: "Insiden uji", description: "Deskripsi", occurredAt: new Date("2026-01-01T00:00:00.000Z"),
+      reportedAt: new Date("2026-01-01T01:00:00.000Z"), location: "Lokasi A",
+      reportedByTenantUserId: OWNER_TU, rootCause: "Rahasia investigasi",
+      contributingFactors: [], assignedInvestigatorTenantUserId: null,
+      createdAt: new Date("2026-01-01T01:00:00.000Z"), deletedAt: null,
+    },
+    {
+      id: nextUuid(), tenantId: TENANT_ID, reference: "INC-2026-TEST2",
+      type: "near_miss", severity: "no_injury", status: "reported",
+      title: "Insiden orang lain", description: null, occurredAt: new Date("2026-01-02T00:00:00.000Z"),
+      reportedAt: new Date("2026-01-02T01:00:00.000Z"), location: null,
+      reportedByTenantUserId: OTHER_TU, rootCause: null, contributingFactors: [],
+      assignedInvestigatorTenantUserId: null,
+      createdAt: new Date("2026-01-02T01:00:00.000Z"), deletedAt: null,
+    },
+  ];
+  state.capas = [
+    {
+      id: CAPA_ID, tenantId: TENANT_ID, reference: "CA-TEST-1", title: "CAPA uji",
+      description: null, severity: "medium", status: "open",
+      ownerTenantUserId: OWNER_TU, verificationRequired: false, verificationNotes: null,
+      verifiedByTenantUserId: null, verifiedAt: null, closedAt: null,
+      actionTaken: null, dueOn: null, createdAt: new Date("2026-01-01T00:00:00.000Z"), deletedAt: null,
+    },
+    {
+      id: nextUuid(), tenantId: TENANT_ID, reference: "CA-TEST-2", title: "CAPA orang lain",
+      description: null, severity: "low", status: "open",
+      ownerTenantUserId: OTHER_TU, verificationRequired: false, verificationNotes: null,
+      verifiedByTenantUserId: null, verifiedAt: null, closedAt: null,
+      actionTaken: null, dueOn: null, createdAt: new Date("2026-01-01T00:00:00.000Z"), deletedAt: null,
+    },
+  ];
+  const baseAssessment = {
+    tenantId: TENANT_ID, reference: "HAZ-TEST-1", jobScope: "Pekerjaan uji",
+    occurredAt: new Date("2026-01-01T00:00:00.000Z"), locationOnSite: "Site A",
+    reviewStatus: "pending", signingRevision: 1,
+    signingFrozenAt: new Date("2026-01-01T02:00:00.000Z"), locked: false,
+    deletedAt: null, createdAt: new Date("2026-01-01T00:00:00.000Z"),
+  };
+  state.assessments = [
+    { ...baseAssessment, id: ASSESSMENT_ID },
+    { ...baseAssessment, id: ASSESSMENT2_ID, reference: "HAZ-TEST-2" },
+  ];
+  state.signatures = [
+    {
+      id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", tenantId: TENANT_ID,
+      assessmentId: ASSESSMENT_ID, revision: 1, signatureType: "internal",
+      personId: PERSON_OWNER, externalName: null, signerName: null,
+      signatureAttachmentId: null, signedAt: null, requestExpiresAt: null,
+      createdAt: new Date("2026-01-01T00:00:00.000Z"), updatedAt: new Date("2026-01-01T00:00:00.000Z"),
+    },
+    {
+      id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc", tenantId: TENANT_ID,
+      assessmentId: ASSESSMENT2_ID, revision: 1, signatureType: "internal",
+      personId: PERSON_OTHER, externalName: null, signerName: null,
+      signatureAttachmentId: null, signedAt: null, requestExpiresAt: null,
+      createdAt: new Date("2026-01-01T00:00:00.000Z"), updatedAt: new Date("2026-01-01T00:00:00.000Z"),
+    },
+  ];
+  state.audits = [];
+  state.attachments = [];
+}
+
+/** Ekstrak nilai param dari kondisi drizzle (chunk `.value`) secara rekursif. */
+function paramsOf(cond: unknown): unknown[] {
+  const out: unknown[] = [];
+  const walk = (node: any) => {
+    if (!node || typeof node !== "object") return;
+    if (Array.isArray(node)) {
+      node.forEach(walk);
+      return;
+    }
+    if ("value" in node && !("queryChunks" in node)) {
+      if (Array.isArray(node.value)) out.push(...node.value);
+      else out.push(node.value);
+      return;
+    }
+    if (Array.isArray(node.queryChunks)) node.queryChunks.forEach(walk);
+  };
+  walk(cond);
+  return out;
+}
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function selectRows(table: unknown, where: unknown, selection?: any): Row[] {
+  const params = where ? paramsOf(where) : [];
+  const uuids = params.filter((v): v is string => typeof v === "string" && UUID_RE.test(v));
+  const strings = params.filter((v): v is string => typeof v === "string" && !UUID_RE.test(v));
+
+  if (table === tenantUsers) {
+    return state.tenantUsers
+      .filter((r) => strings.length === 0 || strings.includes(r.userId))
+      .map((r) => ({ ...r }));
+  }
+  if (table === people) {
+    const personIds = uuids.filter((u) => state.people.some((p) => p.id === u));
+    return state.people
+      .filter((p) => !p.deletedAt)
+      .filter((p) => personIds.length === 0 || personIds.includes(p.id))
+      .filter((p) => strings.length === 0 || strings.includes(p.userId) || strings.includes("active"))
+      .filter((p) => !strings.includes("active") || p.status === "active")
+      .map((p) => ({ ...p }));
+  }
+  if (table === incidents || table === correctiveActions) {
+    const rows = table === incidents ? state.incidents : state.capas;
+    const ownerKey = table === incidents ? "reportedByTenantUserId" : "ownerTenantUserId";
+    const statusValues = table === incidents
+      ? ["reported", "under_investigation", "pending_review", "closed", "reopened"]
+      : ["open", "in_progress", "pending_verification", "closed", "cancelled"];
+    const filtered = rows.filter(
+      (r) =>
+        !r.deletedAt &&
+        uuids.includes(r.tenantId) &&
+        uuids.includes(r[ownerKey]) &&
+        (!uuids.some((u) => u !== r.tenantId && u !== r[ownerKey]) || uuids.includes(r.id)) &&
+        (!strings.some((s) => statusValues.includes(s)) ||
+          strings.filter((s) => statusValues.includes(s)).includes(r.status)),
+    );
+    if (selection && "c" in selection) return [{ c: filtered.length }];
+    return filtered.map((r) => ({ ...r }));
+  }
+  if (table === hazidAssessments) {
+    const filtered = state.assessments.filter(
+      (a) =>
+        !a.deletedAt &&
+        (!uuids.some((u) => u !== TENANT_ID) || uuids.includes(a.id)),
+    );
+    return filtered.map((a) => ({ ...a }));
+  }
+  if (table === hazidAssessmentSignatures) {
+    let rows = [...state.signatures];
+    const assessmentId = uuids.find((u) => state.assessments.some((a) => a.id === u));
+    if (assessmentId) rows = rows.filter((r) => r.assessmentId === assessmentId);
+    const sigId = uuids.find((u) => state.signatures.some((s) => s.id === u));
+    if (sigId) rows = rows.filter((r) => r.id === sigId);
+    const personIds = uuids.filter((u) => state.people.some((p) => p.id === u));
+    if (personIds.length) rows = rows.filter((r) => personIds.includes(String(r.personId)));
+    const revision = params.find((v) => typeof v === "number");
+    if (typeof revision === "number") rows = rows.filter((r) => r.revision === revision);
+    return rows.map((r) => ({ ...r }));
+  }
+  if (
+    table === hazidAssessmentHazards ||
+    table === hazidAssessmentTasks ||
+    table === hazidAssessmentPPE ||
+    table === hazidAssessmentQuestions ||
+    table === hazidSigningRounds
+  ) {
+    return [];
+  }
+  return [];
+}
+
+function makeQuery(selection?: any) {
+  let currentTable: unknown;
+  let where: unknown;
+  let limitN: number | undefined;
+  const q: any = {
+    from: (t: unknown) => {
+      currentTable = t;
+      return q;
+    },
+    where: (w: unknown) => {
+      where = w;
+      return q;
+    },
+    leftJoin: () => q,
+    orderBy: () => q,
+    limit: (n?: number) => {
+      limitN = n;
+      return q;
+    },
+    offset: () => q,
+    for: () => q,
+    then: (res: any, rej: any) =>
+      Promise.resolve(selectRows(currentTable, where, selection).slice(0, limitN ?? 50)).then(res, rej),
+    catch: (rej: any) =>
+      Promise.resolve(selectRows(currentTable, where, selection).slice(0, limitN ?? 50)).catch(rej),
+  };
+  return q;
+}
+
+function applyUpdate(table: unknown, values: Row, where: unknown): Row[] {
+  const params = where ? paramsOf(where) : [];
+  const uuids = params.filter((v): v is string => typeof v === "string" && UUID_RE.test(v));
+  if (table === incidents || table === correctiveActions) {
+    const rows = table === incidents ? state.incidents : state.capas;
+    const ownerKey = table === incidents ? "reportedByTenantUserId" : "ownerTenantUserId";
+    const row = rows.find(
+      (r) => uuids.includes(r.id) && uuids.includes(r.tenantId) && uuids.includes(r[ownerKey]) && !r.deletedAt,
+    );
+    if (!row) return [];
+    const casFrom = params.find(
+      (v): v is string =>
+        typeof v === "string" &&
+        ["open", "in_progress", "pending_verification", "closed", "cancelled"].includes(v),
+    );
+    if (values.status && casFrom !== undefined && casFrom !== row.status) return [];
+    Object.assign(row, values);
+    return [{ ...row }];
+  }
+  if (table === hazidAssessmentSignatures) {
+    const sigId = uuids.find((u) => state.signatures.some((s) => s.id === u));
+    const slot = state.signatures.find((r) => r.id === sigId);
+    if (!slot || slot.signatureAttachmentId) return [];
+    Object.assign(slot, values);
+    return [{ ...slot }];
+  }
+  return [];
+}
+
+function makeUpdate(table: unknown) {
+  let values: Row = {};
+  let where: unknown;
+  const u: any = {
+    set: (v: Row) => {
+      values = v;
+      return u;
+    },
+    where: (w: unknown) => {
+      where = w;
+      return u;
+    },
+    returning: async () => applyUpdate(table, values, where),
+    then: (res: any, rej: any) => Promise.resolve(applyUpdate(table, values, where)).then(res, rej),
+    catch: (rej: any) => Promise.resolve(applyUpdate(table, values, where)).catch(rej),
+  };
+  return u;
+}
+
+function makeInsert(table: unknown) {
+  const ins: any = {
+    values: (v: Row | Row[]) => {
+      const list = Array.isArray(v) ? v : [v];
+      const inserted: Row[] = list.map((row) => {
+        if (table === auditLog) {
+          state.audits.push({ ...row });
+          return { ...row };
+        }
+        if (table === attachments) {
+          const full = { ...row, id: nextUuid() };
+          state.attachments.push(full);
+          return full;
+        }
+        if (table === incidents) {
+          const full = { deletedAt: null, createdAt: new Date(), ...row, id: nextUuid() };
+          state.incidents.push(full);
+          return full;
+        }
+        if (table === correctiveActions) {
+          const full = { deletedAt: null, createdAt: new Date(), ...row, id: nextUuid() };
+          state.capas.push(full);
+          return full;
+        }
+        return { ...row, id: (row as Row).id ?? nextUuid() };
+      });
+      const p: any = Promise.resolve(inserted);
+      p.returning = async () => inserted;
+      p.onConflictDoNothing = () => p;
+      return p;
+    },
+  };
+  return ins;
+}
+
+const fakeDb: any = {
+  select: (selection?: any) => makeQuery(selection),
+  update: (t: unknown) => makeUpdate(t),
+  insert: (t: unknown) => makeInsert(t),
+  delete: () => {
+    const d: any = {
+      where: () => d,
+      returning: async () => [],
+      then: (res: any, rej: any) => Promise.resolve([]).then(res, rej),
+    };
+    return d;
+  },
+  transaction: async (fn: (tx: unknown) => unknown) => fn(fakeDb),
+};
+
+mock.module("./db", () => ({
+  getDb: () => fakeDb,
+  getAdminDb: () => fakeDb,
+  checkCentralDb: async () => ({ ok: true }),
+}));
+
+const realFetch = globalThis.fetch;
+globalThis.fetch = (async (input: any, init?: any) => {
+  const url = String(input?.url ?? input);
+  if (url.includes("r2.example.test")) return new Response(null, { status: 200 });
+  return realFetch(input, init);
+}) as typeof fetch;
+
+const { Hono } = await import("hono");
+const { generalRoutes } = await import("../routes/v1/general");
+const { entityRoutes } = await import("../routes/v1/entity");
+const app = new Hono();
+app.route("/v1/general", generalRoutes);
+app.route("/v1", entityRoutes);
+
+function cookieFor(userId: string, role = "user", scope = "UMUM"): string {
+  return createSsoSessionCookie({
+    userId,
+    supabaseSub: `sub-${userId}`,
+    email: `${userId}@example.test`,
+    name: "Pengguna Uji",
+    role,
+    scope,
+  }).split(";")[0] as string;
+}
+
+const OWNER_COOKIE = cookieFor(OWNER_USER);
+const OTHER_COOKIE = cookieFor(OTHER_USER);
+const ADMIN_COOKIE = cookieFor(ADMIN_USER, "admin", "HSE");
+const NOMAP_COOKIE = cookieFor(NOMAP_USER);
+const ORIGIN = "http://localhost:4000";
+
+async function req(
+  method: string,
+  path: string,
+  body?: Record<string, unknown>,
+  cookie: string | null = OWNER_COOKIE,
+  origin = ORIGIN,
+) {
+  const headers: Record<string, string> = { origin };
+  if (body !== undefined) headers["content-type"] = "application/json";
+  if (cookie) headers.cookie = cookie;
+  const res = await app.request(path, {
+    method,
+    headers,
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+  return { status: res.status, json: (await res.json().catch(() => null)) as any };
+}
+
+const validIncident = {
+  type: "injury",
+  severity: "first_aid_only",
+  title: "Insiden baru uji",
+  occurredAt: "2026-02-01T08:00:00.000Z",
+  location: "Site B",
+  description: "Kejadian uji",
+};
+
+describe("P1-NA-1 mapping (D-N2 A)", () => {
+  test("owner → mapped:true; tanpa mapping → mapped:false 200; admin → 403", async () => {
+    resetAll();
+    const mine = await req("GET", "/v1/general/me/mapping");
+    expect(mine.status).toBe(200);
+    expect(mine.json.mapped).toBe(true);
+    expect(mine.json.tenantUserId).toBe(OWNER_TU);
+    expect(mine.json.personId).toBe(PERSON_OWNER);
+
+    const nomap = await req("GET", "/v1/general/me/mapping", undefined, NOMAP_COOKIE);
+    expect(nomap.status).toBe(200);
+    expect(nomap.json.mapped).toBe(false);
+    expect(nomap.json.tenantUserId).toBeNull();
+
+    // Tanpa mapping: pembuatan insiden ditolak 403 (banner di FE).
+    const create = await req("POST", "/v1/general/incidents", validIncident, NOMAP_COOKIE);
+    expect(create.status).toBe(403);
+    expect(create.json.error.details.reason).toBe("mapping_missing");
+
+    expect((await req("GET", "/v1/general/me/mapping", undefined, ADMIN_COOKIE)).status).toBe(403);
+    expect((await req("GET", "/v1/general/me/mapping", undefined, null)).status).toBe(401);
+  });
+});
+
+describe("P1-NA-2 insiden non-admin (D-N1 A, D-N3 B, D-N6 A, D-N7 A, D-N8 A, D-N12 B)", () => {
+  test("create sukses → 201 reference server + owner benar + audit", async () => {
+    resetAll();
+    const r = await req("POST", "/v1/general/incidents", validIncident);
+    expect(r.status).toBe(201);
+    expect(/^INC-\d{4}-[0-9A-F]{8}$/.test(String(r.json.data.reference))).toBe(true);
+    expect(r.json.data.reportedByTenantUserId).toBe(OWNER_TU);
+    expect(r.json.data.tenantId).toBe(TENANT_ID);
+    expect(r.json.data.status).toBe("reported");
+    expect(state.audits).toHaveLength(1);
+    expect(state.audits[0]!.action).toBe("create");
+  });
+
+  test("field server-managed → 400; field wajib hilang → 400; anon → 401; admin → 403", async () => {
+    resetAll();
+    const byStatus = await req("POST", "/v1/general/incidents", { ...validIncident, status: "closed" });
+    expect(byStatus.status).toBe(400);
+    expect(byStatus.json.error.details.issues).toContain("status");
+
+    const byRef = await req("POST", "/v1/general/incidents", { ...validIncident, reference: "INC-X" });
+    expect(byRef.status).toBe(400);
+    expect(byRef.json.error.details.issues).toContain("reference");
+
+    const byOwner = await req("POST", "/v1/general/incidents", { ...validIncident, reportedByTenantUserId: OTHER_TU });
+    expect(byOwner.status).toBe(400);
+    expect(byOwner.json.error.details.issues).toContain("reportedByTenantUserId");
+
+    const noType = await req("POST", "/v1/general/incidents", { severity: "no_injury", title: "x", occurredAt: validIncident.occurredAt });
+    expect(noType.status).toBe(400);
+
+    expect((await req("POST", "/v1/general/incidents", validIncident, null)).status).toBe(401);
+    expect((await req("POST", "/v1/general/incidents", validIncident, ADMIN_COOKIE)).status).toBe(403);
+  });
+
+  test("daftar hanya milik sendiri; detail orang lain → 404; rootCause tersembunyi sampai closed (D-N3)", async () => {
+    resetAll();
+    const list = await req("GET", "/v1/general/incidents");
+    expect(list.status).toBe(200);
+    expect(list.json.data).toHaveLength(1);
+    expect(list.json.data[0].id).toBe(INCIDENT_ID);
+
+    const otherIncident = state.incidents[1]!;
+    expect((await req("GET", `/v1/general/incidents/${otherIncident.id}`)).status).toBe(404);
+    expect((await req("GET", `/v1/general/incidents/${otherIncident.id}`, undefined, OTHER_COOKIE)).status).toBe(200);
+
+    const own = await req("GET", `/v1/general/incidents/${INCIDENT_ID}`);
+    expect(own.status).toBe(200);
+    expect(own.json.data.rootCause).toBeUndefined();
+
+    state.incidents[0]!.status = "closed";
+    const closed = await req("GET", `/v1/general/incidents/${INCIDENT_ID}`);
+    expect(closed.json.data.rootCause).toBe("Rahasia investigasi");
+  });
+
+  test("PATCH edit selama reported → 200; setelah investigasi → 409; orang lain → 404; server-managed → 400", async () => {
+    resetAll();
+    const mine = state.incidents[0]!;
+    mine.status = "reported";
+    const ok = await req("PATCH", `/v1/general/incidents/${INCIDENT_ID}`, { title: "Judul revisi" });
+    expect(ok.status).toBe(200);
+    expect(ok.json.data.title).toBe("Judul revisi");
+
+    mine.status = "under_investigation";
+    const late = await req("PATCH", `/v1/general/incidents/${INCIDENT_ID}`, { title: "Terlambat" });
+    expect(late.status).toBe(409);
+
+    const otherIncident = state.incidents[1]!;
+    expect((await req("PATCH", `/v1/general/incidents/${otherIncident.id}`, { title: "x" })).status).toBe(404);
+
+    mine.status = "reported";
+    const managed = await req("PATCH", `/v1/general/incidents/${INCIDENT_ID}`, { rootCause: "x" });
+    expect(managed.status).toBe(400);
+  });
+
+  test("DELETE batalkan selama reported → 200 lalu GET 404 (D-N8 A)", async () => {
+    resetAll();
+    state.incidents[0]!.status = "reported";
+    const del = await req("DELETE", `/v1/general/incidents/${INCIDENT_ID}`);
+    expect(del.status).toBe(200);
+    expect((await req("GET", `/v1/general/incidents/${INCIDENT_ID}`)).status).toBe(404);
+  });
+
+  test("non-admin memanggil A1 → 403 (guard tidak dilonggarkan)", async () => {
+    resetAll();
+    expect((await req("POST", "/v1/incidents", validIncident)).status).toBe(403);
+    expect((await req("GET", "/v1/incidents")).status).toBe(403);
+  });
+
+  test("CSRF Origin asing → 403 tanpa perubahan", async () => {
+    resetAll();
+    const before = state.incidents.length;
+    const r = await req("POST", "/v1/general/incidents", validIncident, OWNER_COOKIE, "https://evil.example");
+    expect(r.status).toBe(403);
+    expect(state.incidents).toHaveLength(before);
+  });
+});
+
+describe("P1-NA-3 HIRA crew (D-N1 B, D-N5 B)", () => {
+  test("daftar hanya assessment berisi signature saya; detail tanpa signature saya → 404", async () => {
+    resetAll();
+    const list = await req("GET", "/v1/general/hira");
+    expect(list.status).toBe(200);
+    expect(list.json.data).toHaveLength(1);
+    expect(list.json.data[0].id).toBe(ASSESSMENT_ID);
+    expect(list.json.data[0].mySignature.id).toBe("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb");
+
+    const own = await req("GET", `/v1/general/hira/${ASSESSMENT_ID}`);
+    expect(own.status).toBe(200);
+    expect(own.json.data.mySignature.id).toBe("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb");
+    expect(own.json.data.roster[0].isMine).toBe(true);
+    expect(own.json.data.roster[0].name).toBeTruthy();
+
+    expect((await req("GET", `/v1/general/hira/${ASSESSMENT2_ID}`)).status).toBe(404);
+    expect((await req("GET", "/v1/general/hira", undefined, ADMIN_COOKIE)).status).toBe(403);
+  });
+
+  test("tanda tangan milik sendiri → 200; milik orang lain → 404; ink invalid → 400", async () => {
+    resetAll();
+    const mine = state.signatures[0]!;
+    const ok = await req("POST", `/v1/general/hira/signatures/${mine.id}/sign`, {
+      revision: 1, ink: PNG_1X1, reviewed: true,
+    });
+    expect(ok.status).toBe(200);
+    expect(ok.json.data.signedAt).toBeTruthy();
+    expect(state.attachments).toHaveLength(1);
+    expect(state.audits.some((a) => a.action === "sign")).toBe(true);
+
+    resetAll();
+    const other = state.signatures[1]!;
+    const denied = await req("POST", `/v1/general/hira/signatures/${other.id}/sign`, {
+      revision: 1, ink: PNG_1X1, reviewed: true,
+    });
+    expect(denied.status).toBe(404);
+    expect(state.attachments).toHaveLength(0);
+
+    const badInk = await req("POST", `/v1/general/hira/signatures/${mine.id}/sign`, {
+      revision: 1, ink: "bukan-data-url", reviewed: true,
+    });
+    expect(badInk.status).toBe(400);
+  });
+});
+
+describe("P1-NA-4 CAPA owner (D-N4 A)", () => {
+  test("detail orang lain → 404; owner open→in_progress→pending_verification → 200", async () => {
+    resetAll();
+    const otherCapa = state.capas[1]!;
+    expect((await req("GET", `/v1/general/capa/${otherCapa.id}`)).status).toBe(404);
+
+    const start = await req("PATCH", `/v1/general/capa/${CAPA_ID}`, { status: "in_progress" });
+    expect(start.status).toBe(200);
+    expect(start.json.data.status).toBe("in_progress");
+
+    const progress = await req("PATCH", `/v1/general/capa/${CAPA_ID}`, { actionTaken: "Sedang dikerjakan" });
+    expect(progress.status).toBe(200);
+    expect(progress.json.data.actionTaken).toBe("Sedang dikerjakan");
+    expect(progress.json.data.status).toBe("in_progress");
+
+    const submit = await req("PATCH", `/v1/general/capa/${CAPA_ID}`, {
+      status: "pending_verification", verificationNotes: "Siap diperiksa",
+    });
+    expect(submit.status).toBe(200);
+    expect(submit.json.data.status).toBe("pending_verification");
+    expect(submit.json.data.verificationNotes).toBe("Siap diperiksa");
+  });
+
+  test("close/cancel/reopen → 403; lompat status → 409; server-managed → 400; CAPA orang lain → 404; admin → 403", async () => {
+    resetAll();
+    expect((await req("PATCH", `/v1/general/capa/${CAPA_ID}`, { status: "closed" })).status).toBe(403);
+    expect((await req("PATCH", `/v1/general/capa/${CAPA_ID}`, { status: "cancelled" })).status).toBe(403);
+    expect((await req("PATCH", `/v1/general/capa/${CAPA_ID}`, { status: "pending_verification" })).status).toBe(409);
+    expect((await req("PATCH", `/v1/general/capa/${CAPA_ID}`, { verifiedAt: "2026-01-01T00:00:00.000Z" })).status).toBe(400);
+    expect((await req("PATCH", `/v1/general/capa/${CAPA_ID}`, { ownerTenantUserId: OTHER_TU })).status).toBe(400);
+
+    const otherCapa = state.capas[1]!;
+    expect((await req("PATCH", `/v1/general/capa/${otherCapa.id}`, { status: "in_progress" })).status).toBe(404);
+    expect((await req("PATCH", `/v1/general/capa/${CAPA_ID}`, { status: "in_progress" }, ADMIN_COOKIE)).status).toBe(403);
+
+    // Progres saat pending_verification → 409 read-only.
+    state.capas[0]!.status = "pending_verification";
+    expect((await req("PATCH", `/v1/general/capa/${CAPA_ID}`, { actionTaken: "x" })).status).toBe(409);
+  });
+});

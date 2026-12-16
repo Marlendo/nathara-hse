@@ -1,0 +1,600 @@
+/**
+ * SA-HSE-0029 — integrasi HTTP mock `app.request` endpoint admin Organisasi +
+ * Karyawan (tanpa DB sungguhan): layer `./db` diganti DB palsu in-memory.
+ * `getAdminDb()` = fake penuh; `getDb()` = BUTA untuk `tenant_users`/`people`
+ * (meniru FORCE RLS `hse_app` tanpa `app.tenant_id`, §6.8) — sehingga mapping
+ * G1 yang kini memakai `getAdminDb()` terbukti melihat keanggotaan.
+ * Matriks: anon 401, non-admin 403, tenant pertama 201, tenant kedua 409,
+ * slug immutable 400, arsip+anggota aktif 409, tambah anggota active,
+ * member tenant lain 404, employees tanpa field sensitif, RLS mapping G1.
+ * Jalankan: `bun test apps/be-hono/src/lib/admin-org.test.ts`
+ */
+import { describe, expect, mock, test } from "bun:test";
+import {
+  auditLog,
+  people,
+  tenantUsers,
+  tenants,
+  users,
+} from "@beaconhs/db/schema";
+import { createSsoSessionCookie } from "./session";
+
+// Env uji lokal (nilai palsu khusus test, BUKAN secret produksi).
+process.env.APP_URL = "http://localhost:4000";
+process.env.HSE_APP_SECRET = `test-${"x".repeat(48)}`;
+process.env.SSO_AUTHORIZATION_URL = "https://sso.example.test/authorize";
+process.env.SSO_TOKEN_URL = "https://sso.example.test/token";
+process.env.SUPABASE_ANON_KEY = "test-anon-key-bukan-asli";
+process.env.SUPERADMIN_DATABASE_URL = "postgresql://test:test@localhost:5432/test";
+
+const ADMIN_USER = "user-admin-uji-1";
+const BUDI_USER = "user-budi-uji-1";
+const SARI_USER = "user-sari-uji-1";
+const OTHER_TENANT = "12121212-1212-4121-8121-121212121212";
+const OTHER_MEMBER = "34343434-3434-4343-8343-343434343434";
+const PERSON_BUDI = "55555555-5555-4555-8555-555555555555";
+const RANDOM_UUID = "99999999-9999-4999-8999-999999999999";
+
+type Row = Record<string, any>;
+
+const state: {
+  tenants: Row[];
+  tenantUsers: Row[];
+  users: Row[];
+  people: Row[];
+  audits: Row[];
+} = { tenants: [], tenantUsers: [], users: [], people: [], audits: [] };
+
+const D1 = new Date("2026-01-01T01:00:00.000Z");
+const D2 = new Date("2026-01-02T01:00:00.000Z");
+const D3 = new Date("2026-01-03T01:00:00.000Z");
+
+function resetState() {
+  state.tenants = [];
+  state.tenantUsers = [];
+  state.audits = [];
+  state.users = [
+    { id: ADMIN_USER, name: "Admin Uji", email: "admin@example.test", supabaseSub: "sub-secret-admin", isSuperAdmin: true, createdAt: D3, updatedAt: D3 },
+    { id: BUDI_USER, name: "Budi Uji", email: "budi@example.test", supabaseSub: "sub-secret-budi", isSuperAdmin: false, createdAt: D2, updatedAt: D2 },
+    { id: SARI_USER, name: "Sari Uji", email: "sari@example.test", supabaseSub: "sub-secret-sari", isSuperAdmin: false, createdAt: D1, updatedAt: D1 },
+  ];
+  state.people = [
+    { id: PERSON_BUDI, tenantId: RANDOM_UUID, userId: BUDI_USER, deletedAt: null, firstName: "Budi", lastName: "Uji" },
+  ];
+}
+
+/** Ekstrak nilai param dari kondisi drizzle (pola general-nonadmin.test). */
+function paramsOf(cond: unknown): unknown[] {
+  const out: unknown[] = [];
+  const walk = (node: any) => {
+    if (!node || typeof node !== "object") return;
+    if (Array.isArray(node)) {
+      node.forEach(walk);
+      return;
+    }
+    if ("value" in node && !("queryChunks" in node)) {
+      // Param asli bernilai skalar; StringChunk (teks SQL) bernilai array →
+      // dilewati agar "(" / " = " / " and " tidak ikut menjadi filter.
+      if (!Array.isArray(node.value)) out.push(node.value);
+      return;
+    }
+    if (Array.isArray(node.queryChunks)) node.queryChunks.forEach(walk);
+  };
+  walk(cond);
+  return out;
+}
+
+/** Nilai param semantik dari kondisi drizzle (buang chunk teks SQL). */
+function meaningfulParams(where: unknown): string[] {
+  return paramsOf(where).filter(
+    (v): v is string =>
+      typeof v === "string" &&
+      v.trim() !== "" &&
+      !/^\s*(=|<>|!=|>=|<=|>|<|and|or|ilike|is|not|null|true|false)\s*$/i.test(v) &&
+      !v.includes(" = "),
+  );
+}
+
+function sourceRows(table: unknown): Row[] {
+  if (table === tenants) return state.tenants;
+  if (table === tenantUsers) return state.tenantUsers;
+  if (table === users) return state.users;
+  if (table === people) return state.people;
+  if (table === auditLog) return state.audits;
+  return [];
+}
+
+function projectRow(row: Row, selection?: any): Row {
+  if (!selection || typeof selection !== "object") return { ...row };
+  const out: Row = {};
+  for (const key of Object.keys(selection)) {
+    out[key] = row[key] ?? null;
+  }
+  return out;
+}
+
+function executeSelect(table: unknown, where: unknown, selection: any, limitN?: number, offsetN = 0): Row[] {
+  // E1 LEFT JOIN: base `user` + proyeksi keanggotaan (key `tuId`).
+  if (table === users && selection && "tuId" in selection) {
+    const params = where ? paramsOf(where) : [];
+    const tenantHit = params.find(
+      (v): v is string =>
+        typeof v === "string" && state.tenants.some((t) => t.id === v),
+    );
+    const tenantId = tenantHit ?? state.tenants[0]?.id ?? null;
+    const rows = state.users.map((u) => {
+      const tu = tenantId
+        ? state.tenantUsers.find((t) => t.userId === u.id && t.tenantId === tenantId)
+        : state.tenantUsers.find((t) => t.userId === u.id);
+      return {
+        userId: u.id,
+        name: u.name,
+        email: u.email,
+        firstSeenAt: u.createdAt,
+        tuId: tu?.id ?? null,
+        tuTenantId: tu?.tenantId ?? null,
+        tuStatus: tu?.status ?? null,
+        joinedAt: tu?.joinedAt ?? null,
+        invitedAt: tu?.invitedAt ?? null,
+        removedAt: tu?.removedAt ?? null,
+      };
+    });
+    return rows.slice(offsetN, offsetN + (limitN ?? rows.length));
+  }
+  // E5 INNER JOIN: base `tenant_users` + nama/email user (key `name`).
+  if (table === tenantUsers && selection && "name" in selection) {
+    const rows = state.tenantUsers
+      .map((tu) => {
+        const u = state.users.find((x) => x.id === tu.userId);
+        if (!u) return null;
+        return {
+          tenantId: tu.tenantId,
+          tenantUserId: tu.id,
+          userId: u.id,
+          status: tu.status,
+          joinedAt: tu.joinedAt ?? null,
+          invitedAt: tu.invitedAt ?? null,
+          removedAt: tu.removedAt ?? null,
+          createdAt: tu.createdAt ?? null,
+          name: u.name,
+          email: u.email,
+        };
+      })
+      .filter(Boolean) as Row[];
+    return rows.slice(offsetN, offsetN + (limitN ?? rows.length));
+  }
+  // Tabel tunggal: filter generik "setiap param string ada di nilai baris".
+  // Chunk teks SQL ("", " = ", operator) dibuang — hanya nilai param semantik.
+  const params = meaningfulParams(where);
+  const filtered = sourceRows(table).filter((row) =>
+    params.every((p) =>
+      Object.values(row).some((v) => v !== null && v !== undefined && String(v) === p),
+    ),
+  );
+  const projected = filtered.map((row) => projectRow(row, selection));
+  return projected.slice(offsetN, offsetN + (limitN ?? projected.length));
+}
+
+function makeQuery(selection?: any, blind = false) {
+  let currentTable: unknown;
+  let where: unknown;
+  let limitN: number | undefined;
+  let offsetN = 0;
+  const run = () =>
+    blind && (currentTable === tenantUsers || currentTable === people)
+      ? []
+      : executeSelect(currentTable, where, selection, limitN, offsetN);
+  const q: any = {
+    from: (t: unknown) => {
+      currentTable = t;
+      return q;
+    },
+    leftJoin: () => q,
+    innerJoin: () => q,
+    where: (w: unknown) => {
+      where = w;
+      return q;
+    },
+    orderBy: () => q,
+    limit: (n?: number) => {
+      limitN = n;
+      return q;
+    },
+    offset: (n?: number) => {
+      if (typeof n === "number") offsetN = n;
+      return q;
+    },
+    for: () => q,
+    then: (res: any, rej: any) => Promise.resolve(run()).then(res, rej),
+    catch: (rej: any) => Promise.resolve(run()).catch(rej),
+  };
+  return q;
+}
+
+function makeInsert(table: unknown) {
+  return {
+    values: (v: Row | Row[]) => {
+      const list = (Array.isArray(v) ? v : [v]).map((row) => {
+        const full = {
+          createdAt: new Date(),
+          updatedAt: new Date(),
+          ...row,
+        };
+        const rows = sourceRows(table);
+        if (rows !== state.audits || table === auditLog) rows.push(full);
+        return full;
+      });
+      const p: any = Promise.resolve(list);
+      p.returning = async () => list;
+      p.onConflictDoNothing = () => {
+        const q: any = Promise.resolve(list);
+        q.returning = async () => list;
+        return q;
+      };
+      return p;
+    },
+  };
+}
+
+function makeUpdate(table: unknown) {
+  let values: Row = {};
+  let where: unknown;
+  const apply = (): Row[] => {
+    const params = meaningfulParams(where);
+    const row = sourceRows(table).find((r) =>
+      params.every((p) =>
+        Object.values(r).some((val) => val !== null && val !== undefined && String(val) === p),
+      ),
+    );
+    if (!row) return [];
+    Object.assign(row, values);
+    return [{ ...row }];
+  };
+  const u: any = {
+    set: (v: Row) => {
+      values = v;
+      return u;
+    },
+    where: (w: unknown) => {
+      where = w;
+      return u;
+    },
+    returning: async () => apply(),
+    then: (res: any, rej: any) => Promise.resolve(apply()).then(res, rej),
+    catch: (rej: any) => Promise.resolve(apply()).catch(rej),
+  };
+  return u;
+}
+
+const fakeDb: any = {
+  select: (selection?: any) => makeQuery(selection, false),
+  insert: (t: unknown) => makeInsert(t),
+  update: (t: unknown) => makeUpdate(t),
+  transaction: async (fn: (tx: unknown) => unknown) => fn(fakeDb),
+};
+
+// `getDb()` meniru FORCE RLS tanpa `app.tenant_id` (§6.8): tenant_users/people
+// selalu kosong. Bukti fix: mapping G1 (kini `getAdminDb()`) tetap melihat.
+const blindDb: any = {
+  select: (selection?: any) => makeQuery(selection, true),
+  insert: (t: unknown) => makeInsert(t),
+  update: (t: unknown) => makeUpdate(t),
+  transaction: async (fn: (tx: unknown) => unknown) => fn(blindDb),
+};
+
+mock.module("./db", () => ({
+  getDb: () => blindDb,
+  getAdminDb: () => fakeDb,
+  checkCentralDb: async () => ({ ok: true }),
+}));
+
+const { Hono } = await import("hono");
+const { adminOrgRoutes } = await import("../routes/v1/admin-org");
+const { generalRoutes } = await import("../routes/v1/general");
+const { clampPagination, derivedStatus, escapeLike, slugifyName } =
+  await import("./admin-org");
+
+const app = new Hono();
+app.route("/v1/admin", adminOrgRoutes);
+app.route("/v1/general", generalRoutes);
+
+function cookieFor(userId: string, role = "user", scope = "UMUM", name = "Pengguna Uji"): string {
+  return createSsoSessionCookie({
+    userId,
+    supabaseSub: `sub-${userId}`,
+    email: `${userId}@example.test`,
+    name,
+    role,
+    scope,
+  }).split(";")[0] as string;
+}
+
+const ADMIN_COOKIE = cookieFor(ADMIN_USER, "admin", "HSE", "Admin Uji");
+const BUDI_COOKIE = cookieFor(BUDI_USER);
+const ORIGIN = "http://localhost:4000";
+
+async function req(
+  method: string,
+  path: string,
+  body?: Record<string, unknown>,
+  cookie: string | null = ADMIN_COOKIE,
+  origin = ORIGIN,
+) {
+  const headers: Record<string, string> = { origin };
+  if (body !== undefined) headers["content-type"] = "application/json";
+  if (cookie) headers.cookie = cookie;
+  const res = await app.request(path, {
+    method,
+    headers,
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+  return { status: res.status, json: (await res.json().catch(() => null)) as any };
+}
+
+async function setupTenant() {
+  resetState();
+  const created = await req("POST", "/v1/admin/tenants", {
+    name: "Nathara",
+    slug: "nathara",
+    addSelf: true,
+  });
+  expect(created.status).toBe(201);
+  const tenantId = String(created.json.data.id);
+  const members = await req("GET", `/v1/admin/tenants/${tenantId}/members`);
+  expect(members.status).toBe(200);
+  const adminMemberId = String(members.json.data[0].tenantUserId);
+  return { tenantId, adminMemberId };
+}
+
+describe("admin-org helpers murni (U1–U4)", () => {
+  test("derivedStatus: removed menang; none untuk null", () => {
+    expect(derivedStatus({ status: "active", removedAt: null })).toBe("active");
+    expect(derivedStatus({ status: "active", removedAt: new Date() })).toBe("removed");
+    expect(derivedStatus({ status: "invited", removedAt: null })).toBe("invited");
+    expect(derivedStatus({ status: "suspended", removedAt: null })).toBe("suspended");
+    expect(derivedStatus(null)).toBe("none");
+  });
+
+  test("slugify + escapeLike + clampPagination", () => {
+    expect(slugifyName("Nathara HSE")).toBe("nathara-hse");
+    expect(slugifyName("  Nathara   Indonesia ")).toBe("nathara-indonesia");
+    expect(slugifyName("!!!")).toBe("");
+    expect(escapeLike("a%b_c\\d")).toBe("a\\%b\\_c\\\\d");
+    expect(clampPagination("0", "-1")).toEqual({ limit: 1, offset: 0 });
+    expect(clampPagination("101", "5")).toEqual({ limit: 100, offset: 5 });
+    expect(clampPagination("abc", null)).toEqual({ limit: 25, offset: 0 });
+    expect(clampPagination(null, null)).toEqual({ limit: 25, offset: 0 });
+  });
+});
+
+describe("guard A1 (N1/N2/N10/N15)", () => {
+  test("anon → 401; non-admin → 403; CSRF asing → 403; admin DB kosong → 503", async () => {
+    resetState();
+    expect((await req("GET", "/v1/admin/tenants", undefined, null)).status).toBe(401);
+    expect((await req("GET", "/v1/admin/employees", undefined, null)).status).toBe(401);
+    expect(
+      (await req("POST", "/v1/admin/tenants", { name: "Nathara" }, null)).status,
+    ).toBe(401);
+
+    expect((await req("GET", "/v1/admin/tenants", undefined, BUDI_COOKIE)).status).toBe(403);
+    expect(
+      (await req("POST", "/v1/admin/tenants", { name: "Nathara" }, BUDI_COOKIE)).status,
+    ).toBe(403);
+
+    const csrf = await req(
+      "POST",
+      "/v1/admin/tenants",
+      { name: "Nathara" },
+      ADMIN_COOKIE,
+      "https://evil.example",
+    );
+    expect(csrf.status).toBe(403);
+    expect(state.tenants).toHaveLength(0);
+
+    const saved = process.env.SUPERADMIN_DATABASE_URL;
+    delete process.env.SUPERADMIN_DATABASE_URL;
+    try {
+      const unavailable = await req("GET", "/v1/admin/tenants");
+      expect(unavailable.status).toBe(503);
+      expect(unavailable.json.error.code).toBe("admin_db_unavailable");
+    } finally {
+      process.env.SUPERADMIN_DATABASE_URL = saved;
+    }
+  });
+});
+
+describe("tenant lifecycle + karyawan + anggota (P1–P6, N3–N9, N12–N13)", () => {
+  test("alur lengkap sesuai matriks SA-0029", async () => {
+    resetState();
+
+    // E3 — buat tenant pertama + self aktif + audit tanpa PII.
+    const created = await req("POST", "/v1/admin/tenants", {
+      name: "Nathara",
+      slug: "nathara",
+      addSelf: true,
+    });
+    expect(created.status).toBe(201);
+    expect(created.json.data.slug).toBe("nathara");
+    expect(created.json.data.memberCount).toBe(1);
+    expect(created.json.data.activeMemberCount).toBe(1);
+    const tenantId = String(created.json.data.id);
+    expect(state.tenantUsers).toHaveLength(1);
+    expect(state.tenantUsers[0]!.userId).toBe(ADMIN_USER);
+    expect(state.tenantUsers[0]!.status).toBe("active");
+    expect(state.audits.map((a) => a.action)).toContain("tenant.created");
+    expect(state.audits.map((a) => a.action)).toContain("tenant.member.added");
+    const auditJson = JSON.stringify(state.audits);
+    expect(auditJson).not.toContain("@example.test");
+    expect(auditJson).not.toContain("sub-secret");
+    expect(auditJson).not.toContain("Admin Uji");
+
+    // Tenant kedua → 409 tenant_exists (D-ORG-2).
+    const second = await req("POST", "/v1/admin/tenants", { name: "Kedua" });
+    expect(second.status).toBe(409);
+    expect(second.json.error.code).toBe("tenant_exists");
+
+    // E2 — daftar tenant.
+    const list = await req("GET", "/v1/admin/tenants");
+    expect(list.status).toBe(200);
+    expect(list.json.total).toBe(1);
+    expect(list.json.data[0].memberCount).toBe(1);
+
+    // E4 — slug immutable 400; nama 200; arsip dengan anggota aktif 409 (D-ORG-4).
+    expect(
+      (await req("PATCH", `/v1/admin/tenants/${tenantId}`, { slug: "baru" })).status,
+    ).toBe(400);
+    const renamed = await req("PATCH", `/v1/admin/tenants/${tenantId}`, {
+      name: "Nathara HSE",
+    });
+    expect(renamed.status).toBe(200);
+    expect(renamed.json.data.name).toBe("Nathara HSE");
+    expect(renamed.json.data.slug).toBe("nathara");
+    const archive = await req("PATCH", `/v1/admin/tenants/${tenantId}`, {
+      status: "archived",
+    });
+    expect(archive.status).toBe(409);
+    expect(archive.json.error.code).toBe("tenant_has_active_members");
+
+    // E1 — karyawan tanpa field sensitif (N12) + filter status/q (N13).
+    const employees = await req("GET", "/v1/admin/employees");
+    expect(employees.status).toBe(200);
+    expect(employees.json.total).toBe(3);
+    const employeesJson = JSON.stringify(employees.json);
+    expect(employeesJson).not.toContain("sub-secret");
+    expect(employeesJson).not.toContain("supabaseSub");
+    expect(employeesJson).not.toContain("isSuperAdmin");
+    expect(employeesJson).not.toContain("password");
+    const adminRow = employees.json.data.find((r: any) => r.userId === ADMIN_USER);
+    expect(adminRow.membership.status).toBe("active");
+    expect(adminRow.membership.tenantName).toBe("Nathara HSE");
+    const budiRow = employees.json.data.find((r: any) => r.userId === BUDI_USER);
+    expect(budiRow.membership).toBeNull();
+    const noneOnly = await req("GET", "/v1/admin/employees?status=none");
+    expect(noneOnly.json.total).toBe(2);
+    expect((await req("GET", "/v1/admin/employees?q=%25_")).status).toBe(200);
+
+    // E5 — anggota awal hanya admin; tenant tak ada 404; param rusak 400.
+    const members = await req("GET", `/v1/admin/tenants/${tenantId}/members`);
+    expect(members.status).toBe(200);
+    expect(members.json.total).toBe(1);
+    const adminMemberId = String(members.json.data[0].tenantUserId);
+    expect((await req("GET", `/v1/admin/tenants/${RANDOM_UUID}/members`)).status).toBe(404);
+    expect((await req("GET", "/v1/admin/tenants/bukan-uuid/members")).status).toBe(400);
+
+    // E6 — tambah Budi → active langsung (D-ORG-1 A); duplikat 409; asing 404/400.
+    const addedBudi = await req("POST", `/v1/admin/tenants/${tenantId}/members`, {
+      userId: BUDI_USER,
+    });
+    expect(addedBudi.status).toBe(201);
+    expect(addedBudi.json.data.status).toBe("active");
+    expect(addedBudi.json.data.joinedAt).toBeTruthy();
+    const budiMemberId = String(addedBudi.json.data.tenantUserId);
+    expect(
+      (await req("POST", `/v1/admin/tenants/${tenantId}/members`, { userId: BUDI_USER })).status,
+    ).toBe(409);
+    expect(
+      (await req("POST", `/v1/admin/tenants/${tenantId}/members`, { userId: "user-tidak-ada" })).status,
+    ).toBe(404);
+    expect(
+      (
+        await req("POST", `/v1/admin/tenants/${tenantId}/members`, {
+          userId: SARI_USER,
+          tenantId,
+        })
+      ).status,
+    ).toBe(400);
+
+    // §6.8 — mapping G1 kini melihat anggota (getDb buta RLS di fake ini).
+    state.people[0]!.tenantId = tenantId;
+    const mapping = await req("GET", "/v1/general/me/mapping", undefined, BUDI_COOKIE);
+    expect(mapping.status).toBe(200);
+    expect(mapping.json.mapped).toBe(true);
+    expect(mapping.json.tenantUserId).toBe(budiMemberId);
+
+    // E7 — suspend Budi → mapping inactive; aktifkan kembali → mapped.
+    const suspended = await req(
+      "PATCH",
+      `/v1/admin/tenants/${tenantId}/members/${budiMemberId}`,
+      { status: "suspended" },
+    );
+    expect(suspended.status).toBe(200);
+    expect(suspended.json.data.status).toBe("suspended");
+    const mappingInactive = await req("GET", "/v1/general/me/mapping", undefined, BUDI_COOKIE);
+    expect(mappingInactive.json.mapped).toBe(false);
+    expect(mappingInactive.json.status).toBe("inactive");
+    expect(
+      (
+        await req("PATCH", `/v1/admin/tenants/${tenantId}/members/${budiMemberId}`, {
+          status: "active",
+        })
+      ).status,
+    ).toBe(200);
+
+    // E8 — keluarkan Budi (soft) → tambah lagi 409 removed → PATCH reaktivasi 200.
+    const removed = await req(
+      "DELETE",
+      `/v1/admin/tenants/${tenantId}/members/${budiMemberId}`,
+    );
+    expect(removed.status).toBe(200);
+    expect(removed.json.data.status).toBe("removed");
+    expect(removed.json.data.removedAt).toBeTruthy();
+    expect(
+      (await req("POST", `/v1/admin/tenants/${tenantId}/members`, { userId: BUDI_USER })).status,
+    ).toBe(409);
+    const reactivated = await req(
+      "PATCH",
+      `/v1/admin/tenants/${tenantId}/members/${budiMemberId}`,
+      { status: "active" },
+    );
+    expect(reactivated.status).toBe(200);
+    expect(reactivated.json.data.removedAt).toBeNull();
+
+    // Anti self-lockout (N7).
+    expect(
+      (
+        await req("PATCH", `/v1/admin/tenants/${tenantId}/members/${adminMemberId}`, {
+          status: "suspended",
+        })
+      ).status,
+    ).toBe(409);
+    expect(
+      (await req("DELETE", `/v1/admin/tenants/${tenantId}/members/${adminMemberId}`)).status,
+    ).toBe(409);
+  });
+
+  test("member milik tenant lain → 404 (N9); anggota aktif terakhir → 409 last_member", async () => {
+    const { tenantId } = await setupTenant();
+
+    state.tenants.push({
+      id: OTHER_TENANT, slug: "lain", name: "Lain", status: "active",
+      createdAt: new Date(), updatedAt: new Date(),
+    });
+    state.tenantUsers.push({
+      id: OTHER_MEMBER, tenantId: OTHER_TENANT, userId: SARI_USER,
+      status: "active", joinedAt: new Date(), invitedAt: null, removedAt: null,
+      createdAt: new Date(), updatedAt: new Date(),
+    });
+    const crossTenant = await req(
+      "PATCH",
+      `/v1/admin/tenants/${tenantId}/members/${OTHER_MEMBER}`,
+      { status: "suspended" },
+    );
+    expect(crossTenant.status).toBe(404);
+
+    // Hanya Budi aktif (admin bukan anggota) → DELETE Budi = last_member.
+    resetState();
+    state.tenants.push({
+      id: tenantId, slug: "nathara", name: "Nathara", status: "active",
+      createdAt: new Date(), updatedAt: new Date(),
+    });
+    const onlyMember = "66666666-6666-4666-8666-666666666666";
+    state.tenantUsers.push({
+      id: onlyMember, tenantId, userId: BUDI_USER,
+      status: "active", joinedAt: new Date(), invitedAt: null, removedAt: null,
+      createdAt: new Date(), updatedAt: new Date(),
+    });
+    const last = await req("DELETE", `/v1/admin/tenants/${tenantId}/members/${onlyMember}`);
+    expect(last.status).toBe(409);
+    expect(last.json.error.code).toBe("last_member");
+  });
+});

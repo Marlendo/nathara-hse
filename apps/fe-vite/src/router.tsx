@@ -35,6 +35,8 @@ import {
 } from "./components/batch2";
 // SA-HSE-0027 P1-NA — ruang kerja non-admin (D-N11 B: `/workspace`).
 import { WorkspacePage } from "./components/workspace";
+// SA-HSE-0029 — admin Organisasi + Karyawan (A1 di bawah `appLayout`).
+import { EmployeesPage, OrganizationPage } from "./components/admin-org";
 // B2-2 — 32 halaman incidents + corrective-actions + hazard-assessments.
 import {
   CorrectiveActionDetailPage,
@@ -428,6 +430,19 @@ const workspaceRoute = createRoute({
 });
 /* SA-HSE-0021 — `/my` + 9 anak DIHAPUS total; URL lama → 404 ramah root. */
 
+/* SA-HSE-0029 — admin Organisasi + Karyawan di bawah `appLayout` (A1;
+ * guard sejati tetap BE `/v1/admin/*`). */
+const organizationRoute = createRoute({
+  getParentRoute: () => appLayout,
+  path: "/admin/organization",
+  component: OrganizationPage,
+});
+const employeesRoute = createRoute({
+  getParentRoute: () => appLayout,
+  path: "/admin/employees",
+  component: EmployeesPage,
+});
+
 /* ---------------- B2-2 — incidents (7 rute, URL identik) ---------------- */
 const incidentsRoute = createRoute({ getParentRoute: () => appLayout, path: "/incidents", component: IncidentsPage });
 const incidentDetailRoute = createRoute({ getParentRoute: () => appLayout, path: "/incidents/$id", component: IncidentDetailPage });
@@ -713,6 +728,9 @@ const routeTree = rootRoute.addChildren([
   ]),
   // A1 — sensitif: admin+HSE exact (BE), FE tetap appLayout.
   appLayout.addChildren([
+    // SA-HSE-0029 — Organisasi + Karyawan (akun SSO) (2)
+    organizationRoute,
+    employeesRoute,
     // B2-2 — incidents (7)
     incidentsRoute,
     incidentDetailRoute,

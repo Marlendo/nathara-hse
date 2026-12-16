@@ -15,7 +15,7 @@ import { apiKeys, PERMISSION_CATALOGUE, tenantUsers, tenants } from "@beaconhs/d
 import { generalIdentityProblem } from "../middlewares/auth";
 import { auditReject } from "./audit";
 import { appBase, getSsoConfig, HSE_REQUIRED_ROLE, HSE_REQUIRED_SCOPE } from "./config";
-import { getAdminDb, getDb } from "./db";
+import { getAdminDb } from "./db";
 import { errorResponse } from "./errors";
 import { readSsoSession, type SsoSession } from "./session";
 
@@ -236,7 +236,12 @@ export const requireGeneralPrincipal = createMiddleware<PrincipalEnv>(async (c, 
     );
   }
   const rate = consumeRateLimit(`general-session:${session.supabaseSub}`, 600, 60);
-  const [row] = await (getDb() as any)
+  // SA-HSE-0029 §6.8 — lookup identitas milik-sesi memakai `getAdminDb()`
+  // (BYPASSRLS) dengan predikat `user_id = session.userId` (TANPA input klien):
+  // `getDb()` = role `hse_app` FORCE RLS tanpa `app.tenant_id` selalu 0 baris di
+  // `tenant_users`, sehingga keanggotaan tidak pernah terlihat. Isolasi tenant
+  // TIDAK dilonggarkan: predikat eksplisit milik-sesi adalah satu-satunya jalur.
+  const [row] = await (getAdminDb() as any)
     .select({ tenantId: tenantUsersTable.tenantId })
     .from(tenantUsersTable)
     .where(eq(tenantUsersTable.userId, session.userId))
@@ -299,7 +304,10 @@ export async function generalTenantUserFor(
   principal: GeneralPrincipal,
 ): Promise<{ tenantId: string; tenantUserId: string } | null> {
   if (!principal.tenantId) return null;
-  const [row] = await (getDb() as any)
+  // SA-HSE-0029 §6.8 — sama seperti `requireGeneralPrincipal` di atas: jalur
+  // identitas milik-sesi via `getAdminDb()` + predikat eksplisit
+  // (tenant dari sesi + user dari sesi), bukan `getDb()` FORCE RLS tanpa GUC.
+  const [row] = await (getAdminDb() as any)
     .select({ id: tenantUsersTable.id })
     .from(tenantUsersTable)
     .where(

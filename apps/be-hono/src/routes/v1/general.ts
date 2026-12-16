@@ -19,7 +19,7 @@ import { z } from "zod";
 import * as schema from "@beaconhs/db/schema";
 import { auditReject } from "../../lib/audit";
 import { HSE_REQUIRED_ROLE, HSE_REQUIRED_SCOPE } from "../../lib/config";
-import { getDb } from "../../lib/db";
+import { getAdminDb, getDb } from "../../lib/db";
 import { apiError, apiHeaders } from "../../lib/http";
 import { MINE_SPECS, mineWhere, type MineContext, type MineSpec } from "../../lib/general-scope";
 import { parseEntityQuery, safeRow } from "../../lib/entity-registry";
@@ -83,7 +83,10 @@ async function mineContext(principal: GeneralPrincipal): Promise<MineContext | n
 async function resolvePersonIds(ctx: MineContext): Promise<string[]> {
   const people = TABLES.people;
   if (!people?.userId || !people?.id) return [];
-  const rows = await (getDb() as any)
+  // SA-HSE-0029 §6.8 — rantai identitas milik-sesi (tenant + user dari sesi,
+  // predikat eksplisit): `getAdminDb()` agar terlihat meski `getDb()` FORCE RLS
+  // tanpa `app.tenant_id`. Query data bisnis lain tetap `getDb()`.
+  const rows = await (getAdminDb() as any)
     .select({ id: people.id })
     .from(people)
     .where(and(eq(people.tenantId, ctx.tenantId), eq(people.userId, ctx.userId)))
@@ -231,7 +234,12 @@ function isAdminHseSession(principal: GeneralPrincipal): boolean {
  * Tanpa mapping → fail-closed (banner di FE), TANPA eskalasi role.
  */
 async function resolveMyMapping(principal: GeneralPrincipal): Promise<MappingResolution> {
-  const db: any = getDb();
+  // SA-HSE-0029 §6.8 — mapping milik-sesi (`tenant_users` by `user_id` sesi +
+  // `people` by tenant+user sesi) memakai `getAdminDb()` (BYPASSRLS) dengan
+  // predikat eksplisit; `getDb()` (hse_app, FORCE RLS, tanpa `app.tenant_id`)
+  // selalu mengembalikan 0 baris sehingga `/workspace` tidak pernah `mapped`.
+  // Tanpa input klien apa pun — isolasi tenant tidak dilonggarkan.
+  const db: any = getAdminDb();
   const userId = principal.session.userId;
   const rows = await db
     .select()

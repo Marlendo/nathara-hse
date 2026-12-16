@@ -14,6 +14,8 @@ import { compatRoutes } from "./routes/compat";
 import { fillRoutes } from "./routes/fill";
 // SA-HSE-0016 — G1 umum (sesi+sub+email, filter milik-sendiri).
 import { generalRoutes } from "./routes/v1/general";
+// SA-HSE-0029 — admin Organisasi + Karyawan (A1, SEBELUM `/:entity`).
+import { adminOrgRoutes } from "./routes/v1/admin-org";
 import { inviteRoutes } from "./routes/invite";
 import { kioskRoutes } from "./routes/kiosk";
 import { verifyRoutes } from "./routes/verify";
@@ -82,6 +84,7 @@ app.route("/v1", moduleRoutes); // /apps, /briefs, /docs, /openapi.json
 app.route("/v1/attachments", attachmentRoutes); // POST "/" + GET "/:id" (+ R2)
 app.route("/v1/search", searchRoutes); // GET "/" (A1 — global)
 app.route("/v1/general", generalRoutes); // G1 — milik-sendiri, SEBELUM `/:entity`
+app.route("/v1/admin", adminOrgRoutes); // SA-HSE-0029 — A1 Organisasi+Karyawan, SEBELUM `/:entity`
 app.route("/v1/picker-options", pickerRoutes); // GET "/"
 app.route("/v1/records", recordRoutes); // POST "/sync"
 app.route("/v1/diagnostics", diagnosticRoutes); // POST "/"

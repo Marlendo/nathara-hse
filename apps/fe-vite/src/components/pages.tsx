@@ -107,7 +107,19 @@ const MODULE_NAV = [
   { label: "Tindakan korektif", href: "/corrective-actions" },
   { label: "Dokumen", href: "/documents" },
   { label: "Peralatan", href: "/equipment" },
-  { label: "Karyawan", href: "/people" },
+  // SA-HSE-0029 (D-ORG-5 = A) — `/people` adalah data HR per-orang, jadi
+  // labelnya "Orang"; "Karyawan" kini khusus halaman akun SSO (ADMIN_NAV).
+  { label: "Orang", href: "/people" },
+] as const;
+
+/**
+ * SA-HSE-0029 — navigasi admin Organisasi + Karyawan (akun SSO). Dirender
+ * HANYA saat `isAdmin === true` (kosmetik dari `/v1/auth/me`); guard sejati
+ * tetap BE A1 + layout `appLayout` (FE bukan guard).
+ */
+const ADMIN_NAV = [
+  { label: "Organisasi", href: "/admin/organization" },
+  { label: "Karyawan", href: "/admin/employees" },
 ] as const;
 
 /**
@@ -132,9 +144,10 @@ function AppNav({ isAdmin }: { isAdmin: boolean | null }) {
   // disembunyikan): rute /my* sudah tidak ada; filter 0011 tidak relevan.
   const commonHrefs = COMMON_NAV.map((item) => item.href);
   const moduleHrefs = MODULE_NAV.map((item) => item.href);
+  const adminHrefs = ADMIN_NAV.map((item) => item.href);
   const activeHref = activeNavHref(
     pathname,
-    isAdmin === true ? [...commonHrefs, ...moduleHrefs] : commonHrefs,
+    isAdmin === true ? [...commonHrefs, ...moduleHrefs, ...adminHrefs] : commonHrefs,
   );
   const renderTab = (item: { label: string; href: string }) => (
     <Link
@@ -151,6 +164,7 @@ function AppNav({ isAdmin }: { isAdmin: boolean | null }) {
     <nav className="app-nav" aria-label="Navigasi utama">
       {COMMON_NAV.map(renderTab)}
       {isAdmin === true ? MODULE_NAV.map(renderTab) : null}
+      {isAdmin === true ? ADMIN_NAV.map(renderTab) : null}
     </nav>
   );
 }

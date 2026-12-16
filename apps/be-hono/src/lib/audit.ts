@@ -86,3 +86,22 @@ export function auditSsoEvent(
   if (detail.reason) parts.push(`reason=${safeCode(detail.reason)}`);
   console.log(`[${parts.join(" ")}]`);
 }
+
+/**
+ * SA-HSE-0028 §5.8 — audit console auto-provision keanggotaan workspace.
+ * Hanya label event + reason/tenantSource tersanitasi; TANPA userId/email/sub/
+ * token/ klaim. Baris audit DB (`tenant.membership.auto_provisioned`) ditulis
+ * helper HANYA bila INSERT benar-benar terjadi (tenant_id NOT NULL terpenuhi);
+ * kasus skipped tanpa tenant yang diketahui cukup tercatat di sini.
+ */
+export function auditMembershipEvent(
+  event:
+    | "tenant.membership.auto_provisioned"
+    | "tenant.membership.auto_provision_skipped",
+  detail: { reason?: string; tenantSource?: string } = {},
+): void {
+  const parts = ["hse-api", "audit", `event=${safeCode(event)}`];
+  if (detail.reason) parts.push(`reason=${safeCode(detail.reason)}`);
+  if (detail.tenantSource) parts.push(`tenantSource=${safeCode(detail.tenantSource)}`);
+  console.log(`[${parts.join(" ")}]`);
+}

@@ -6,7 +6,8 @@
  * endpoint G1 milik-sendiri `/v1/general/*` — guard sejati di BE Hono;
  * halaman ini hanya kosmetik/urutan tampil. Admin/HSE tidak memakai
  * halaman ini (D-N12 B): tampil pesan pengarah ke modul admin.
- * Tanpa mapping `tenant_users` (D-N2 A) → banner hubungi admin HSE.
+ * Mapping `tenant_users` dibuat otomatis saat login (D-N2 B/SA-HSE-0028);
+ * banner hanya bila provisi gagal (`unmapped`) atau baris nonaktif (`inactive`).
  * NOL dependency baru; NOL inline style (className pola batch2-b22).
  */
 import { useCallback, useEffect, useState } from "react";
@@ -766,6 +767,9 @@ export function WorkspacePage() {
   const [tab, setTab] = useState<Tab>("incidents");
   const [toast, setToast] = useState<Toast>(null);
   const [mapped, setMapped] = useState<boolean | null>(null);
+  // SA-HSE-0028 §5.9 — bedakan banner: `inactive` (baris ada, nonaktif)
+  // vs `unmapped` (provisi saat login gagal / sesi lama). /me/mapping read-only.
+  const [mappingStatus, setMappingStatus] = useState<string | null>(null);
 
   const notify = useCallback<Notify>((kind, text) => {
     setToast({ kind, text });
@@ -773,10 +777,13 @@ export function WorkspacePage() {
 
   useEffect(() => {
     let alive = true;
-    void apiFetch<{ mapped?: boolean }>("/general/me/mapping").then((result) => {
+    void apiFetch<{ mapped?: boolean; status?: string }>("/general/me/mapping").then((result) => {
       if (!alive) return;
       if (result.ok) {
         setMapped(result.data?.mapped === true);
+        setMappingStatus(
+          typeof result.data?.status === "string" ? result.data.status : null,
+        );
       } else if (result.status === 403) {
         // Admin/HSE (403 D-N12) atau mapping nonaktif — banner di bawah.
         setMapped(false);
@@ -818,13 +825,17 @@ export function WorkspacePage() {
         yang ditugaskan kepada Anda.
       </p>
 
-      {mapped === false && (
+      {mapped === false && mappingStatus === "inactive" && (
+        <section className="card space-y-2" role="alert">
+          <p className="font-medium">Keanggotaan Anda di organisasi HSE tidak aktif.</p>
+          <p className="text-sm">Hubungi admin HSE.</p>
+        </section>
+      )}
+
+      {mapped === false && mappingStatus !== "inactive" && (
         <section className="card space-y-2" role="alert">
           <p className="font-medium">Akun Anda belum terhubung ke organisasi HSE.</p>
-          <p className="text-sm">
-            Hubungi admin HSE agar akun Anda dihubungkan. Setelah terhubung, laporan,
-            tanda tangan, dan tugas Anda akan tampil di sini.
-          </p>
+          <p className="text-sm">Coba masuk ulang; bila tetap, hubungi admin HSE.</p>
         </section>
       )}
 

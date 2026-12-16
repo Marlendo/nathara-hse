@@ -181,7 +181,8 @@ generalRoutes.get("/search", requireGeneralPrincipal, async (c) => {
 
 /* ============================================================================
  * SA-HSE-0027 §8.2 P1-NA-1..4 — jalur non-admin G1 (`/workspace`).
- * Keputusan PM: D-N1 A/B, D-N2 A (mapping oleh admin, banner bila kosong),
+ * Keputusan PM: D-N1 A/B, D-N2 B (auto-provision `tenant_users` saat login,
+ * SA-HSE-0028; banner hanya bila provisi gagal/baris nonaktif),
  * D-N3 B, D-N4 A, D-N5 B, D-N6 A, D-N7 A, D-N8 A, D-N11 B, D-N12 B.
  * Kepemilikan ditegakkan di SQL (`WHERE tenant + owner`); body klien tidak
  * pernah dipercaya untuk tenant/owner/reference/status awal.
@@ -224,9 +225,10 @@ function isAdminHseSession(principal: GeneralPrincipal): boolean {
 }
 
 /**
- * Mapping identitas milik saya (D-N2 A): baris `tenant_users` AKTIF dikelola
- * admin; rantai crew `people.userId = users.id` (D-N1). Tanpa mapping →
- * fail-closed (banner di FE), TANPA auto-provision dan TANPA eskalasi role.
+ * Mapping identitas milik saya: baris `tenant_users` AKTIF (dibuat otomatis
+ * saat login untuk user baru — D-N2 B/SA-HSE-0028; fungsi ini read-only,
+ * tidak menulis apa pun); rantai crew `people.userId = users.id` (D-N1).
+ * Tanpa mapping → fail-closed (banner di FE), TANPA eskalasi role.
  */
 async function resolveMyMapping(principal: GeneralPrincipal): Promise<MappingResolution> {
   const db: any = getDb();
@@ -294,7 +296,7 @@ async function requireMyContext(
       "forbidden",
       mapping.status === "inactive"
         ? "Keanggotaan Anda di organisasi HSE tidak aktif. Hubungi admin HSE."
-        : "Akun Anda belum terhubung ke organisasi HSE. Hubungi admin HSE.",
+        : "Akun Anda belum terhubung ke organisasi HSE. Coba masuk ulang; bila tetap, hubungi admin HSE.",
       { reason: mapping.status === "inactive" ? "mapping_inactive" : "mapping_missing" },
     );
   }
@@ -369,7 +371,7 @@ async function auditMine(
 
 /* ---------------- P1-NA-1 — status mapping saya --------------------------- */
 
-/** GET /v1/general/me/mapping — banner FE bila `mapped:false` (D-N2 A). */
+/** GET /v1/general/me/mapping — banner FE bila `mapped:false` (D-N2 B/SA-0028). Read-only. */
 generalRoutes.get("/me/mapping", requireGeneralPrincipal, async (c) => {
   const principal = c.get("principal") as GeneralPrincipal;
   if (isAdminHseSession(principal)) {

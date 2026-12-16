@@ -38,6 +38,8 @@ export type SsoConfig = {
   anonKey: string;
   sessionSecret: string;
   jwksTtlMs: number;
+  /** SA-HSE-0028 §5.3 — slug tenant default opsional (BUKAN secret). Kosong = fallback tepat-satu tenant aktif. */
+  hseTenantSlug: string;
 };
 
 function trimSlash(v: string): string {
@@ -81,7 +83,17 @@ export function getSsoConfig(): SsoConfig {
     anonKey: process.env.SUPABASE_ANON_KEY?.trim() || "",
     sessionSecret: process.env.HSE_APP_SECRET?.trim() || "",
     jwksTtlMs: resolveJwksTtlMs(),
+    hseTenantSlug: getHseTenantSlug(),
   };
+}
+
+/**
+ * SA-HSE-0028 §5.3/D-N2a — slug tenant default dari env (trim; TANPA default
+ * id/slug di kode). Kosong → helper memakai fallback tepat-satu tenant aktif;
+ * 0 atau 2+ tenant aktif = fail-closed (tanpa insert).
+ */
+export function getHseTenantSlug(): string {
+  return process.env.HSE_TENANT_SLUG?.trim() || "";
 }
 
 export class SsoNotConfiguredError extends Error {

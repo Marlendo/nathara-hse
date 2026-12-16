@@ -20,6 +20,10 @@
  *   `scope` tidak dibaca di sini dan tidak pernah auto-grant admin/HSE.
  *   Helper TIDAK PERNAH throw: kegagalan = `{status:"unmapped",
  *   reason:"insert-failed"}` → login tetap lanjut, FE menampilkan banner.
+ * SA-HSE-0030: helper yang sama dipanggil endpoint ensure (`source:"ensure"`,
+ * semantik STOP tidak berubah); skipped insert-failed membawa `errorCode`
+ * SQLSTATE tersanitasi; production tanpa `SUPERADMIN_DATABASE_URL` fail-closed
+ * `reason=admin-db-missing` tanpa query (return tetap `insert-failed`).
  */
 import { randomUUID } from "node:crypto";
 import { and, eq } from "drizzle-orm";
@@ -30,7 +34,7 @@ import {
 } from "@beaconhs/db/schema";
 import { auditMembershipEvent } from "./audit";
 import { getHseTenantSlug } from "./config";
-import { getAdminDb } from "./db";
+import { getAdminDb, hasAdminDatabaseUrl } from "./db";
 
 /**
  * Jembatan tipe (pola `provision.ts`): schema workspace drizzle 0.45.2 vs BE
@@ -99,8 +103,21 @@ export async function resolveDefaultTenant(
   };
 }
 
-function skipped(reason: string): void {
-  auditMembershipEvent("tenant.membership.auto_provision_skipped", { reason });
+function skipped(reason: string, errorCode?: string): void {
+  auditMembershipEvent(
+    "tenant.membership.auto_provision_skipped",
+    errorCode !== undefined ? { reason, errorCode } : { reason },
+  );
+}
+
+/**
+ * SA-HSE-0030 §8.1 — SQLSTATE tersanitasi dari error insert/lookup: terima
+ * hanya `code` string 5 char `[0-9A-Z]`; selain itu `"unknown"`. `err.message`,
+ * stack, query, parameter, dan PII TIDAK PERNAH diteruskan ke audit/log.
+ */
+function safeSqlState(err: unknown): string {
+  const code = (err as { code?: unknown } | null | undefined)?.code;
+  return typeof code === "string" && /^[0-9A-Z]{5}$/.test(code) ? code : "unknown";
 }
 
 /**
@@ -112,6 +129,13 @@ export async function ensureTenantMembership(
   userId: string,
   opts: EnsureMembershipOptions,
 ): Promise<EnsureMembershipResult> {
+  // SA-HSE-0030 §8.2 — production tanpa SUPERADMIN_DATABASE_URL: fail-closed
+  // TANPA query (hindari fallback buta getAdminDb -> getDb FORCE RLS).
+  // Kontrak return tetap insert-failed; endpoint ensure memetakannya ke 503.
+  if (process.env.NODE_ENV === "production" && !hasAdminDatabaseUrl()) {
+    skipped("admin-db-missing");
+    return { status: "unmapped", reason: "insert-failed" };
+  }
   try {
     const db: any = getAdminDb();
 
@@ -222,9 +246,10 @@ export async function ensureTenantMembership(
       tenantId: resolved.tenantId,
       tenantSource: resolved.tenantSource,
     };
-  } catch {
+  } catch (err) {
     // §5.1 — kegagalan provisi TIDAK menggagalkan login; FE menampilkan banner.
-    skipped("insert-failed");
+    // SA-HSE-0030 §8.1 — audit skipped membawa errorCode SQLSTATE tersanitasi.
+    skipped("insert-failed", safeSqlState(err));
     return { status: "unmapped", reason: "insert-failed" };
   }
 }

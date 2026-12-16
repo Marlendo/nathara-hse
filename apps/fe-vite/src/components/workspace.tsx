@@ -7,7 +7,9 @@
  * halaman ini hanya kosmetik/urutan tampil. Admin/HSE tidak memakai
  * halaman ini (D-N12 B): tampil pesan pengarah ke modul admin.
  * Mapping `tenant_users` dibuat otomatis saat login (D-N2 B/SA-HSE-0028);
- * banner hanya bila provisi gagal (`unmapped`) atau baris nonaktif (`inactive`).
+ * banner hanya bila provisi gagal (`unmapped`, dengan tombol "Hubungkan
+ * sekarang" SA-HSE-0030 — hanya saat klik, lalu refetch mapping) atau baris
+ * nonaktif (`inactive`, tanpa tombol); status `null` = banner netral.
  * NOL dependency baru; NOL inline style (className pola batch2-b22).
  */
 import { useCallback, useEffect, useState } from "react";
@@ -766,31 +768,59 @@ export function WorkspacePage() {
   // SA-HSE-0028 §5.9 — bedakan banner: `inactive` (baris ada, nonaktif)
   // vs `unmapped` (provisi saat login gagal / sesi lama). /me/mapping read-only.
   const [mappingStatus, setMappingStatus] = useState<string | null>(null);
+  // SA-HSE-0030 §4 — tombol ensure hanya dipicu KLIK manual, tidak pernah
+  // auto-POST saat mount; `ensuring` menonaktifkan tombol selama request.
+  const [ensuring, setEnsuring] = useState(false);
 
   const notify = useCallback<Notify>((kind, text) => {
     setToast({ kind, text });
   }, []);
 
-  useEffect(() => {
-    let alive = true;
-    void apiFetch<{ mapped?: boolean; status?: string }>("/general/me/mapping").then((result) => {
-      if (!alive) return;
-      if (result.ok) {
-        setMapped(result.data?.mapped === true);
-        setMappingStatus(
-          typeof result.data?.status === "string" ? result.data.status : null,
-        );
-      } else if (result.status === 403) {
-        // Admin/HSE (403 D-N12) atau mapping nonaktif — banner di bawah.
-        setMapped(false);
-      } else {
-        setMapped(false);
-      }
-    });
-    return () => {
-      alive = false;
-    };
+  // SA-HSE-0030 §4.1 — fetch mapping yang dapat dipanggil ulang handler tombol.
+  // Gagal muat (403 admin/identity, jaringan) -> status null (banner netral).
+  const refreshMapping = useCallback(async () => {
+    const result = await apiFetch<{ mapped?: boolean; status?: string }>(
+      "/general/me/mapping",
+    );
+    if (result.ok) {
+      setMapped(result.data?.mapped === true);
+      setMappingStatus(
+        typeof result.data?.status === "string" ? result.data.status : null,
+      );
+    } else {
+      setMapped(false);
+      setMappingStatus(null);
+    }
   }, []);
+
+  useEffect(() => {
+    void refreshMapping();
+  }, [refreshMapping]);
+
+  // SA-HSE-0030 §4.3 — klik "Hubungkan sekarang": POST ensure, SELALU refetch
+  // /me/mapping setelah respons (200/403/503), toast generik tanpa alasan internal.
+  const handleEnsureMembership = useCallback(async () => {
+    if (ensuring) return;
+    setEnsuring(true);
+    try {
+      const result = await apiFetch("/general/me/ensure-membership", {
+        method: "POST",
+      });
+      if (result.ok) {
+        notify("success", "Akun berhasil dihubungkan.");
+      } else if (result.status === 401) {
+        notify("error", "Sesi berakhir. Silakan masuk ulang.");
+      } else if (result.status === 403) {
+        notify("error", "Keanggotaan belum dapat dihubungkan. Hubungi admin HSE.");
+      } else {
+        // 503 + jaringan (status 0) + status lain: retryable generik.
+        notify("error", "Coba lagi beberapa saat lagi.");
+      }
+    } finally {
+      await refreshMapping();
+      setEnsuring(false);
+    }
+  }, [ensuring, notify, refreshMapping]);
 
   if (isAdmin === true) {
     return (
@@ -827,10 +857,28 @@ export function WorkspacePage() {
         </section>
       )}
 
-      {mapped === false && mappingStatus !== "inactive" && (
+      {/* SA-HSE-0030 §4.2 — tombol HANYA pada banner unmapped (shared ButtonGroup + .btn). */}
+      {mapped === false && mappingStatus === "unmapped" && (
         <section className="card space-y-2" role="alert">
           <p className="font-medium">Akun Anda belum terhubung ke organisasi HSE.</p>
-          <p className="text-sm">Coba masuk ulang; bila tetap, hubungi admin HSE.</p>
+          <ButtonGroup>
+            <button
+              type="button"
+              className="btn"
+              disabled={ensuring}
+              onClick={() => void handleEnsureMembership()}
+            >
+              {ensuring ? "Menghubungkan…" : "Hubungkan sekarang"}
+            </button>
+          </ButtonGroup>
+        </section>
+      )}
+
+      {mapped === false && mappingStatus === null && (
+        <section className="card space-y-2" role="alert">
+          <p className="font-medium">
+            Status keanggotaan tidak dapat dimuat. Muat ulang halaman.
+          </p>
         </section>
       )}
 

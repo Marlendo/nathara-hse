@@ -45,15 +45,15 @@ const INCIDENT_SEVERITIES: Record<string, string> = {
 const INCIDENT_STATUSES: Record<string, string> = {
   reported: "Dilaporkan",
   under_investigation: "Dalam investigasi",
-  pending_review: "Menunggu tinjauan",
-  closed: "Selesai",
+  pending_review: "Menunggu review",
+  closed: "Ditutup",
   reopened: "Dibuka kembali",
 };
 const CAPA_STATUSES: Record<string, string> = {
   open: "Terbuka",
   in_progress: "Dikerjakan",
   pending_verification: "Menunggu verifikasi",
-  closed: "Selesai",
+  closed: "Ditutup",
   cancelled: "Dibatalkan",
 };
 
@@ -691,7 +691,7 @@ function CapaSection({ notify, mapped }: { notify: Notify; mapped: boolean }) {
           <dl className="grid gap-2 text-sm sm:grid-cols-2">
             <div><dt className="font-medium">Judul</dt><dd>{str(detail.title)}</dd></div>
             <div><dt className="font-medium">Status</dt><dd>{CAPA_STATUSES[status] ?? str(detail.status)}</dd></div>
-            <div><dt className="font-medium">Tingkat keparahan</dt><dd>{str(detail.severity)}</dd></div>
+            <div><dt className="font-medium">Tingkat keparahan</dt><dd>{INCIDENT_SEVERITIES[String(detail.severity)] ?? str(detail.severity)}</dd></div>
             <div><dt className="font-medium">Jatuh tempo</dt><dd>{str(detail.dueOn)}</dd></div>
           </dl>
           {detail.description ? <p className="text-sm">{str(detail.description)}</p> : null}
@@ -803,7 +803,7 @@ export function WorkspacePage() {
             Halaman ini khusus pengguna non-admin. Sebagai admin/HSE, gunakan modul
             Insiden, Penilaian bahaya, dan Tindakan korektif dari menu utama.
           </p>
-          <Link to={"/dashboard" as never} className="btn">Ke dashboard</Link>
+          <Link to={"/dashboard" as never} className="btn">Ke beranda</Link>
         </section>
       </div>
     );

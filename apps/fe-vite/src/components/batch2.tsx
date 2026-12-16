@@ -94,10 +94,10 @@ const WIDGET_ICON: Record<string, string> = {
   "Insiden terbuka": "⚠",
   "Tindakan korektif": "✔",
   "Register peralatan": "⚙",
-  Karyawan: "◉",
+  Orang: "◉",
   "Insiden saya": "⚠",
   "Tindakan korektif saya": "✔",
-  "Hazard saya": "◈",
+  "Penilaian bahaya saya": "◈",
   "Inspeksi saya": "▣",
   "Pelatihan saya": "◆",
   "Dokumen saya": "▤",
@@ -157,7 +157,7 @@ function DashHeading({
   return (
     <header className="dash-header">
       <div className="dash-heading">
-        <p className="dash-eyebrow">Nathara HSE · Dashboard</p>
+        <p className="dash-eyebrow">Nathara HSE · Beranda</p>
         <h1 className="dash-title">
           {greetingFor(name)}
           <span className="dash-role-badge" data-role={role}>
@@ -180,7 +180,7 @@ const WIDGETS = [
   { title: "Insiden terbuka", entity: "incidents", href: "/incidents" },
   { title: "Tindakan korektif", entity: "corrective-actions", href: "/corrective-actions" },
   { title: "Register peralatan", entity: "equipment", href: "/equipment" },
-  { title: "Karyawan", entity: "people", href: "/people" },
+  { title: "Orang", entity: "people", href: "/people" },
 ];
 
 /** Non-admin: HANYA entitas yang punya kolom pemilik di BE (R2).
@@ -189,7 +189,7 @@ const WIDGETS = [
 const MINE_WIDGETS = [
   { title: "Insiden saya", entity: "incidents" },
   { title: "Tindakan korektif saya", entity: "corrective-actions" },
-  { title: "Hazard saya", entity: "hazard-assessments" },
+  { title: "Penilaian bahaya saya", entity: "hazard-assessments" },
   { title: "Inspeksi saya", entity: "inspections" },
   { title: "Pelatihan saya", entity: "training" },
   { title: "Dokumen saya", entity: "documents" },
@@ -693,7 +693,7 @@ const ADMIN_TILES: SvcTile[] = [
     href: "/equipment",
     desc: "Daftar peralatan dan status operasionalnya.",
   },
-  { title: "Karyawan", entity: "people", href: "/people", desc: "Data personel dan penugasan keselamatan." },
+  { title: "Orang", entity: "people", href: "/people", desc: "Data personel dan penugasan keselamatan." },
 ];
 
 const QUICK_TILES: SvcTile[] = [
@@ -757,7 +757,7 @@ export function DashboardPage() {
         tone: "brand",
       },
       {
-        label: "Tindakan korektif overdue",
+        label: "Tindakan korektif terlambat",
         value: countDue(corrective, "dueDate", 0) || countWhere(corrective, isOpen),
         foot: "Lihat tindakan →",
         href: "/corrective-actions",
@@ -923,11 +923,11 @@ export function DashboardCustomizePage() {
     <div className="dash-page">
       <DashHeading name={name} isAdmin={isAdmin} subtitle="Atur widget yang tampil di beranda Anda.">
         <Link to="/dashboard" className="dash-back-btn">
-          <span aria-hidden="true">← </span>Kembali ke dashboard
+          <span aria-hidden="true">← </span>Kembali ke beranda
         </Link>
       </DashHeading>
       <section className="dash-customize-card">
-        <h2 className="dash-section-title">Sesuaikan dashboard</h2>
+        <h2 className="dash-section-title">Sesuaikan beranda</h2>
         <p className="dash-section-sub">Susun widget yang tampil di beranda Anda. Preferensi bersifat pribadi per akun.</p>
         <div className="dash-chip-grid">
           {widgets.map((widget) => (
@@ -954,7 +954,7 @@ const ENTITY_META: Record<
     label: "Tindakan korektif",
     viewAllHref: (q) => `/corrective-actions?q=${encodeURIComponent(q)}&status=all`,
   },
-  people: { label: "Karyawan", viewAllHref: (q) => `/people?q=${encodeURIComponent(q)}&status=active` },
+  people: { label: "Orang", viewAllHref: (q) => `/people?q=${encodeURIComponent(q)}&status=active` },
   equipment: {
     label: "Peralatan",
     viewAllHref: (q) => `/equipment?q=${encodeURIComponent(q)}&status=in_service`,
@@ -1030,7 +1030,7 @@ export function SearchPage() {
         <input
           type="search"
           value={value}
-          placeholder="Cari insiden, karyawan, peralatan…"
+          placeholder="Cari insiden, orang, peralatan…"
           aria-label="Cari"
           className="w-full rounded-md border px-3 py-2"
           onChange={(e) => setValue(e.target.value)}

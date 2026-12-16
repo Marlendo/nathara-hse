@@ -63,7 +63,7 @@ export function WopiViewerPage() {
       </div>
       {state === "ready" && viewerUrl && (
         <iframe
-          title="Nathara HSE document editor"
+          title="Editor dokumen Nathara HSE"
           src={viewerUrl}
           className="hse-wopi-frame"
           allow="clipboard-write"

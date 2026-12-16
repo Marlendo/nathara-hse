@@ -24,24 +24,24 @@ type Nav = { label: string; href: string };
 type Page = () => ReactNode;
 
 const APPS_NAV: Nav[] = [
-  { label: "Applications", href: "/apps" },
-  { label: "Responses", href: "/apps/responses" },
-  { label: "Sessions", href: "/apps/sessions" },
-  { label: "Transcripts", href: "/apps/transcripts" },
+  { label: "Aplikasi", href: "/apps" },
+  { label: "Tanggapan", href: "/apps/responses" },
+  { label: "Sesi", href: "/apps/sessions" },
+  { label: "Transkrip", href: "/apps/transcripts" },
 ];
 const INSIGHT_NAV: Nav[] = [
-  { label: "Insights", href: "/insights" },
-  { label: "Library", href: "/insights/library" },
+  { label: "Wawasan", href: "/insights" },
+  { label: "Pustaka", href: "/insights/library" },
 ];
 const NOTIFICATION_NAV: Nav[] = [
-  { label: "Notifications", href: "/notifications" },
-  { label: "Preferences", href: "/notifications/preferences" },
+  { label: "Notifikasi", href: "/notifications" },
+  { label: "Preferensi", href: "/notifications/preferences" },
 ];
 const TOOLS_NAV: Nav[] = [
-  { label: "Tools", href: "/tools" },
-  { label: "Safe distance", href: "/tools/safe-distance" },
+  { label: "Alat", href: "/tools" },
+  { label: "Jarak aman", href: "/tools/safe-distance" },
 ];
-const HELP_NAV: Nav[] = [{ label: "Help", href: "/help" }];
+const HELP_NAV: Nav[] = [{ label: "Bantuan", href: "/help" }];
 
 /** AI gate OFF — TANPA fetch ke provider, tombol sengaja disabled. */
 function AiDisabled(): ReactNode {
@@ -109,49 +109,49 @@ const detailInfo = (
   };
 
 /* ================================= APPS (12) ============================== */
-export const AppsPage = info("Applications", "Aplikasi dan formulir bawaan Nathara HSE.", "/dashboard", APPS_NAV);
+export const AppsPage = info("Aplikasi", "Aplikasi dan formulir bawaan Nathara HSE.", "/dashboard", APPS_NAV);
 export const AppsResponsesPage = info(
-  "Form responses",
+  "Tanggapan formulir",
   "Tanggapan formulir. Unduhan CSV tersedia via endpoint BE same-origin.",
   "/apps",
   APPS_NAV,
   <ListExport basePath="/apps/responses" />,
 );
 export const AppResponseDetailPage = detailInfo(
-  "Form response",
+  "Tanggapan formulir",
   "Detail tanggapan formulir. Cetak PDF tersedia via endpoint BE same-origin.",
   "/apps/responses",
   APPS_NAV,
   <ParamExport basePath="/apps/responses" />,
 );
-export const AppSessionsPage = info("App sessions", "Sesi pengisian formulir dan status sinkronisasinya.", "/apps", APPS_NAV);
-export const AppTemplateDetailPage = detailInfo("Form template", "Template formulir dan pengaturan aksesnya.", "/apps", APPS_NAV);
-export const AppTemplateDesignerPage = aiInfo("Form designer", "Desainer formulir. Bantuan AI dinonaktifkan pada batch ini.", "/apps", APPS_NAV);
-export const AppTemplateFillPage = aiInfo("Guided fill", "Pengisian terbimbing. AI dan draft-save berstatus fail-closed.", "/apps", APPS_NAV);
-export const AppTemplateFlowsPage = detailInfo("Form flows", "Alur otomasi formulir.", "/apps", APPS_NAV);
-export const AppTemplateRecordsPage = detailInfo("Form records", "Rekam data hasil formulir template ini.", "/apps", APPS_NAV);
-export const AppTemplateNewPage = info("New form template", "Pembuatan template dikelola oleh admin HSE.", "/apps", APPS_NAV);
-export const AppTranscriptsPage = info("Transcripts", "Transkrip percakapan aplikasi.", "/apps", APPS_NAV);
-export const AppTranscriptDetailPage = detailInfo("Transcript", "Riwayat transkrip per orang.", "/apps/transcripts", APPS_NAV);
+export const AppSessionsPage = info("Sesi aplikasi", "Sesi pengisian formulir dan status sinkronisasinya.", "/apps", APPS_NAV);
+export const AppTemplateDetailPage = detailInfo("Templat formulir", "Templat formulir dan pengaturan aksesnya.", "/apps", APPS_NAV);
+export const AppTemplateDesignerPage = aiInfo("Desainer formulir", "Desainer formulir. Bantuan AI dinonaktifkan pada batch ini.", "/apps", APPS_NAV);
+export const AppTemplateFillPage = aiInfo("Pengisian terbimbing", "Pengisian terbimbing. AI dan penyimpanan draf berstatus fail-closed.", "/apps", APPS_NAV);
+export const AppTemplateFlowsPage = detailInfo("Alur formulir", "Alur otomasi formulir.", "/apps", APPS_NAV);
+export const AppTemplateRecordsPage = detailInfo("Catatan formulir", "Rekam data hasil formulir templat ini.", "/apps", APPS_NAV);
+export const AppTemplateNewPage = info("Templat formulir baru", "Pembuatan templat dikelola oleh admin HSE.", "/apps", APPS_NAV);
+export const AppTranscriptsPage = info("Transkrip", "Transkrip percakapan aplikasi.", "/apps", APPS_NAV);
+export const AppTranscriptDetailPage = detailInfo("Transkrip", "Riwayat transkrip per orang.", "/apps/transcripts", APPS_NAV);
 
 /* ============================== ASSISTANT (2) ============================== */
 export const AssistantPage = aiInfo(
-  "Assistant",
+  "Asisten",
   "Asisten Nathara HSE. Layanan AI tidak aktif — endpoint /v1/assistant/chat menjawab 503.",
   "/dashboard",
 );
 export const AssistantConversationPage = aiInfo(
-  "Assistant conversation",
+  "Percakapan asisten",
   "Riwayat percakapan asisten. Pembuatan giliran baru dinonaktifkan.",
   "/assistant",
 );
 
 /* ============================== INSIGHTS (5) =============================== */
-export const InsightsPage = aiInfo("Insights", "Kartu insight otomatis belum tersedia sampai batch AI disetujui.", "/dashboard", INSIGHT_NAV);
-export const InsightCardDetailPage = detailInfo("Insight card", "Detail kartu insight.", "/insights", INSIGHT_NAV);
-export const InsightCardEditPage = detailInfo("Edit insight card", "Perubahan kartu insight dikelola oleh admin HSE.", "/insights", INSIGHT_NAV);
-export const InsightCardNewPage = info("New insight card", "Pembuatan kartu insight dinonaktifkan bersama gate AI.", "/insights", INSIGHT_NAV);
-export const InsightsLibraryPage = info("Insights library", "Pustaka kartu insight Nathara HSE.", "/insights", INSIGHT_NAV);
+export const InsightsPage = aiInfo("Wawasan", "Kartu wawasan otomatis belum tersedia sampai batch AI disetujui.", "/dashboard", INSIGHT_NAV);
+export const InsightCardDetailPage = detailInfo("Kartu wawasan", "Detail kartu wawasan.", "/insights", INSIGHT_NAV);
+export const InsightCardEditPage = detailInfo("Ubah kartu wawasan", "Perubahan kartu wawasan dikelola oleh admin HSE.", "/insights", INSIGHT_NAV);
+export const InsightCardNewPage = info("Kartu wawasan baru", "Pembuatan kartu wawasan dinonaktifkan bersama gerbang AI.", "/insights", INSIGHT_NAV);
+export const InsightsLibraryPage = info("Pustaka wawasan", "Pustaka kartu wawasan Nathara HSE.", "/insights", INSIGHT_NAV);
 
 /* SA-HSE-0022 — 51 stub administrasi/platform dihapus total (tidak dipakai).
  * Dulu di sini: 36 halaman administrasi + 15 halaman platform, semuanya
@@ -159,24 +159,24 @@ export const InsightsLibraryPage = info("Insights library", "Pustaka kartu insig
  * URL lama jatuh ke 404 ramah root notFoundComponent. */
 
 /* =========================== NOTIFICATIONS (2) ============================= */
-export const NotificationsPage = info("Notifications", "Notifikasi HSE untuk sesi ini.", "/dashboard", NOTIFICATION_NAV);
-export const NotificationPreferencesPage = info("Notification preferences", "Preferensi notifikasi pengguna.", "/notifications", NOTIFICATION_NAV);
+export const NotificationsPage = info("Notifikasi", "Notifikasi HSE untuk sesi ini.", "/dashboard", NOTIFICATION_NAV);
+export const NotificationPreferencesPage = info("Preferensi notifikasi", "Preferensi notifikasi pengguna.", "/notifications", NOTIFICATION_NAV);
 
 /* ================================ FEED (1) ================================= */
-export const FeedPage = info("Feed", "Aktivitas terbaru Nathara HSE.", "/dashboard");
+export const FeedPage = info("Umpan aktivitas", "Aktivitas terbaru Nathara HSE.", "/dashboard");
 
 /* ================================ TOOLS (4) ================================ */
-export const ToolsPage = info("Tools", "Alat bantu keselamatan kerja.", "/dashboard", TOOLS_NAV);
+export const ToolsPage = info("Alat", "Alat bantu keselamatan kerja.", "/dashboard", TOOLS_NAV);
 export const SafeDistancePage = info(
-  "Safe distance",
+  "Jarak aman",
   "Rekam jarak aman. Unduhan CSV tersedia via endpoint BE same-origin.",
   "/tools",
   TOOLS_NAV,
   <ListExport basePath="/tools/safe-distance" />,
 );
-export const SafeDistanceDetailPage = detailInfo("Safe distance record", "Detail rekam jarak aman.", "/tools/safe-distance", TOOLS_NAV);
+export const SafeDistanceDetailPage = detailInfo("Catatan jarak aman", "Detail rekam jarak aman.", "/tools/safe-distance", TOOLS_NAV);
 export const SafeDistancePrintPage = detailInfo(
-  "Safe distance print",
+  "Cetak jarak aman",
   "Cetak rekam jarak aman melalui endpoint BE same-origin.",
   "/tools/safe-distance",
   TOOLS_NAV,
@@ -184,8 +184,8 @@ export const SafeDistancePrintPage = detailInfo(
 );
 
 /* ================================= HELP (2) ================================ */
-export const HelpPage = info("Help", "Panduan penggunaan Nathara HSE.", "/dashboard", HELP_NAV);
-export const HelpArticlePage = detailInfo("Help article", "Artikel panduan Nathara HSE.", "/help", HELP_NAV);
+export const HelpPage = info("Bantuan", "Panduan penggunaan Nathara HSE.", "/dashboard", HELP_NAV);
+export const HelpArticlePage = detailInfo("Artikel bantuan", "Artikel panduan Nathara HSE.", "/help", HELP_NAV);
 
 /* ================================ ACCOUNT (1) ============================== */
 /**
@@ -202,7 +202,7 @@ function AccountCard(): ReactNode {
       <div className="hse-account-card">
         <span className="hse-account-avatar">{initials(viewer.name, viewer.email)}</span>
         <div className="min-w-0">
-          <p className="hse-account-name">{viewer.name || "User"}</p>
+          <p className="hse-account-name">{viewer.name || "Pengguna"}</p>
           <p className="hse-account-email muted">{viewer.email || "—"}</p>
           <span className="dash-role-badge" data-role={admin ? "admin" : "mine"}>
             {admin ? "admin · HSE" : "Pengguna SSO"}
@@ -214,7 +214,7 @@ function AccountCard(): ReactNode {
       </p>
       <div className="flex flex-wrap items-center gap-3">
         <a className="btn" href="/v1/auth/logout">Keluar</a>
-        <a className="dash-back-btn" href="/dashboard">Kembali ke Dashboard</a>
+        <a className="dash-back-btn" href="/dashboard">Kembali ke Beranda</a>
       </div>
     </section>
   );
@@ -224,7 +224,7 @@ export const AccountPage: Page = () => <AccountCard />;
 
 /* ============================ KIOSK HISTORY (1) =========================== */
 export const KioskHistoryPage = info(
-  "Kiosk history",
+  "Riwayat kiosk",
   "Riwayat kiosk tidak tersedia: akses kiosk non-SSO tetap fail-closed.",
   "/dashboard",
   undefined,

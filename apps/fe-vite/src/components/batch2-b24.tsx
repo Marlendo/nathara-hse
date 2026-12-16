@@ -16,13 +16,14 @@ import { listEntity } from "../lib/data";
 import { DetailExport, ListExport, PostExportButton, SpecialExport } from "./batch2-b26";
 import { HseCreateModal } from "./hse-create-modal";
 import { HseSubNavTabs as SubNav } from "./hse-module-tabs";
-import { ButtonGroup, DataTable, DetailField, EmptyState, FilterBar, Notice as SharedNotice, PageHeader, Pagination as SharedPagination, StatusBadge as SharedStatusBadge } from "./ui/shared";
+import { ButtonGroup, DataTable, DetailField, EmptyState, FilterBar, Notice as SharedNotice, PageHeader, Pagination as SharedPagination, StatusBadge as SharedStatusBadge, fieldLabelId, statusLabelId } from "./ui/shared";
 
 type Row = Record<string, unknown>;
 const EMPTY = "—";
 
 function str(value: unknown, fallback = EMPTY): string {
   if (value === null || value === undefined || value === "") return fallback;
+  if (typeof value === "boolean") return value ? "Ya" : "Tidak";
   return String(value);
 }
 
@@ -137,7 +138,7 @@ function FilterChips({ basePath, options, active }: { basePath: string; options:
           aria-pressed={option === (active ?? "all")}
           onClick={() => setQuery(basePath, { status: option === "all" ? undefined : option, page: undefined })}
         >
-          {option === "all" ? "All" : option}
+          {statusLabelId(option)}
         </button>
       ))}
     </div>
@@ -147,9 +148,9 @@ function FilterChips({ basePath, options, active }: { basePath: string; options:
 function Pagination({ basePath, page, total }: { basePath: string; page: number; total: number }) {
   return (
     <SharedPagination
-      pageLabel={`Page ${page} · ${total}`}
-      prevLabel="Previous"
-      nextLabel="Next"
+      pageLabel={`Halaman ${page} · ${total}`}
+      prevLabel="Sebelumnya"
+      nextLabel="Berikutnya"
       prevDisabled={page <= 1}
       nextDisabled={page * 25 >= total}
       onPrev={() => setQuery(basePath, { page: String(page - 1) })}
@@ -239,7 +240,7 @@ function DomainListPage({ spec }: { spec: ListSpec }) {
         description={spec.description}
         actions={spec.createFields ? (
           <button type="button" className="btn" onClick={() => setCreateOpen(true)}>
-            {spec.createLabel ?? "New"}
+            {spec.createLabel ?? "Baru"}
           </button>
         ) : undefined}
       />
@@ -247,7 +248,7 @@ function DomainListPage({ spec }: { spec: ListSpec }) {
       <ListExport basePath={spec.basePath} />
       {createOpen && (
         <HseCreateModal
-          title={`${spec.createLabel ?? "New"} · ${spec.title}`}
+          title={`${spec.createLabel ?? "Baru"} · ${spec.title}`}
           fields={spec.createFields ?? []}
           values={form}
           onChange={(name, value) => setForm((prev) => ({ ...prev, [name]: value }))}
@@ -262,8 +263,8 @@ function DomainListPage({ spec }: { spec: ListSpec }) {
           <input
             type="search"
             className="flex-1 rounded-md border px-3 py-2"
-            placeholder="Search…"
-            aria-label="Search"
+            placeholder="Cari…"
+            aria-label="Cari"
             defaultValue={query.q ?? ""}
             onKeyDown={(event) => {
               if (event.key === "Enter") setQuery(spec.basePath, { q: event.currentTarget.value || undefined, page: undefined });
@@ -305,7 +306,7 @@ function DomainDetailPage({
     setMessage("");
     const result = await mutate(entity, id, { [workflow?.field ?? "status"]: status });
     setBusy(false);
-    setMessage(result.ok ? `Status → ${status}` : "Gagal mengubah status.");
+    setMessage(result.ok ? `Status → ${statusLabelId(status)}` : "Gagal mengubah status.");
     if (result.ok) reload();
   }
 
@@ -315,13 +316,13 @@ function DomainDetailPage({
     setMessage("");
     const result = await mutate(entity, id, { [toggle.field]: !row[toggle.field] });
     setBusy(false);
-    setMessage(result.ok ? `${toggle.label} → ${!row[toggle.field] ? "yes" : "no"}` : "Gagal menyimpan.");
+    setMessage(result.ok ? `${toggle.label} → ${!row[toggle.field] ? "ya" : "tidak"}` : "Gagal menyimpan.");
     if (result.ok) reload();
   }
 
   return (
     <div className="space-y-5">
-      <PageHead title={row ? titleOf(row) : title} actions={<Link to={basePath as never} className="btn">Back</Link>} />
+      <PageHead title={row ? titleOf(row) : title} actions={<Link to={basePath as never} className="btn">Kembali</Link>} />
       <DetailExport basePath={basePath} id={id} />
       {loading ? (
         <Notice>Memuat…</Notice>
@@ -330,15 +331,15 @@ function DomainDetailPage({
       ) : (
         <>
           <section className="card grid gap-3 md:grid-cols-3">
-            {fields.map((field) => <Field key={field} label={field} value={row[field]} />)}
+            {fields.map((field) => <Field key={field} label={fieldLabelId(field)} value={row[field]} />)}
           </section>
           {workflow && (
             <section className="card space-y-3">
-              <h2 className="text-lg font-semibold">Workflow · {str(row[workflow.field])}</h2>
+              <h2 className="text-lg font-semibold">Alur kerja · {statusLabelId(row[workflow.field])}</h2>
               <ButtonGroup>
                 {workflow.statuses.map((status) => (
                   <button key={status} type="button" className="btn" disabled={busy} onClick={() => void transition(status)}>
-                    {status}
+                    {statusLabelId(status)}
                   </button>
                 ))}
               </ButtonGroup>
@@ -349,7 +350,7 @@ function DomainDetailPage({
             <section className="card space-y-3">
               <h2 className="text-lg font-semibold">{toggle.label}</h2>
               <button type="button" className="btn" disabled={busy} onClick={() => void flip()}>
-                {row[toggle.field] ? "Disable" : "Enable"}
+                {row[toggle.field] ? "Nonaktifkan" : "Aktifkan"}
               </button>
               {message && <Notice>{message}</Notice>}
             </section>
@@ -376,7 +377,7 @@ function NewRedirect({ to }: { to: string }) {
 function ModulePage({ title, description, nav, back }: { title: string; description: string; nav?: { label: string; href: string }[]; back: string }) {
   return (
     <div className="space-y-5">
-      <PageHead title={title} actions={<Link to={back as never} className="btn">Back</Link>} />
+      <PageHead title={title} actions={<Link to={back as never} className="btn">Kembali</Link>} />
       {nav && <SubNav items={nav} />}
       <section className="card"><p>{description}</p></section>
     </div>
@@ -385,130 +386,130 @@ function ModulePage({ title, description, nav, back }: { title: string; descript
 
 /* ================================= PEOPLE ================================= */
 const PEOPLE_NAV = [
-  { label: "People", href: "/people" },
-  { label: "Crews", href: "/people/crews" },
-  { label: "Departments", href: "/people/departments" },
-  { label: "Titles", href: "/people/titles" },
-  { label: "Trades", href: "/people/trades" },
-  { label: "Groups", href: "/people/groups" },
-  { label: "Org chart", href: "/people/org-chart" },
-  { label: "Badge design", href: "/people/badges/design" },
-  { label: "Manage", href: "/people/manage" },
+  { label: "Orang", href: "/people" },
+  { label: "Regu", href: "/people/crews" },
+  { label: "Departemen", href: "/people/departments" },
+  { label: "Jabatan", href: "/people/titles" },
+  { label: "Keahlian", href: "/people/trades" },
+  { label: "Grup", href: "/people/groups" },
+  { label: "Bagan organisasi", href: "/people/org-chart" },
+  { label: "Desain badge", href: "/people/badges/design" },
+  { label: "Kelola", href: "/people/manage" },
 ];
 const PEOPLE_STATUSES = ["all", "active", "inactive", "terminated"] as const;
 const PEOPLE_COLUMNS: Column[] = [
-  { key: "employeeNo", label: "Employee no", link: true },
-  { key: "firstName", label: "First name" },
-  { key: "lastName", label: "Last name" },
+  { key: "employeeNo", label: "No. karyawan", link: true },
+  { key: "firstName", label: "Nama depan" },
+  { key: "lastName", label: "Nama belakang" },
   { key: "status", label: "Status" },
 ];
 
 export function PeoplePage() {
   return <DomainListPage spec={{
-    title: "People",
+    title: "Orang",
     entity: "people",
     basePath: "/people",
     statuses: PEOPLE_STATUSES,
     columns: PEOPLE_COLUMNS,
     nav: PEOPLE_NAV,
-    createLabel: "New person",
+    createLabel: "Orang baru",
     createFields: [
-      { name: "firstName", label: "First name", required: true },
-      { name: "lastName", label: "Last name", required: true },
-      { name: "employeeNo", label: "Employee no" },
+      { name: "firstName", label: "Nama depan", required: true },
+      { name: "lastName", label: "Nama belakang", required: true },
+      { name: "employeeNo", label: "No. karyawan" },
       { name: "email", label: "Email", type: "email" },
     ],
   }} />;
 }
 export function PersonDetailPage() {
   return <DomainDetailPage
-    entity="people" basePath="/people" title="Person"
+    entity="people" basePath="/people" title="Orang"
     fields={["firstName", "lastName", "formalName", "employeeNo", "externalEmployeeId", "dateOfBirth", "hireDate", "terminationDate", "departmentId", "tradeId", "crewId", "locationOrgUnitId", "email", "phone", "emergencyContactName", "emergencyContactPhone", "status", "notes"]}
     workflow={{ field: "status", statuses: PEOPLE_STATUSES.filter((s) => s !== "all") }}
   />;
 }
 export function PersonNewPage() { return <NewRedirect to="/people" />; }
 export function PeopleBadgeDesignPage() {
-  return <ModulePage title="Badge design" description="Tata letak kartu identitas people. Pratinjau data via GET /v1/people/:id/badge (JSON); cetak kartu/QR menyusul pada modul ekspor." back="/people" nav={PEOPLE_NAV} />;
+  return <ModulePage title="Desain badge" description="Tata letak kartu identitas orang. Pratinjau data via GET /v1/people/:id/badge (JSON); cetak kartu/QR menyusul pada modul ekspor." back="/people" nav={PEOPLE_NAV} />;
 }
-export function PeopleCrewsPage() { return <ModulePage title="Crews" description="Kelompok kerja yang dipakai pada pendataan people." back="/people" nav={PEOPLE_NAV} />; }
-export function PeopleCustomFieldsPage() { return <ModulePage title="Custom fields" description="Field tambahan untuk data people. Konfigurasi dikelola di modul admin." back="/people" nav={PEOPLE_NAV} />; }
-export function PeopleDepartmentsPage() { return <ModulePage title="Departments" description="Departemen untuk pengelompokan people." back="/people" nav={PEOPLE_NAV} />; }
-export function PeopleGroupsPage() { return <ModulePage title="People groups" description="Grup people untuk audiens kepatuhan dan notifikasi." back="/people" nav={PEOPLE_NAV} />; }
+export function PeopleCrewsPage() { return <ModulePage title="Regu" description="Kelompok kerja yang dipakai pada pendataan orang." back="/people" nav={PEOPLE_NAV} />; }
+export function PeopleCustomFieldsPage() { return <ModulePage title="Field kustom" description="Field tambahan untuk data orang. Konfigurasi dikelola di modul admin." back="/people" nav={PEOPLE_NAV} />; }
+export function PeopleDepartmentsPage() { return <ModulePage title="Departemen" description="Departemen untuk pengelompokan orang." back="/people" nav={PEOPLE_NAV} />; }
+export function PeopleGroupsPage() { return <ModulePage title="Grup orang" description="Grup orang untuk audiens kepatuhan dan notifikasi." back="/people" nav={PEOPLE_NAV} />; }
 export function PeopleGroupDetailPage() {
   const params = useParams({ strict: false }) as { id?: string };
-  return <ModulePage title="People group" description={`Detail grup people ${str(params.id)}.`} back="/people/groups" nav={PEOPLE_NAV} />;
+  return <ModulePage title="Grup orang" description={`Detail grup orang ${str(params.id)}.`} back="/people/groups" nav={PEOPLE_NAV} />;
 }
-export function PeopleManagePage() { return <ModulePage title="People administration" description="Pengelolaan modul people tersedia di halaman admin Nathara HSE." back="/people" nav={PEOPLE_NAV} />; }
-export function PeopleOrgChartPage() { return <ModulePage title="Organization chart" description="Bagan pelaporan people berdasarkan managerPersonId." back="/people" nav={PEOPLE_NAV} />; }
-export function PeopleTitlesPage() { return <ModulePage title="Titles" description="Jabatan yang dapat ditetapkan pada people." back="/people" nav={PEOPLE_NAV} />; }
+export function PeopleManagePage() { return <ModulePage title="Administrasi orang" description="Pengelolaan modul orang tersedia di halaman admin Nathara HSE." back="/people" nav={PEOPLE_NAV} />; }
+export function PeopleOrgChartPage() { return <ModulePage title="Bagan organisasi" description="Bagan pelaporan orang berdasarkan managerPersonId." back="/people" nav={PEOPLE_NAV} />; }
+export function PeopleTitlesPage() { return <ModulePage title="Jabatan" description="Jabatan yang dapat ditetapkan pada orang." back="/people" nav={PEOPLE_NAV} />; }
 export function PeopleTitleDetailPage() {
   const params = useParams({ strict: false }) as { id?: string };
-  return <ModulePage title="Title" description={`Detail jabatan ${str(params.id)}.`} back="/people/titles" nav={PEOPLE_NAV} />;
+  return <ModulePage title="Jabatan" description={`Detail jabatan ${str(params.id)}.`} back="/people/titles" nav={PEOPLE_NAV} />;
 }
 export function PeopleTitlePdfPage() {
   const params = useParams({ strict: false }) as { id?: string };
-  return <ModulePage title="Title PDF" description={`Cetak PDF jabatan ${str(params.id)} menyusul pada modul ekspor (B2-6).`} back={`/people/titles/${params.id ?? ""}`} nav={PEOPLE_NAV} />;
+  return <ModulePage title="PDF jabatan" description={`Cetak PDF jabatan ${str(params.id)} menyusul pada modul ekspor (B2-6).`} back={`/people/titles/${params.id ?? ""}`} nav={PEOPLE_NAV} />;
 }
 export function PeopleTitleTasksPage() {
   const params = useParams({ strict: false }) as { id?: string };
-  return <ModulePage title="Title tasks" description={`Tugas terkait jabatan ${str(params.id)}.`} back={`/people/titles/${params.id ?? ""}`} nav={PEOPLE_NAV} />;
+  return <ModulePage title="Tugas jabatan" description={`Tugas terkait jabatan ${str(params.id)}.`} back={`/people/titles/${params.id ?? ""}`} nav={PEOPLE_NAV} />;
 }
 export function PeopleTitleNewPage() { return <NewRedirect to="/people/titles" />; }
-export function PeopleTradesPage() { return <ModulePage title="Trades" description="Keahlian/Trade yang dipakai pada pendataan people." back="/people" nav={PEOPLE_NAV} />; }
+export function PeopleTradesPage() { return <ModulePage title="Keahlian" description="Keahlian yang dipakai pada pendataan orang." back="/people" nav={PEOPLE_NAV} />; }
 
 /* ================================= TRAINING =============================== */
 const TRAINING_NAV = [
-  { label: "Training", href: "/training" },
-  { label: "Records", href: "/training/records" },
-  { label: "Courses", href: "/training/courses" },
-  { label: "Classes", href: "/training/classes" },
-  { label: "Assessments", href: "/training/assessments" },
-  { label: "Skills", href: "/training/skills" },
-  { label: "Authorities", href: "/training/authorities" },
-  { label: "Library", href: "/training/library" },
-  { label: "Learn", href: "/training/learn" },
-  { label: "Credential designs", href: "/training/credential-designs" },
-  { label: "Manage", href: "/training/manage" },
+  { label: "Pelatihan", href: "/training" },
+  { label: "Catatan", href: "/training/records" },
+  { label: "Kursus", href: "/training/courses" },
+  { label: "Kelas", href: "/training/classes" },
+  { label: "Penilaian", href: "/training/assessments" },
+  { label: "Kemampuan", href: "/training/skills" },
+  { label: "Otoritas", href: "/training/authorities" },
+  { label: "Pustaka", href: "/training/library" },
+  { label: "Pembelajaran", href: "/training/learn" },
+  { label: "Desain kredensial", href: "/training/credential-designs" },
+  { label: "Kelola", href: "/training/manage" },
 ];
 const TRAINING_COLUMNS: Column[] = [
-  { key: "personId", label: "Person", link: true },
-  { key: "courseId", label: "Course" },
-  { key: "source", label: "Source" },
-  { key: "completedOn", label: "Completed" },
+  { key: "personId", label: "Orang", link: true },
+  { key: "courseId", label: "Kursus" },
+  { key: "source", label: "Sumber" },
+  { key: "completedOn", label: "Selesai" },
 ];
 
 export function TrainingPage() {
   return <DomainListPage spec={{
-    title: "Training",
+    title: "Pelatihan",
     description: "Ringkasan catatan pelatihan dan sertifikat Nathara HSE.",
     entity: "training",
     basePath: "/training",
     columns: TRAINING_COLUMNS,
     nav: TRAINING_NAV,
-    createLabel: "New record",
+    createLabel: "Catatan baru",
     createFields: [
-      { name: "personId", label: "Person id" },
-      { name: "courseId", label: "Course id" },
-      { name: "source", label: "Source" },
-      { name: "completedOn", label: "Completed on", type: "date" },
-      { name: "expiresOn", label: "Expires on", type: "date" },
+      { name: "personId", label: "ID orang" },
+      { name: "courseId", label: "ID kursus" },
+      { name: "source", label: "Sumber" },
+      { name: "completedOn", label: "Tanggal selesai", type: "date" },
+      { name: "expiresOn", label: "Tanggal kedaluwarsa", type: "date" },
     ],
   }} />;
 }
 export function TrainingRecordsPage() {
   return <DomainListPage spec={{
-    title: "Training records",
+    title: "Catatan pelatihan",
     entity: "training",
     basePath: "/training/records",
     columns: TRAINING_COLUMNS,
     nav: TRAINING_NAV,
-    createLabel: "New record",
+    createLabel: "Catatan baru",
     createFields: [
-      { name: "personId", label: "Person id" },
-      { name: "courseId", label: "Course id" },
-      { name: "source", label: "Source" },
-      { name: "completedOn", label: "Completed on", type: "date" },
+      { name: "personId", label: "ID orang" },
+      { name: "courseId", label: "ID kursus" },
+      { name: "source", label: "Sumber" },
+      { name: "completedOn", label: "Tanggal selesai", type: "date" },
     ],
   }} />;
 }
@@ -518,146 +519,146 @@ export function TrainingRecordDetailPage() {
   return (
     <div className="space-y-5">
       <DomainDetailPage
-        entity="training" basePath="/training/records" title="Training record"
+        entity="training" basePath="/training/records" title="Catatan pelatihan"
         fields={["personId", "courseId", "classId", "source", "score", "grade", "completedOn", "expiresOn", "instructor", "evaluatorPersonId", "certificateType", "issuedByTenantUserId", "details", "notes"]}
       />
       <SpecialExport title="Sertifikat & kartu kredensial (via BE)" items={[
         { label: "Sertifikat PDF", href: `/training/records/${id}/certificate` },
       ]} />
-      <PostExportButton path="/training/records/wallet-cards" label="Cetak wallet card" body={{ recordIds: id ? [id] : [] }} />
+      <PostExportButton path="/training/records/wallet-cards" label="Cetak kartu kredensial" body={{ recordIds: id ? [id] : [] }} />
     </div>
   );
 }
-export function TrainingAssessmentsPage() { return <ModulePage title="Training assessments" description="Penilaian kompetensi peserta pelatihan." back="/training" nav={TRAINING_NAV} />; }
+export function TrainingAssessmentsPage() { return <ModulePage title="Penilaian pelatihan" description="Penilaian kompetensi peserta pelatihan." back="/training" nav={TRAINING_NAV} />; }
 export function TrainingAssessmentDetailPage() {
   const params = useParams({ strict: false }) as { id?: string };
-  return <ModulePage title="Training assessment" description={`Detail penilaian ${str(params.id)}.`} back="/training/assessments" nav={TRAINING_NAV} />;
+  return <ModulePage title="Penilaian pelatihan" description={`Detail penilaian ${str(params.id)}.`} back="/training/assessments" nav={TRAINING_NAV} />;
 }
 export function TrainingAssessmentCertificatePage() {
   const params = useParams({ strict: false }) as { id?: string };
   return (
     <div className="space-y-5">
-      <ModulePage title="Assessment certificate" description={`Sertifikat penilaian ${str(params.id)} dicetak oleh BE.`} back={`/training/assessments/${params.id ?? ""}`} nav={TRAINING_NAV} />
+      <ModulePage title="Sertifikat penilaian" description={`Sertifikat penilaian ${str(params.id)} dicetak oleh BE.`} back={`/training/assessments/${params.id ?? ""}`} nav={TRAINING_NAV} />
       <SpecialExport title="Cetak (via BE)" items={[
-        { label: "Assessment PDF", href: `/training/assessments/${params.id ?? ""}/pdf` },
+        { label: "PDF penilaian", href: `/training/assessments/${params.id ?? ""}/pdf` },
       ]} />
     </div>
   );
 }
-export function TrainingAssessmentTypesPage() { return <ModulePage title="Assessment types" description="Jenis-jenis penilaian pelatihan." back="/training/assessments" nav={TRAINING_NAV} />; }
+export function TrainingAssessmentTypesPage() { return <ModulePage title="Jenis penilaian" description="Jenis-jenis penilaian pelatihan." back="/training/assessments" nav={TRAINING_NAV} />; }
 export function TrainingAssessmentTypeDetailPage() {
   const params = useParams({ strict: false }) as { id?: string };
-  return <ModulePage title="Assessment type" description={`Detail jenis penilaian ${str(params.id)}.`} back="/training/assessments/types" nav={TRAINING_NAV} />;
+  return <ModulePage title="Jenis penilaian" description={`Detail jenis penilaian ${str(params.id)}.`} back="/training/assessments/types" nav={TRAINING_NAV} />;
 }
-export function TrainingAuthoritiesPage() { return <ModulePage title="Authorities" description="Otoritas penerbit sertifikat dan pelatihan." back="/training" nav={TRAINING_NAV} />; }
+export function TrainingAuthoritiesPage() { return <ModulePage title="Otoritas" description="Otoritas penerbit sertifikat dan pelatihan." back="/training" nav={TRAINING_NAV} />; }
 export function TrainingAuthorityDetailPage() {
   const params = useParams({ strict: false }) as { id?: string };
-  return <ModulePage title="Authority" description={`Detail otoritas ${str(params.id)}.`} back="/training/authorities" nav={TRAINING_NAV} />;
+  return <ModulePage title="Otoritas" description={`Detail otoritas ${str(params.id)}.`} back="/training/authorities" nav={TRAINING_NAV} />;
 }
-export function TrainingClassesPage() { return <ModulePage title="Classes" description="Kelas pelatihan yang dijadwalkan." back="/training" nav={TRAINING_NAV} />; }
+export function TrainingClassesPage() { return <ModulePage title="Kelas" description="Kelas pelatihan yang dijadwalkan." back="/training" nav={TRAINING_NAV} />; }
 export function TrainingClassDetailPage() {
   const params = useParams({ strict: false }) as { id?: string };
-  return <ModulePage title="Training class" description={`Detail kelas ${str(params.id)}.`} back="/training/classes" nav={TRAINING_NAV} />;
+  return <ModulePage title="Kelas pelatihan" description={`Detail kelas ${str(params.id)}.`} back="/training/classes" nav={TRAINING_NAV} />;
 }
-export function TrainingClassCalendarPage() { return <ModulePage title="Class calendar" description="Kalender jadwal kelas pelatihan." back="/training/classes" nav={TRAINING_NAV} />; }
-export function TrainingClassFlowsPage() { return <ModulePage title="Class automations" description="Alur otomasi kelas pelatihan. Konfigurasi alur dikelola di modul admin." back="/training/classes" nav={TRAINING_NAV} />; }
-export function TrainingCoursesPage() { return <ModulePage title="Courses" description="Kursus dan materinya." back="/training" nav={TRAINING_NAV} />; }
+export function TrainingClassCalendarPage() { return <ModulePage title="Kalender kelas" description="Kalender jadwal kelas pelatihan." back="/training/classes" nav={TRAINING_NAV} />; }
+export function TrainingClassFlowsPage() { return <ModulePage title="Otomasi kelas" description="Alur otomasi kelas pelatihan. Konfigurasi alur dikelola di modul admin." back="/training/classes" nav={TRAINING_NAV} />; }
+export function TrainingCoursesPage() { return <ModulePage title="Kursus" description="Kursus dan materinya." back="/training" nav={TRAINING_NAV} />; }
 export function TrainingCourseDetailPage() {
   const params = useParams({ strict: false }) as { id?: string };
-  return <ModulePage title="Course" description={`Detail kursus ${str(params.id)}.`} back="/training/courses" nav={TRAINING_NAV} />;
+  return <ModulePage title="Kursus" description={`Detail kursus ${str(params.id)}.`} back="/training/courses" nav={TRAINING_NAV} />;
 }
 export function TrainingCourseCompletionsPage() {
   const params = useParams({ strict: false }) as { id?: string };
-  return <ModulePage title="Course completions" description={`Peserta yang menyelesaikan kursus ${str(params.id)}.`} back={`/training/courses/${params.id ?? ""}`} nav={TRAINING_NAV} />;
+  return <ModulePage title="Penyelesaian kursus" description={`Peserta yang menyelesaikan kursus ${str(params.id)}.`} back={`/training/courses/${params.id ?? ""}`} nav={TRAINING_NAV} />;
 }
 export function TrainingCourseEvaluationsPage() {
   const params = useParams({ strict: false }) as { id?: string };
-  return <ModulePage title="Course evaluations" description={`Evaluasi kursus ${str(params.id)}.`} back={`/training/courses/${params.id ?? ""}`} nav={TRAINING_NAV} />;
+  return <ModulePage title="Evaluasi kursus" description={`Evaluasi kursus ${str(params.id)}.`} back={`/training/courses/${params.id ?? ""}`} nav={TRAINING_NAV} />;
 }
 export function TrainingCoursePresentPage() {
   const params = useParams({ strict: false }) as { id?: string };
-  return <ModulePage title="Course attendance" description={`Kehadiran kursus ${str(params.id)}.`} back={`/training/courses/${params.id ?? ""}`} nav={TRAINING_NAV} />;
+  return <ModulePage title="Kehadiran kursus" description={`Kehadiran kursus ${str(params.id)}.`} back={`/training/courses/${params.id ?? ""}`} nav={TRAINING_NAV} />;
 }
-export function TrainingCredentialDesignsPage() { return <ModulePage title="Credential designs" description="Tata letak sertifikat dan kartu kredensial. Pratinjau/unduh menyusul pada modul ekspor (B2-6)." back="/training" nav={TRAINING_NAV} />; }
-export function TrainingFlowsPage() { return <ModulePage title="Training automations" description="Alur otomasi pelatihan. Konfigurasi alur dikelola di modul admin." back="/training" nav={TRAINING_NAV} />; }
-export function TrainingLearnPage() { return <ModulePage title="Learn" description="Daftar pembelajaran mandiri yang tersedia." back="/training" nav={TRAINING_NAV} />; }
+export function TrainingCredentialDesignsPage() { return <ModulePage title="Desain kredensial" description="Tata letak sertifikat dan kartu kredensial. Pratinjau/unduh menyusul pada modul ekspor (B2-6)." back="/training" nav={TRAINING_NAV} />; }
+export function TrainingFlowsPage() { return <ModulePage title="Otomasi pelatihan" description="Alur otomasi pelatihan. Konfigurasi alur dikelola di modul admin." back="/training" nav={TRAINING_NAV} />; }
+export function TrainingLearnPage() { return <ModulePage title="Pembelajaran" description="Daftar pembelajaran mandiri yang tersedia." back="/training" nav={TRAINING_NAV} />; }
 export function TrainingLearnCoursePage() {
   const params = useParams({ strict: false }) as { courseId?: string };
-  return <ModulePage title="Learn course" description={`Materi kursus ${str(params.courseId)}.`} back="/training/learn" nav={TRAINING_NAV} />;
+  return <ModulePage title="Kursus pembelajaran" description={`Materi kursus ${str(params.courseId)}.`} back="/training/learn" nav={TRAINING_NAV} />;
 }
-export function TrainingLibraryPage() { return <ModulePage title="Library" description="Pustaka materi pelatihan." back="/training" nav={TRAINING_NAV} />; }
+export function TrainingLibraryPage() { return <ModulePage title="Pustaka" description="Pustaka materi pelatihan." back="/training" nav={TRAINING_NAV} />; }
 export function TrainingLibraryDetailPage() {
   const params = useParams({ strict: false }) as { id?: string };
-  return <ModulePage title="Library item" description={`Detail materi ${str(params.id)}.`} back="/training/library" nav={TRAINING_NAV} />;
+  return <ModulePage title="Materi pustaka" description={`Detail materi ${str(params.id)}.`} back="/training/library" nav={TRAINING_NAV} />;
 }
-export function TrainingManagePage() { return <ModulePage title="Training administration" description="Pengelolaan modul pelatihan tersedia di halaman admin Nathara HSE." back="/training" nav={TRAINING_NAV} />; }
-export function TrainingSkillsPage() { return <ModulePage title="Skills" description="Kemampuan yang terdaftar pada people." back="/training" nav={TRAINING_NAV} />; }
+export function TrainingManagePage() { return <ModulePage title="Administrasi pelatihan" description="Pengelolaan modul pelatihan tersedia di halaman admin Nathara HSE." back="/training" nav={TRAINING_NAV} />; }
+export function TrainingSkillsPage() { return <ModulePage title="Kemampuan" description="Kemampuan yang terdaftar pada orang." back="/training" nav={TRAINING_NAV} />; }
 export function TrainingSkillDetailPage() {
   const params = useParams({ strict: false }) as { id?: string };
-  return <ModulePage title="Skill" description={`Detail kemampuan ${str(params.id)}.`} back="/training/skills" nav={TRAINING_NAV} />;
+  return <ModulePage title="Kemampuan" description={`Detail kemampuan ${str(params.id)}.`} back="/training/skills" nav={TRAINING_NAV} />;
 }
-export function TrainingSkillTypesPage() { return <ModulePage title="Skill types" description="Kategori kemampuan." back="/training/skills" nav={TRAINING_NAV} />; }
+export function TrainingSkillTypesPage() { return <ModulePage title="Jenis kemampuan" description="Kategori kemampuan." back="/training/skills" nav={TRAINING_NAV} />; }
 export function TrainingSkillTypeDetailPage() {
   const params = useParams({ strict: false }) as { id?: string };
-  return <ModulePage title="Skill type" description={`Detail kategori kemampuan ${str(params.id)}.`} back="/training/skills/types" nav={TRAINING_NAV} />;
+  return <ModulePage title="Jenis kemampuan" description={`Detail kategori kemampuan ${str(params.id)}.`} back="/training/skills/types" nav={TRAINING_NAV} />;
 }
 
 /* =================================== PPE ================================== */
 const PPE_NAV = [
-  { label: "PPE", href: "/ppe" },
-  { label: "Types", href: "/ppe/types" },
-  { label: "Banks", href: "/ppe/banks" },
-  { label: "Inspections", href: "/ppe/inspections" },
-  { label: "Issue", href: "/ppe/issue" },
-  { label: "Manage", href: "/ppe/manage" },
+  { label: "APD", href: "/ppe" },
+  { label: "Jenis", href: "/ppe/types" },
+  { label: "Pustaka", href: "/ppe/banks" },
+  { label: "Inspeksi", href: "/ppe/inspections" },
+  { label: "Penerbitan", href: "/ppe/issue" },
+  { label: "Kelola", href: "/ppe/manage" },
 ];
 const PPE_STATUSES = ["all", "in_stock", "issued", "returned", "out_of_service", "discarded", "expired"] as const;
 const PPE_COLUMNS: Column[] = [
   { key: "serialNumber", label: "Serial", link: true },
-  { key: "size", label: "Size" },
+  { key: "size", label: "Ukuran" },
   { key: "status", label: "Status" },
-  { key: "expiresOn", label: "Expires" },
+  { key: "expiresOn", label: "Kedaluwarsa" },
 ];
 
 export function PpePage() {
   return <DomainListPage spec={{
-    title: "PPE",
+    title: "APD",
     entity: "ppe",
     basePath: "/ppe",
     statuses: PPE_STATUSES,
     columns: PPE_COLUMNS,
     nav: PPE_NAV,
-    createLabel: "New item",
+    createLabel: "APD baru",
     createFields: [
-      { name: "typeId", label: "Type id", required: true },
-      { name: "serialNumber", label: "Serial number" },
-      { name: "size", label: "Size" },
-      { name: "currentHolderPersonId", label: "Holder person id" },
+      { name: "typeId", label: "ID jenis", required: true },
+      { name: "serialNumber", label: "Nomor seri" },
+      { name: "size", label: "Ukuran" },
+      { name: "currentHolderPersonId", label: "ID pemegang" },
     ],
   }} />;
 }
 export function PpeNewPage() { return <NewRedirect to="/ppe" />; }
 export function PpeDetailPage() {
   return <DomainDetailPage
-    entity="ppe" basePath="/ppe" title="PPE item"
+    entity="ppe" basePath="/ppe" title="Item APD"
     fields={["typeId", "serialNumber", "size", "status", "isDraft", "currentHolderPersonId", "purchaseDate", "expiresOn", "lastInspectionOn", "nextInspectionDue", "lastAnnualInspectionOn", "nextAnnualInspectionDue", "notes"]}
     workflow={{ field: "status", statuses: PPE_STATUSES.filter((s) => s !== "all") }}
-    toggle={{ field: "isDraft", label: "Draft" }}
+    toggle={{ field: "isDraft", label: "Draf" }}
   />;
 }
-export function PpeBanksPage() { return <ModulePage title="PPE banks" description="Pustaka kriteria inspeksi APD yang dapat dipakai ulang." back="/ppe" nav={PPE_NAV} />; }
+export function PpeBanksPage() { return <ModulePage title="Pustaka APD" description="Pustaka kriteria inspeksi APD yang dapat dipakai ulang." back="/ppe" nav={PPE_NAV} />; }
 export function PpeBankDetailPage() {
   const params = useParams({ strict: false }) as { id?: string };
-  return <ModulePage title="PPE bank" description={`Detail pustaka kriteria ${str(params.id)}.`} back="/ppe/banks" nav={PPE_NAV} />;
+  return <ModulePage title="Pustaka APD" description={`Detail pustaka kriteria ${str(params.id)}.`} back="/ppe/banks" nav={PPE_NAV} />;
 }
-export function PpeCustomFieldsPage() { return <ModulePage title="Custom fields" description="Field tambahan untuk data APD. Konfigurasi dikelola di modul admin." back="/ppe" nav={PPE_NAV} />; }
-export function PpeFlowsPage() { return <ModulePage title="PPE automations" description="Alur otomasi APD. Konfigurasi alur dikelola di modul admin." back="/ppe" nav={PPE_NAV} />; }
-export function PpeInspectionsPage() { return <ModulePage title="PPE inspections" description="Inspeksi pra-pakai dan tahunan APD." back="/ppe" nav={PPE_NAV} />; }
-export function PpeIssuePage() { return <ModulePage title="PPE issue" description="Buku besar penerbitan, pengembalian, dan penggantian APD." back="/ppe" nav={PPE_NAV} />; }
-export function PpeManagePage() { return <ModulePage title="PPE administration" description="Pengelolaan modul APD tersedia di halaman admin Nathara HSE." back="/ppe" nav={PPE_NAV} />; }
-export function PpeTypesPage() { return <ModulePage title="PPE types" description="Jenis-jenis APD yang dipakai saat pendataan." back="/ppe" nav={PPE_NAV} />; }
+export function PpeCustomFieldsPage() { return <ModulePage title="Field kustom" description="Field tambahan untuk data APD. Konfigurasi dikelola di modul admin." back="/ppe" nav={PPE_NAV} />; }
+export function PpeFlowsPage() { return <ModulePage title="Otomasi APD" description="Alur otomasi APD. Konfigurasi alur dikelola di modul admin." back="/ppe" nav={PPE_NAV} />; }
+export function PpeInspectionsPage() { return <ModulePage title="Inspeksi APD" description="Inspeksi pra-pakai dan tahunan APD." back="/ppe" nav={PPE_NAV} />; }
+export function PpeIssuePage() { return <ModulePage title="Penerbitan APD" description="Buku besar penerbitan, pengembalian, dan penggantian APD." back="/ppe" nav={PPE_NAV} />; }
+export function PpeManagePage() { return <ModulePage title="Administrasi APD" description="Pengelolaan modul APD tersedia di halaman admin Nathara HSE." back="/ppe" nav={PPE_NAV} />; }
+export function PpeTypesPage() { return <ModulePage title="Jenis APD" description="Jenis-jenis APD yang dipakai saat pendataan." back="/ppe" nav={PPE_NAV} />; }
 export function PpeTypeDetailPage() {
   const params = useParams({ strict: false }) as { id?: string };
-  return <ModulePage title="PPE type" description={`Detail jenis APD ${str(params.id)}.`} back="/ppe/types" nav={PPE_NAV} />;
+  return <ModulePage title="Jenis APD" description={`Detail jenis APD ${str(params.id)}.`} back="/ppe/types" nav={PPE_NAV} />;
 }
 export function PpeTypeNewPage() { return <NewRedirect to="/ppe/types" />; }

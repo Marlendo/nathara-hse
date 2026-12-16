@@ -45,7 +45,7 @@ const PDF_BY_PATH: Record<string, string> = {
 };
 
 /** Anchor same-origin — BE yang menentukan Content-Type/Disposition. */
-export function ExportLinks({ items, label = "Export" }: { items: readonly Item[]; label?: string }) {
+export function ExportLinks({ items, label = "Ekspor" }: { items: readonly Item[]; label?: string }) {
   if (items.length === 0) return null;
   return (
     <nav className="flex flex-wrap items-center gap-3 text-sm" aria-label={label}>

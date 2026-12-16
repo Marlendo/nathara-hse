@@ -15,13 +15,14 @@ import { listEntity } from "../lib/data";
 import { DetailExport, ListExport, SpecialExport } from "./batch2-b26";
 import { HseCreateModal } from "./hse-create-modal";
 import { HseSubNavTabs as SubNav } from "./hse-module-tabs";
-import { ButtonGroup, DataTable, DetailField, EmptyState, FilterBar, Notice as SharedNotice, PageHeader, Pagination as SharedPagination, StatusBadge as SharedStatusBadge } from "./ui/shared";
+import { ButtonGroup, DataTable, DetailField, EmptyState, FilterBar, Notice as SharedNotice, PageHeader, Pagination as SharedPagination, StatusBadge as SharedStatusBadge, fieldLabelId, statusLabelId } from "./ui/shared";
 
 type Row = Record<string, unknown>;
 const EMPTY = "—";
 
 function str(value: unknown, fallback = EMPTY): string {
   if (value === null || value === undefined || value === "") return fallback;
+  if (typeof value === "boolean") return value ? "Ya" : "Tidak";
   return String(value);
 }
 
@@ -132,7 +133,7 @@ function FilterChips({ basePath, options, active }: { basePath: string; options:
           aria-pressed={option === (active ?? "all")}
           onClick={() => setQuery(basePath, { status: option === "all" ? undefined : option, page: undefined })}
         >
-          {option === "all" ? "All" : option}
+          {statusLabelId(option)}
         </button>
       ))}
     </div>
@@ -142,9 +143,9 @@ function FilterChips({ basePath, options, active }: { basePath: string; options:
 function Pagination({ basePath, page, total }: { basePath: string; page: number; total: number }) {
   return (
     <SharedPagination
-      pageLabel={`Page ${page} · ${total}`}
-      prevLabel="Previous"
-      nextLabel="Next"
+      pageLabel={`Halaman ${page} · ${total}`}
+      prevLabel="Sebelumnya"
+      nextLabel="Berikutnya"
       prevDisabled={page <= 1}
       nextDisabled={page * 25 >= total}
       onPrev={() => setQuery(basePath, { page: String(page - 1) })}
@@ -234,7 +235,7 @@ function DomainListPage({ spec }: { spec: ListSpec }) {
         description={spec.description}
         actions={spec.createFields ? (
           <button type="button" className="btn" onClick={() => setCreateOpen(true)}>
-            {spec.createLabel ?? "New"}
+            {spec.createLabel ?? "Baru"}
           </button>
         ) : undefined}
       />
@@ -242,7 +243,7 @@ function DomainListPage({ spec }: { spec: ListSpec }) {
       <ListExport basePath={spec.basePath} />
       {createOpen && (
         <HseCreateModal
-          title={`${spec.createLabel ?? "New"} · ${spec.title}`}
+          title={`${spec.createLabel ?? "Baru"} · ${spec.title}`}
           fields={spec.createFields ?? []}
           values={form}
           onChange={(name, value) => setForm((prev) => ({ ...prev, [name]: value }))}
@@ -257,8 +258,8 @@ function DomainListPage({ spec }: { spec: ListSpec }) {
           <input
             type="search"
             className="flex-1 rounded-md border px-3 py-2"
-            placeholder="Search…"
-            aria-label="Search"
+            placeholder="Cari…"
+            aria-label="Cari"
             defaultValue={query.q ?? ""}
             onKeyDown={(event) => {
               if (event.key === "Enter") setQuery(spec.basePath, { q: event.currentTarget.value || undefined, page: undefined });
@@ -300,7 +301,7 @@ function DomainDetailPage({
     setMessage("");
     const result = await mutate(entity, id, { [workflow?.field ?? "status"]: status });
     setBusy(false);
-    setMessage(result.ok ? `Status → ${status}` : "Gagal mengubah status.");
+    setMessage(result.ok ? `Status → ${statusLabelId(status)}` : "Gagal mengubah status.");
     if (result.ok) reload();
   }
 
@@ -310,13 +311,13 @@ function DomainDetailPage({
     setMessage("");
     const result = await mutate(entity, id, { [toggle.field]: !row[toggle.field] });
     setBusy(false);
-    setMessage(result.ok ? `${toggle.label} → ${!row[toggle.field] ? "yes" : "no"}` : "Gagal menyimpan.");
+    setMessage(result.ok ? `${toggle.label} → ${!row[toggle.field] ? "ya" : "tidak"}` : "Gagal menyimpan.");
     if (result.ok) reload();
   }
 
   return (
     <div className="space-y-5">
-      <PageHead title={row ? titleOf(row) : title} actions={<Link to={basePath as never} className="btn">Back</Link>} />
+      <PageHead title={row ? titleOf(row) : title} actions={<Link to={basePath as never} className="btn">Kembali</Link>} />
       <DetailExport basePath={basePath} id={id} />
       {loading ? (
         <Notice>Memuat…</Notice>
@@ -325,15 +326,15 @@ function DomainDetailPage({
       ) : (
         <>
           <section className="card grid gap-3 md:grid-cols-3">
-            {fields.map((field) => <Field key={field} label={field} value={row[field]} />)}
+            {fields.map((field) => <Field key={field} label={fieldLabelId(field)} value={row[field]} />)}
           </section>
           {workflow && (
             <section className="card space-y-3">
-              <h2 className="text-lg font-semibold">Workflow · {str(row[workflow.field])}</h2>
+              <h2 className="text-lg font-semibold">Alur kerja · {statusLabelId(row[workflow.field])}</h2>
               <ButtonGroup>
                 {workflow.statuses.map((status) => (
                   <button key={status} type="button" className="btn" disabled={busy} onClick={() => void transition(status)}>
-                    {status}
+                    {statusLabelId(status)}
                   </button>
                 ))}
               </ButtonGroup>
@@ -344,7 +345,7 @@ function DomainDetailPage({
             <section className="card space-y-3">
               <h2 className="text-lg font-semibold">{toggle.label}</h2>
               <button type="button" className="btn" disabled={busy} onClick={() => void flip()}>
-                {row[toggle.field] ? "Disable" : "Enable"}
+                {row[toggle.field] ? "Nonaktifkan" : "Aktifkan"}
               </button>
               {message && <Notice>{message}</Notice>}
             </section>
@@ -371,7 +372,7 @@ function NewRedirect({ to }: { to: string }) {
 function ModulePage({ title, description, nav, back }: { title: string; description: string; nav?: { label: string; href: string }[]; back: string }) {
   return (
     <div className="space-y-5">
-      <PageHead title={title} actions={<Link to={back as never} className="btn">Back</Link>} />
+      <PageHead title={title} actions={<Link to={back as never} className="btn">Kembali</Link>} />
       {nav && <SubNav items={nav} />}
       <section className="card"><p>{description}</p></section>
     </div>
@@ -388,18 +389,18 @@ function EquipmentQrPage() {
   const sheetQuery = typeof window === "undefined" ? "" : window.location.search;
   return (
     <div className="mx-auto max-w-3xl space-y-5">
-      <PageHead title="Equipment QR label" actions={<Link to={`/equipment/${id}` as never} className="btn">Back to equipment</Link>} />
+      <PageHead title="Label QR peralatan" actions={<Link to={`/equipment/${id}` as never} className="btn">Kembali ke peralatan</Link>} />
       <SpecialExport title="Cetak label QR (via BE)" items={[
         { label: "Label PDF", href: `/equipment/qr/labels/pdf${sheetQuery}` },
-        { label: "Label image", href: `/equipment/qr/labels/image${sheetQuery}` },
+        { label: "Label gambar", href: `/equipment/qr/labels/image${sheetQuery}` },
       ]} />
       <section className="card space-y-3">
         {loading ? <Notice>Memuat…</Notice> : !row ? <Notice>Data tidak ditemukan.</Notice> : (
           <>
             <div className="grid gap-3 md:grid-cols-3">
-              <Field label="assetTag" value={row.assetTag} />
-              <Field label="name" value={row.name} />
-              <Field label="serialNumber" value={row.serialNumber} />
+              <Field label="Tag aset" value={row.assetTag} />
+              <Field label="Nama" value={row.name} />
+              <Field label="Nomor seri" value={row.serialNumber} />
             </div>
             <p className="muted">
               Data label terbaca via GET /v1/equipment/qr/labels (JSON, non-PDF). Cetak QR/PDF menyusul pada batch ekspor.
@@ -415,9 +416,9 @@ function EquipmentScanPage() {
   const params = useParams({ strict: false }) as { qrToken?: string };
   return (
     <div className="mx-auto max-w-3xl space-y-5">
-      <PageHead title="Scan peralatan" actions={<Link to="/equipment" className="btn">Back</Link>} />
+      <PageHead title="Scan peralatan" actions={<Link to="/equipment" className="btn">Kembali</Link>} />
       <section className="card space-y-3">
-        <p className="muted">QR token: <span className="font-mono">{str(params.qrToken)}</span></p>
+        <p className="muted">Token QR: <span className="font-mono">{str(params.qrToken)}</span></p>
         <p>Verifikasi peralatan mengikuti alur inspeksi pra-pakai. Token dipakai tautan scan yang tercetak pada label.</p>
       </section>
     </div>
@@ -426,50 +427,50 @@ function EquipmentScanPage() {
 
 /* =============================== INSPECTIONS ============================== */
 const INSPECTION_NAV = [
-  { label: "Inspections", href: "/inspections" },
-  { label: "Records", href: "/inspections/records" },
-  { label: "Types", href: "/inspections/types" },
-  { label: "Banks", href: "/inspections/banks" },
-  { label: "Flows", href: "/inspections/flows" },
-  { label: "Manage", href: "/inspections/manage" },
+  { label: "Inspeksi", href: "/inspections" },
+  { label: "Catatan", href: "/inspections/records" },
+  { label: "Jenis", href: "/inspections/types" },
+  { label: "Pustaka", href: "/inspections/banks" },
+  { label: "Alur", href: "/inspections/flows" },
+  { label: "Kelola", href: "/inspections/manage" },
 ];
 const INSPECTION_STATUSES = ["all", "draft", "in_progress", "submitted", "closed"] as const;
 const INSPECTION_COLUMNS: Column[] = [
-  { key: "reference", label: "Reference", link: true },
-  { key: "title", label: "Title" },
+  { key: "reference", label: "Referensi", link: true },
+  { key: "title", label: "Judul" },
   { key: "status", label: "Status" },
-  { key: "occurredAt", label: "Occurred" },
+  { key: "occurredAt", label: "Terjadi" },
 ];
 
 export function InspectionsPage() {
   return <DomainListPage spec={{
-    title: "Inspections",
+    title: "Inspeksi",
     entity: "inspections",
     basePath: "/inspections",
     statuses: INSPECTION_STATUSES,
     columns: INSPECTION_COLUMNS,
     nav: INSPECTION_NAV,
-    createLabel: "Start inspection",
+    createLabel: "Mulai inspeksi",
     createFields: [
-      { name: "reference", label: "Reference", required: true },
-      { name: "occurredAt", label: "Occurred at", type: "datetime-local" },
-      { name: "locationOnSite", label: "Location" },
+      { name: "reference", label: "Referensi", required: true },
+      { name: "occurredAt", label: "Waktu kejadian", type: "datetime-local" },
+      { name: "locationOnSite", label: "Lokasi" },
     ],
   }} />;
 }
 
 export function InspectionRecordsPage() {
   return <DomainListPage spec={{
-    title: "Inspection records",
+    title: "Catatan inspeksi",
     entity: "inspections",
     basePath: "/inspections/records",
     statuses: INSPECTION_STATUSES,
     columns: INSPECTION_COLUMNS,
     nav: INSPECTION_NAV,
-    createLabel: "New record",
+    createLabel: "Catatan baru",
     createFields: [
-      { name: "reference", label: "Reference", required: true },
-      { name: "occurredAt", label: "Occurred at", type: "datetime-local" },
+      { name: "reference", label: "Referensi", required: true },
+      { name: "occurredAt", label: "Waktu kejadian", type: "datetime-local" },
     ],
   }} />;
 }
@@ -480,67 +481,67 @@ export function InspectionRecordNewPage() {
 
 export function InspectionRecordDetailPage() {
   return <DomainDetailPage
-    entity="inspections" basePath="/inspections/records" title="Inspection record"
+    entity="inspections" basePath="/inspections/records" title="Catatan inspeksi"
     fields={["reference", "typeId", "status", "occurredAt", "siteOrgUnitId", "locationOnSite", "inspectorTenantUserId", "supervisorTenantUserId", "notes", "submittedAt", "closedAt", "locked"]}
     workflow={{ field: "status", statuses: INSPECTION_STATUSES.filter((s) => s !== "all") }}
   />;
 }
 
 export function InspectionTypesPage() {
-  return <ModulePage title="Inspection types" description="Jenis-jenis inspeksi yang dipakai sebagai templat record." back="/inspections" nav={INSPECTION_NAV} />;
+  return <ModulePage title="Jenis inspeksi" description="Jenis-jenis inspeksi yang dipakai sebagai templat catatan." back="/inspections" nav={INSPECTION_NAV} />;
 }
 export function InspectionTypeDetailPage() {
   const params = useParams({ strict: false }) as { id?: string };
-  return <ModulePage title="Inspection type" description={`Detail jenis inspeksi ${str(params.id)}.`} back="/inspections/types" nav={INSPECTION_NAV} />;
+  return <ModulePage title="Jenis inspeksi" description={`Detail jenis inspeksi ${str(params.id)}.`} back="/inspections/types" nav={INSPECTION_NAV} />;
 }
 export function InspectionBanksPage() {
-  return <ModulePage title="Inspection banks" description="Pustaka kriteria inspeksi yang dapat dipakai ulang." back="/inspections" nav={INSPECTION_NAV} />;
+  return <ModulePage title="Pustaka inspeksi" description="Pustaka kriteria inspeksi yang dapat dipakai ulang." back="/inspections" nav={INSPECTION_NAV} />;
 }
 export function InspectionBankDetailPage() {
   const params = useParams({ strict: false }) as { id?: string };
-  return <ModulePage title="Inspection bank" description={`Detail pustaka kriteria ${str(params.id)}.`} back="/inspections/banks" nav={INSPECTION_NAV} />;
+  return <ModulePage title="Pustaka inspeksi" description={`Detail pustaka kriteria ${str(params.id)}.`} back="/inspections/banks" nav={INSPECTION_NAV} />;
 }
 export function InspectionFlowsPage() {
-  return <ModulePage title="Inspection automations" description="Alur otomasi inspeksi. Konfigurasi alur dikelola di modul admin." back="/inspections" nav={INSPECTION_NAV} />;
+  return <ModulePage title="Otomasi inspeksi" description="Alur otomasi inspeksi. Konfigurasi alur dikelola di modul admin." back="/inspections" nav={INSPECTION_NAV} />;
 }
 export function InspectionManagePage() {
-  return <ModulePage title="Inspection administration" description="Pengelolaan modul inspeksi tersedia di halaman admin Nathara HSE." back="/inspections" nav={INSPECTION_NAV} />;
+  return <ModulePage title="Administrasi inspeksi" description="Pengelolaan modul inspeksi tersedia di halaman admin Nathara HSE." back="/inspections" nav={INSPECTION_NAV} />;
 }
 
 /* ================================ EQUIPMENT =============================== */
 const EQUIPMENT_NAV = [
-  { label: "Equipment", href: "/equipment" },
-  { label: "Inspections", href: "/equipment/inspections" },
-  { label: "Maintenance", href: "/equipment/maintenance" },
-  { label: "Vehicle log", href: "/equipment/vehicle-log" },
-  { label: "Work orders", href: "/equipment/work-orders" },
-  { label: "Map", href: "/equipment/map" },
-  { label: "Types", href: "/equipment/types" },
-  { label: "Categories", href: "/equipment/categories" },
-  { label: "Station", href: "/equipment/station" },
-  { label: "Manage", href: "/equipment/manage" },
+  { label: "Peralatan", href: "/equipment" },
+  { label: "Inspeksi", href: "/equipment/inspections" },
+  { label: "Pemeliharaan", href: "/equipment/maintenance" },
+  { label: "Catatan kendaraan", href: "/equipment/vehicle-log" },
+  { label: "Perintah kerja", href: "/equipment/work-orders" },
+  { label: "Peta", href: "/equipment/map" },
+  { label: "Jenis", href: "/equipment/types" },
+  { label: "Kategori", href: "/equipment/categories" },
+  { label: "Stasiun", href: "/equipment/station" },
+  { label: "Kelola", href: "/equipment/manage" },
 ];
 const EQUIPMENT_STATUSES = ["all", "in_service", "out_of_service", "in_repair", "lost", "retired"] as const;
 const EQUIPMENT_COLUMNS: Column[] = [
-  { key: "assetTag", label: "Asset tag", link: true },
-  { key: "name", label: "Name" },
-  { key: "serialNumber", label: "Serial" },
+  { key: "assetTag", label: "Tag aset", link: true },
+  { key: "name", label: "Nama" },
+  { key: "serialNumber", label: "Nomor seri" },
   { key: "status", label: "Status" },
 ];
 
 export function EquipmentPage() {
   return <DomainListPage spec={{
-    title: "Equipment",
+    title: "Peralatan",
     entity: "equipment",
     basePath: "/equipment",
     statuses: EQUIPMENT_STATUSES,
     columns: EQUIPMENT_COLUMNS,
     nav: EQUIPMENT_NAV,
-    createLabel: "New equipment",
+    createLabel: "Peralatan baru",
     createFields: [
-      { name: "assetTag", label: "Asset tag", required: true },
-      { name: "name", label: "Name", required: true },
-      { name: "serialNumber", label: "Serial number" },
+      { name: "assetTag", label: "Tag aset", required: true },
+      { name: "name", label: "Nama", required: true },
+      { name: "serialNumber", label: "Nomor seri" },
     ],
   }} />;
 }
@@ -551,10 +552,10 @@ export function EquipmentNewPage() {
 
 export function EquipmentDetailPage() {
   return <DomainDetailPage
-    entity="equipment" basePath="/equipment" title="Equipment"
+    entity="equipment" basePath="/equipment" title="Peralatan"
     fields={["assetTag", "name", "serialNumber", "status", "typeId", "categoryId", "departmentId", "manufacturer", "model", "ownership", "currentSiteOrgUnitId", "isMissing", "notes"]}
     workflow={{ field: "status", statuses: EQUIPMENT_STATUSES.filter((s) => s !== "all") }}
-    toggle={{ field: "isMissing", label: "Report missing" }}
+    toggle={{ field: "isMissing", label: "Laporkan hilang" }}
   />;
 }
 
@@ -562,7 +563,7 @@ export function EquipmentQrPageRoute() { return <EquipmentQrPage />; }
 
 export function EquipmentLabelDesignPage() {
   return <ModulePage
-    title="Label design"
+    title="Desain label"
     description="Tata letak label peralatan. Cetak QR/label tersedia pada modul ekspor (batch berikutnya)."
     back="/equipment" nav={EQUIPMENT_NAV}
   />;
@@ -571,39 +572,39 @@ export function EquipmentLabelDesignPage() {
 export function EquipmentScanPageRoute() { return <EquipmentScanPage />; }
 
 export function EquipmentTypesPage() {
-  return <ModulePage title="Equipment types" description="Jenis peralatan yang dipakai saat pendataan aset." back="/equipment" nav={EQUIPMENT_NAV} />;
+  return <ModulePage title="Jenis peralatan" description="Jenis peralatan yang dipakai saat pendataan aset." back="/equipment" nav={EQUIPMENT_NAV} />;
 }
 export function EquipmentCategoriesPage() {
-  return <ModulePage title="Equipment categories" description="Kategori peralatan untuk pengelompokan aset." back="/equipment" nav={EQUIPMENT_NAV} />;
+  return <ModulePage title="Kategori peralatan" description="Kategori peralatan untuk pengelompokan aset." back="/equipment" nav={EQUIPMENT_NAV} />;
 }
 export function EquipmentCustomFieldsPage() {
-  return <ModulePage title="Custom fields" description="Field tambahan untuk data peralatan. Konfigurasi dikelola di modul admin." back="/equipment" nav={EQUIPMENT_NAV} />;
+  return <ModulePage title="Field kustom" description="Field tambahan untuk data peralatan. Konfigurasi dikelola di modul admin." back="/equipment" nav={EQUIPMENT_NAV} />;
 }
 export function EquipmentFlowsPage() {
-  return <ModulePage title="Equipment automations" description="Alur otomasi peralatan. Konfigurasi alur dikelola di modul admin." back="/equipment" nav={EQUIPMENT_NAV} />;
+  return <ModulePage title="Otomasi peralatan" description="Alur otomasi peralatan. Konfigurasi alur dikelola di modul admin." back="/equipment" nav={EQUIPMENT_NAV} />;
 }
 export function EquipmentManagePage() {
-  return <ModulePage title="Equipment administration" description="Pengelolaan modul peralatan tersedia di halaman admin Nathara HSE." back="/equipment" nav={EQUIPMENT_NAV} />;
+  return <ModulePage title="Administrasi peralatan" description="Pengelolaan modul peralatan tersedia di halaman admin Nathara HSE." back="/equipment" nav={EQUIPMENT_NAV} />;
 }
 export function EquipmentMapPage() {
-  return <ModulePage title="Equipment map" description="Peta sebaran peralatan berdasarkan lokasi/site saat ini." back="/equipment" nav={EQUIPMENT_NAV} />;
+  return <ModulePage title="Peta peralatan" description="Peta sebaran peralatan berdasarkan lokasi saat ini." back="/equipment" nav={EQUIPMENT_NAV} />;
 }
 export function EquipmentStationPage() {
-  return <ModulePage title="Equipment station" description="Stasiun check-in/out peralatan." back="/equipment" nav={EQUIPMENT_NAV} />;
+  return <ModulePage title="Stasiun peralatan" description="Stasiun masuk/keluar peralatan." back="/equipment" nav={EQUIPMENT_NAV} />;
 }
 export function EquipmentStationSettingsPage() {
-  return <ModulePage title="Station settings" description="Pengaturan mode pindai stasiun peralatan." back="/equipment/station" nav={EQUIPMENT_NAV} />;
+  return <ModulePage title="Pengaturan stasiun" description="Pengaturan mode pindai stasiun peralatan." back="/equipment/station" nav={EQUIPMENT_NAV} />;
 }
 export function EquipmentInspectionTypesPage() {
-  return <ModulePage title="Equipment inspection types" description="Templat inspeksi pra-pakai dan berkala peralatan." back="/equipment" nav={EQUIPMENT_NAV} />;
+  return <ModulePage title="Jenis inspeksi peralatan" description="Templat inspeksi pra-pakai dan berkala peralatan." back="/equipment" nav={EQUIPMENT_NAV} />;
 }
 export function EquipmentInspectionTypeDetailPage() {
   const params = useParams({ strict: false }) as { id?: string };
-  return <ModulePage title="Equipment inspection type" description={`Detail templat inspeksi ${str(params.id)}.`} back="/equipment/inspection-types" nav={EQUIPMENT_NAV} />;
+  return <ModulePage title="Jenis inspeksi peralatan" description={`Detail templat inspeksi ${str(params.id)}.`} back="/equipment/inspection-types" nav={EQUIPMENT_NAV} />;
 }
 export function EquipmentInspectionsPage() {
   return <DomainListPage spec={{
-    title: "Equipment inspections",
+    title: "Inspeksi peralatan",
     entity: "inspections",
     basePath: "/equipment/inspections",
     statuses: INSPECTION_STATUSES,
@@ -616,89 +617,89 @@ export function EquipmentInspectionNewPage() {
 }
 export function EquipmentInspectionDetailPage() {
   return <DomainDetailPage
-    entity="inspections" basePath="/equipment/inspections" title="Equipment inspection"
+    entity="inspections" basePath="/equipment/inspections" title="Inspeksi peralatan"
     fields={["reference", "typeId", "status", "occurredAt", "siteOrgUnitId", "locationOnSite", "notes", "closedAt"]}
     workflow={{ field: "status", statuses: INSPECTION_STATUSES.filter((s) => s !== "all") }}
   />;
 }
 export function EquipmentInspectionFlowsPage() {
-  return <ModulePage title="Inspection automations" description="Alur otomasi inspeksi peralatan. Konfigurasi alur dikelola di modul admin." back="/equipment/inspections" nav={EQUIPMENT_NAV} />;
+  return <ModulePage title="Otomasi inspeksi" description="Alur otomasi inspeksi peralatan. Konfigurasi alur dikelola di modul admin." back="/equipment/inspections" nav={EQUIPMENT_NAV} />;
 }
 export function EquipmentMaintenancePage() {
-  return <ModulePage title="Maintenance" description="Jadwal dan catatan pemeliharaan peralatan." back="/equipment" nav={EQUIPMENT_NAV} />;
+  return <ModulePage title="Pemeliharaan" description="Jadwal dan catatan pemeliharaan peralatan." back="/equipment" nav={EQUIPMENT_NAV} />;
 }
 export function EquipmentMaintenanceInspectionStatusPage() {
-  return <ModulePage title="Inspection status" description="Ringkasan status inspeksi berkala setiap peralatan." back="/equipment/maintenance" nav={EQUIPMENT_NAV} />;
+  return <ModulePage title="Status inspeksi" description="Ringkasan status inspeksi berkala setiap peralatan." back="/equipment/maintenance" nav={EQUIPMENT_NAV} />;
 }
 export function EquipmentMaintenanceSettingsPage() {
-  return <ModulePage title="Maintenance settings" description="Pengaturan jadwal dan pengingat pemeliharaan." back="/equipment/maintenance" nav={EQUIPMENT_NAV} />;
+  return <ModulePage title="Pengaturan pemeliharaan" description="Pengaturan jadwal dan pengingat pemeliharaan." back="/equipment/maintenance" nav={EQUIPMENT_NAV} />;
 }
 export function EquipmentAssetsFlowsPage() {
-  return <ModulePage title="Asset automations" description="Alur otomasi aset. Konfigurasi alur dikelola di modul admin." back="/equipment" nav={EQUIPMENT_NAV} />;
+  return <ModulePage title="Otomasi aset" description="Alur otomasi aset. Konfigurasi alur dikelola di modul admin." back="/equipment" nav={EQUIPMENT_NAV} />;
 }
 export function EquipmentVehicleLogPage() {
-  return <ModulePage title="Vehicle log" description="Catatan pemakaian kendaraan: km, jam, dan operator." back="/equipment" nav={EQUIPMENT_NAV} />;
+  return <ModulePage title="Catatan kendaraan" description="Catatan pemakaian kendaraan: km, jam, dan operator." back="/equipment" nav={EQUIPMENT_NAV} />;
 }
 export function EquipmentVehicleLogNewPage() {
   return <NewRedirect to="/equipment/vehicle-log" />;
 }
 export function EquipmentVehicleLogDetailPage() {
   const params = useParams({ strict: false }) as { id?: string };
-  return <ModulePage title="Vehicle log entry" description={`Detail catatan kendaraan ${str(params.id)}.`} back="/equipment/vehicle-log" nav={EQUIPMENT_NAV} />;
+  return <ModulePage title="Entri catatan kendaraan" description={`Detail catatan kendaraan ${str(params.id)}.`} back="/equipment/vehicle-log" nav={EQUIPMENT_NAV} />;
 }
 export function EquipmentVehicleLogFlowsPage() {
-  return <ModulePage title="Vehicle log automations" description="Alur otomasi catatan kendaraan. Konfigurasi alur dikelola di modul admin." back="/equipment/vehicle-log" nav={EQUIPMENT_NAV} />;
+  return <ModulePage title="Otomasi catatan kendaraan" description="Alur otomasi catatan kendaraan. Konfigurasi alur dikelola di modul admin." back="/equipment/vehicle-log" nav={EQUIPMENT_NAV} />;
 }
 export function EquipmentVehicleLogSettingsPage() {
-  return <ModulePage title="Vehicle log settings" description="Pengaturan pencatatan kendaraan." back="/equipment/vehicle-log" nav={EQUIPMENT_NAV} />;
+  return <ModulePage title="Pengaturan catatan kendaraan" description="Pengaturan pencatatan kendaraan." back="/equipment/vehicle-log" nav={EQUIPMENT_NAV} />;
 }
 export function EquipmentVehicleLogSummaryPage() {
-  return <ModulePage title="Vehicle log summary" description="Rekap pemakaian kendaraan per periode." back="/equipment/vehicle-log" nav={EQUIPMENT_NAV} />;
+  return <ModulePage title="Ringkasan catatan kendaraan" description="Rekap pemakaian kendaraan per periode." back="/equipment/vehicle-log" nav={EQUIPMENT_NAV} />;
 }
 export function EquipmentWorkOrdersPage() {
-  return <ModulePage title="Work orders" description="Perintah kerja peralatan dan status penyelesaiannya." back="/equipment" nav={EQUIPMENT_NAV} />;
+  return <ModulePage title="Perintah kerja" description="Perintah kerja peralatan dan status penyelesaiannya." back="/equipment" nav={EQUIPMENT_NAV} />;
 }
 export function EquipmentWorkOrderNewPage() {
   return <NewRedirect to="/equipment/work-orders" />;
 }
 export function EquipmentWorkOrderDetailPage() {
   const params = useParams({ strict: false }) as { id?: string };
-  return <ModulePage title="Work order" description={`Detail perintah kerja ${str(params.id)}.`} back="/equipment/work-orders" nav={EQUIPMENT_NAV} />;
+  return <ModulePage title="Perintah kerja" description={`Detail perintah kerja ${str(params.id)}.`} back="/equipment/work-orders" nav={EQUIPMENT_NAV} />;
 }
 
 /* ================================ LOCATIONS =============================== */
 const LOCATION_NAV = [
-  { label: "Locations", href: "/locations" },
-  { label: "Units", href: "/locations/units" },
-  { label: "Custom fields", href: "/locations/custom-fields" },
-  { label: "Manage", href: "/locations/manage" },
+  { label: "Lokasi", href: "/locations" },
+  { label: "Unit", href: "/locations/units" },
+  { label: "Field kustom", href: "/locations/custom-fields" },
+  { label: "Kelola", href: "/locations/manage" },
 ];
 const LOCATION_COLUMNS: Column[] = [
-  { key: "name", label: "Name", link: true },
-  { key: "code", label: "Code" },
-  { key: "level", label: "Level" },
+  { key: "name", label: "Nama", link: true },
+  { key: "code", label: "Kode" },
+  { key: "level", label: "Tingkat" },
 ];
 
 export function LocationsPage() {
   return <DomainListPage spec={{
-    title: "Locations",
+    title: "Lokasi",
     entity: "locations",
     basePath: "/locations",
     columns: LOCATION_COLUMNS,
     nav: LOCATION_NAV,
-    createLabel: "New location",
+    createLabel: "Lokasi baru",
     createFields: [
-      { name: "name", label: "Name", required: true },
-      { name: "code", label: "Code" },
+      { name: "name", label: "Nama", required: true },
+      { name: "code", label: "Kode" },
     ],
   }} />;
 }
 
 export function LocationDetailPage() {
   return <DomainDetailPage
-    entity="locations" basePath="/locations" title="Location"
+    entity="locations" basePath="/locations" title="Lokasi"
     fields={["name", "code", "level", "parentId", "lat", "lng", "geofenceMeters", "isEquipmentBase", "address"]}
-    toggle={{ field: "isEquipmentBase", label: "Equipment base" }}
+    toggle={{ field: "isEquipmentBase", label: "Basis peralatan" }}
   />;
 }
 
@@ -708,7 +709,7 @@ export function LocationNewPage() {
 
 export function LocationUnitsPage() {
   return <DomainListPage spec={{
-    title: "Organization units",
+    title: "Unit organisasi",
     entity: "org-units",
     basePath: "/locations/units",
     columns: LOCATION_COLUMNS,
@@ -717,8 +718,8 @@ export function LocationUnitsPage() {
 }
 
 export function LocationCustomFieldsPage() {
-  return <ModulePage title="Custom fields" description="Field tambahan untuk data lokasi. Konfigurasi dikelola di modul admin." back="/locations" nav={LOCATION_NAV} />;
+  return <ModulePage title="Field kustom" description="Field tambahan untuk data lokasi. Konfigurasi dikelola di modul admin." back="/locations" nav={LOCATION_NAV} />;
 }
 export function LocationManagePage() {
-  return <ModulePage title="Location administration" description="Pengelolaan modul lokasi tersedia di halaman admin Nathara HSE." back="/locations" nav={LOCATION_NAV} />;
+  return <ModulePage title="Administrasi lokasi" description="Pengelolaan modul lokasi tersedia di halaman admin Nathara HSE." back="/locations" nav={LOCATION_NAV} />;
 }

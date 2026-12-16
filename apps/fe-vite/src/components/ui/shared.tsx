@@ -156,6 +156,212 @@ const TONE_BY_STATUS: Record<string, string> = {
   removed: "closed",
 };
 
+/**
+ * Label tampil Bahasa Indonesia untuk nilai status/enum BE — HANYA display.
+ * Kunci = nilai asli (dinormalisasi sama seperti `toneForStatus`); nilai kirim
+ * (query `status=`, body transisi, href) TIDAK pernah memakai tabel ini.
+ * Nilai tak dikenal jatuh ke teks asli apa adanya.
+ */
+const STATUS_LABEL_ID: Record<string, string> = {
+  all: "Semua",
+  reported: "Dilaporkan",
+  under_investigation: "Dalam investigasi",
+  pending_review: "Menunggu review",
+  pending_verification: "Menunggu verifikasi",
+  under_review: "Dalam tinjauan",
+  closed: "Ditutup",
+  reopened: "Dibuka kembali",
+  open: "Terbuka",
+  in_progress: "Dikerjakan",
+  cancelled: "Dibatalkan",
+  canceled: "Dibatalkan",
+  pending: "Menunggu",
+  approved: "Disetujui",
+  rejected: "Ditolak",
+  draft: "Draf",
+  submitted: "Dikirim",
+  published: "Diterbitkan",
+  archived: "Diarsipkan",
+  active: "Aktif",
+  inactive: "Nonaktif",
+  paused: "Dijeda",
+  suspended: "Ditangguhkan",
+  terminated: "Diberhentikan",
+  invited: "Diundang",
+  removed: "Dikeluarkan",
+  none: "Belum anggota",
+  in_service: "Dalam pakai",
+  out_of_service: "Tidak beroperasi",
+  in_repair: "Dalam perbaikan",
+  lost: "Hilang",
+  retired: "Dipensiunkan",
+  in_stock: "Tersedia",
+  issued: "Diserahkan",
+  returned: "Dikembalikan",
+  discarded: "Dibuang",
+  expired: "Kedaluwarsa",
+  new: "Baru",
+  baru: "Baru",
+  resolved: "Selesai",
+  completed: "Selesai",
+  done: "Selesai",
+  selesai: "Selesai",
+  diproses: "Diproses",
+  wait: "Menunggu",
+  hold: "Ditunda",
+  ok: "Selesai",
+  frozen: "Dibekukan",
+  locked: "Terkunci",
+  signed: "Ditandatangani",
+  requested: "Diminta",
+};
+
+/** Label display untuk satu nilai status/enum (nilai asli tidak berubah). */
+export function statusLabelId(value: unknown): string {
+  const raw = String(value ?? "");
+  const key = raw.trim().toLowerCase().replace(/\s+/g, "_");
+  return STATUS_LABEL_ID[key] ?? raw;
+}
+
+/**
+ * Label tampil Bahasa Indonesia untuk nama field data — HANYA display.
+ * Lookup data tetap `row[field]` dengan nama field asli; tabel ini tidak
+ * pernah dipakai sebagai kunci query/body. Field tak dikenal tampil apa
+ * adanya (identifier teknis) agar tidak menyembunyikan informasi.
+ */
+const FIELD_LABEL_ID: Record<string, string> = {
+  reference: "Referensi",
+  title: "Judul",
+  name: "Nama",
+  code: "Kode",
+  level: "Tingkat",
+  status: "Status",
+  state: "Status",
+  type: "Jenis",
+  severity: "Tingkat keparahan",
+  description: "Deskripsi",
+  occurredAt: "Waktu kejadian",
+  location: "Lokasi",
+  locationOnSite: "Lokasi",
+  rootCause: "Penyebab akar",
+  locked: "Terkunci",
+  reviewStatus: "Status tinjauan",
+  signingRevision: "Revisi tanda tangan",
+  assignedOn: "Tanggal ditugaskan",
+  dueOn: "Jatuh tempo",
+  actionTaken: "Tindakan yang dilakukan",
+  verificationRequired: "Perlu verifikasi",
+  verifiedAt: "Tanggal verifikasi",
+  verificationNotes: "Catatan verifikasi",
+  closedAt: "Tanggal ditutup",
+  jobScope: "Ruang lingkup pekerjaan",
+  assetTag: "Tag aset",
+  serialNumber: "Nomor seri",
+  typeId: "ID jenis",
+  categoryId: "ID kategori",
+  category: "Kategori",
+  departmentId: "ID departemen",
+  manufacturer: "Produsen",
+  model: "Model",
+  ownership: "Kepemilikan",
+  currentSiteOrgUnitId: "ID unit organisasi saat ini",
+  isMissing: "Dilaporkan hilang",
+  notes: "Catatan",
+  siteOrgUnitId: "ID unit organisasi",
+  inspectorTenantUserId: "ID pemeriksa",
+  supervisorTenantUserId: "ID supervisor",
+  supervisorPersonId: "ID supervisor",
+  submittedAt: "Tanggal dikirim",
+  parentId: "ID induk",
+  lat: "Lintang (lat)",
+  lng: "Bujur (lng)",
+  geofenceMeters: "Geofence (meter)",
+  isEquipmentBase: "Basis peralatan",
+  address: "Alamat",
+  firstName: "Nama depan",
+  lastName: "Nama belakang",
+  formalName: "Nama formal",
+  employeeNo: "No. karyawan",
+  externalEmployeeId: "ID karyawan eksternal",
+  dateOfBirth: "Tanggal lahir",
+  hireDate: "Tanggal masuk",
+  terminationDate: "Tanggal berhenti",
+  tradeId: "ID keahlian",
+  crewId: "ID regu",
+  locationOrgUnitId: "ID unit organisasi lokasi",
+  email: "Email",
+  phone: "Telepon",
+  emergencyContactName: "Nama kontak darurat",
+  emergencyContactPhone: "Telepon kontak darurat",
+  personId: "ID orang",
+  courseId: "ID kursus",
+  classId: "ID kelas",
+  source: "Sumber",
+  score: "Skor",
+  grade: "Nilai",
+  completedOn: "Tanggal selesai",
+  expiresOn: "Tanggal kedaluwarsa",
+  instructor: "Instruktur",
+  evaluatorPersonId: "ID evaluator",
+  certificateType: "Jenis sertifikat",
+  issuedByTenantUserId: "ID penerbit",
+  details: "Detail",
+  currentHolderPersonId: "ID pemegang",
+  purchaseDate: "Tanggal beli",
+  lastInspectionOn: "Tanggal inspeksi terakhir",
+  nextInspectionDue: "Jatuh tempo inspeksi berikutnya",
+  lastAnnualInspectionOn: "Tanggal inspeksi tahunan terakhir",
+  nextAnnualInspectionDue: "Jatuh tempo inspeksi tahunan berikutnya",
+  key: "Kunci",
+  ownerTenantUserId: "ID pemilik",
+  reviewFrequencyMonths: "Frekuensi tinjauan (bulan)",
+  nextReviewOn: "Tinjauan berikutnya",
+  headerApprovedBy: "Disetujui oleh (kop)",
+  headerIssuedOn: "Tanggal terbit kop",
+  headerRevisedOn: "Tanggal revisi kop",
+  headerVersionLabel: "Label versi kop",
+  sourceAttachmentId: "ID lampiran sumber",
+  sourceModule: "Modul sumber",
+  subjectKind: "Jenis subjek",
+  workerType: "Jenis pekerja",
+  recurrenceKind: "Jenis pengulangan",
+  recurrence: "Pengulangan",
+  targetRef: "Referensi target",
+  sourceKey: "Kunci sumber",
+  lastScannedAt: "Terakhir dipindai",
+  nextDueAt: "Jatuh tempo berikutnya",
+  entryDate: "Tanggal entri",
+  definition: "Definisi",
+  bodyText: "Isi",
+  summary: "Ringkasan",
+  tagsCache: "Cache tag",
+  lockedAt: "Tanggal dikunci",
+  slug: "Slug",
+  query: "Kueri",
+  layout: "Tata letak",
+  tags: "Tag",
+  seedKey: "Kunci seed",
+  definitionId: "ID definisi",
+  cadence: "Frekuensi",
+  repeatEvery: "Ulangi setiap",
+  hour: "Jam",
+  minute: "Menit",
+  timezone: "Zona waktu",
+  startsOn: "Mulai pada",
+  endsOn: "Selesai pada",
+  nextRunAt: "Eksekusi berikutnya",
+  lastRunAt: "Eksekusi terakhir",
+  recipientEmails: "Email penerima",
+  isDraft: "Draf",
+  active: "Aktif",
+  size: "Ukuran",
+};
+
+/** Label display untuk satu nama field (lookup data tetap nama asli). */
+export function fieldLabelId(field: string): string {
+  return FIELD_LABEL_ID[field] ?? field;
+}
+
 export function toneForStatus(value: unknown): string {
   const key = String(value ?? "")
     .trim()
@@ -173,7 +379,9 @@ export function StatusBadge({
   tone?: string;
   children?: ReactNode;
 }) {
-  const label = children ?? (value === null || value === undefined || value === "" ? null : String(value));
+  const label =
+    children ??
+    (value === null || value === undefined || value === "" ? null : statusLabelId(value));
   if (label === null || label === "") return null;
   return (
     <span className="hse-badge" data-tone={tone ?? toneForStatus(value ?? label)}>
@@ -354,7 +562,15 @@ export function DetailField({ label, value }: { label: string; value: unknown })
   return (
     <div className="hse-detail-field">
       <div className="text-xs uppercase tracking-wide muted">{label}</div>
-      <div className="mt-1 break-words">{value === null || value === undefined || value === "" ? "—" : String(value)}</div>
+      <div className="mt-1 break-words">
+        {value === null || value === undefined || value === ""
+          ? "—"
+          : typeof value === "boolean"
+            ? value
+              ? "Ya"
+              : "Tidak"
+            : String(value)}
+      </div>
     </div>
   );
 }

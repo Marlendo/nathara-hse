@@ -13,7 +13,7 @@ import { PageHeader } from "./ui/shared";
 
 const ACCESS_DENIED = "Akun Anda tidak memiliki akses HSE — hubungi admin.";
 const SSO_UNAVAILABLE =
-  "Nathara SSO is temporarily unavailable. Please try again later.";
+  "Layanan SSO Nathara sedang tidak tersedia. Silakan coba lagi nanti.";
 const RATE_LIMITED =
   "Terlalu banyak permintaan, tunggu ±60 detik lalu 1x initiate baru. Jangan refresh/klik berulang.";
 
@@ -73,7 +73,7 @@ function useHseViewer(): HseViewer {
 /** Port 1:1 `shortName`/`initials` SSOT HelpDesk PortalShell.tsx:53-66. */
 export function shortName(name: string, email: string): string {
   const value = name.trim() || email.trim();
-  if (!value) return "User";
+  if (!value) return "Pengguna";
   const first = value.split(/\s+/)[0] ?? value;
   return first.length > 20 ? `${first.slice(0, 19)}\u2026` : first;
 }
@@ -99,7 +99,7 @@ function Brand() {
  * sudah tidak ada; 5 tab modul di bawah ini tetap menunjuk rute hidup.
  */
 const COMMON_NAV = [
-  { label: "Dashboard", href: "/dashboard" },
+  { label: "Beranda", href: "/dashboard" },
   { label: "Notifikasi", href: "/notifications" },
 ] as const;
 
@@ -328,11 +328,11 @@ export function LoginPage() {
           )}
           <a className="hse-login-sso" href={initiate}>
             <SsoMark />
-            Sign in with Nathara SSO
+            Masuk dengan Nathara SSO
           </a>
-          <p className="hse-login-hint">Use your Nathara work account (SSO) — no password.</p>
+          <p className="hse-login-hint">Gunakan akun kerja Nathara Anda (SSO) — tanpa kata sandi.</p>
         </div>
-        <p className="hse-login-powered">Powered by Nathara HSE</p>
+        <p className="hse-login-powered">Didukung oleh Nathara HSE</p>
       </div>
     </main>
   );
@@ -373,10 +373,10 @@ export function ForbiddenPage() {
   return (
     <div className="page">
       <div className="card space-y-3">
-        <h1>No access</h1>
+        <h1>Tidak ada akses</h1>
         <p>{identityCopy ?? ACCESS_DENIED}</p>
         <a className="btn" href="/login">
-          Back to sign in
+          Kembali ke masuk
         </a>
       </div>
     </div>
@@ -391,10 +391,10 @@ export function MaintenancePage() {
   return (
     <div className="page">
       <div className="card space-y-3">
-        <h1>Maintenance</h1>
+        <h1>Pemeliharaan</h1>
         <p>Layanan SSO sedang tidak tersedia. Silakan coba lagi nanti.</p>
         <a className="btn" href="/login">
-          Back to sign in
+          Kembali ke masuk
         </a>
       </div>
     </div>

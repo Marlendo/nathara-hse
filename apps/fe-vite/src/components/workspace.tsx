@@ -12,10 +12,19 @@
  * (`inactive`) — tanpa tombol hubungkan dan tanpa saran masuk ulang.
  * NOL dependency baru; NOL inline style (className pola batch2-b22).
  */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { apiFetch } from "../lib/api";
 import { useIsAdmin } from "../lib/use-is-admin";
+import {
+  INCIDENT_SEVERITIES,
+  INCIDENT_TYPES,
+  IncidentFormModal,
+  emptyIncidentForm,
+  incidentFormBody,
+  incidentFormIssue,
+  type IncidentFormValues,
+} from "./incident-form";
 import { SignaturePad } from "./signature-pad";
 import { ButtonGroup, EmptyState, FormField, PageHeader, ToastCard } from "./ui/shared";
 
@@ -26,22 +35,8 @@ type Notify = (kind: "success" | "error", text: string) => void;
 const EMPTY = "—";
 
 /* ------------------------------ label ID ---------------------------------- */
-const INCIDENT_TYPES: Record<string, string> = {
-  injury: "Cedera",
-  illness: "Penyakit akibat kerja",
-  near_miss: "Nyaris celaka",
-  property_damage: "Kerusakan properti",
-  environmental: "Lingkungan",
-  security: "Keamanan",
-  other: "Lainnya",
-};
-const INCIDENT_SEVERITIES: Record<string, string> = {
-  first_aid_only: "Pertolongan pertama saja",
-  medical_aid: "Bantuan medis",
-  lost_time: "Hilang waktu kerja",
-  fatality: "Kematian",
-  no_injury: "Tidak ada cedera",
-};
+// `INCIDENT_TYPES` / `INCIDENT_SEVERITIES` / validasi / body ada di
+// `incident-form.tsx` — satu sumber untuk admin (/incidents) dan sini.
 const INCIDENT_STATUSES: Record<string, string> = {
   reported: "Dilaporkan",
   under_investigation: "Dalam investigasi",
@@ -90,13 +85,6 @@ function errorText(result: { status: number; data: any }, fallback: string): str
   return issues ? `${err.message} (${issues})` : String(err.message);
 }
 
-/** Nilai default `datetime-local` = sekarang (waktu lokal browser). */
-function nowLocalInput(): string {
-  const now = new Date();
-  const local = new Date(now.getTime() - now.getTimezoneOffset() * 60_000);
-  return local.toISOString().slice(0, 16);
-}
-
 function toLocalInput(value: unknown): string {
   if (!value) return "";
   const date = new Date(String(value));
@@ -119,14 +107,13 @@ const inputClass = "w-full rounded-md border px-3 py-2";
 
 /* ------------------------------- Insiden ---------------------------------- */
 function IncidentSection({ notify, mapped }: { notify: Notify; mapped: boolean }) {
-  const [type, setType] = useState("injury");
-  const [severity, setSeverity] = useState("first_aid_only");
-  const [title, setTitle] = useState("");
-  const [occurredAt, setOccurredAt] = useState(nowLocalInput);
-  const [location, setLocation] = useState("");
-  const [description, setDescription] = useState("");
+  const [form, setForm] = useState<IncidentFormValues>(emptyIncidentForm);
   const [saving, setSaving] = useState(false);
-  const [formError, setFormError] = useState<string | null>(null);
+
+  // Modal "Lapor insiden baru" — state + tombol pemicu (pola hse-modal
+  // admin-org). Shell + field ada di incident-form.tsx (sama dengan admin).
+  const [reportOpen, setReportOpen] = useState(false);
+  const reportTriggerRef = useRef<HTMLButtonElement>(null);
 
   const [rows, setRows] = useState<Row[] | null>(null);
   const [detail, setDetail] = useState<Row | null>(null);
@@ -137,6 +124,17 @@ function IncidentSection({ notify, mapped }: { notify: Notify; mapped: boolean }
   const [editType, setEditType] = useState("injury");
   const [editSeverity, setEditSeverity] = useState("first_aid_only");
   const [busy, setBusy] = useState(false);
+
+  const openReportModal = useCallback(() => {
+    setForm(emptyIncidentForm());
+    setReportOpen(true);
+  }, []);
+
+  const closeReportModal = useCallback(() => {
+    if (saving) return;
+    setReportOpen(false);
+    setForm(emptyIncidentForm());
+  }, [saving]);
 
   const reload = useCallback(async () => {
     const result = await apiFetch<{ data?: Row[] }>("/general/incidents?limit=50");
@@ -173,35 +171,24 @@ function IncidentSection({ notify, mapped }: { notify: Notify; mapped: boolean }
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
-    setFormError(null);
-    if (!title.trim() || !occurredAt || !type || !severity) {
-      setFormError("Jenis, tingkat keparahan, judul, dan waktu kejadian wajib diisi.");
+    const issue = incidentFormIssue(form);
+    if (issue) {
+      notify("error", issue);
       return;
     }
     setSaving(true);
     const result = await apiFetch("/general/incidents", {
       method: "POST",
-      body: JSON.stringify({
-        type,
-        severity,
-        title: title.trim(),
-        occurredAt: new Date(occurredAt).toISOString(),
-        location: location.trim() || null,
-        description: description.trim() || null,
-      }),
+      body: JSON.stringify(incidentFormBody(form)),
     });
     setSaving(false);
     if (!result.ok) {
-      const text = errorText(result, "Gagal mengirim laporan insiden.");
-      setFormError(text);
-      notify("error", text);
+      notify("error", errorText(result, "Gagal mengirim laporan insiden."));
       return;
     }
     notify("success", "Laporan insiden berhasil dibuat.");
-    setTitle("");
-    setLocation("");
-    setDescription("");
-    setOccurredAt(nowLocalInput());
+    setForm(emptyIncidentForm());
+    setReportOpen(false);
     void reload();
   }
 
@@ -253,53 +240,22 @@ function IncidentSection({ notify, mapped }: { notify: Notify; mapped: boolean }
   return (
     <div className="space-y-4">
       <section className="card space-y-3">
-        <h2 className="font-semibold">Lapor insiden baru</h2>
-        <form className="space-y-3" onSubmit={(e) => void submit(e)}>
-          <Field label="Jenis insiden *">
-            <select className={inputClass} value={type} onChange={(e) => setType(e.target.value)} required>
-              {Object.entries(INCIDENT_TYPES).map(([value, label]) => (
-                <option key={value} value={value}>{label}</option>
-              ))}
-            </select>
-          </Field>
-          <Field label="Tingkat keparahan *">
-            <select className={inputClass} value={severity} onChange={(e) => setSeverity(e.target.value)} required>
-              {Object.entries(INCIDENT_SEVERITIES).map(([value, label]) => (
-                <option key={value} value={value}>{label}</option>
-              ))}
-            </select>
-          </Field>
-          <Field label="Judul *">
-            <input className={inputClass} value={title} maxLength={240} required
-              onChange={(e) => setTitle(e.target.value)} placeholder="Judul singkat kejadian" />
-          </Field>
-          <Field label="Waktu kejadian *">
-            <input className={inputClass} type="datetime-local" value={occurredAt} required
-              onChange={(e) => setOccurredAt(e.target.value)} />
-          </Field>
-          <Field label="Lokasi">
-            <input className={inputClass} value={location} maxLength={500}
-              onChange={(e) => setLocation(e.target.value)} placeholder="Lokasi kejadian" />
-          </Field>
-          <Field label="Deskripsi">
-            <textarea className={inputClass} rows={4} maxLength={5000} value={description}
-              onChange={(e) => setDescription(e.target.value)} placeholder="Ceritakan kejadian secara singkat" />
-          </Field>
-          {formError && (
-            <p role="alert" className="text-sm font-medium text-red-700 dark:text-red-300">{formError}</p>
-          )}
-          <button type="submit" className="btn" disabled={saving || !mapped}>
-            {saving ? "Mengirim…" : "Kirim laporan"}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-semibold">Insiden saya</h2>
+          <button
+            ref={reportTriggerRef}
+            type="button"
+            className="btn"
+            disabled={!mapped}
+            onClick={openReportModal}
+          >
+            Lapor insiden
           </button>
-        </form>
-      </section>
-
-      <section className="card space-y-3">
-        <h2 className="font-semibold">Insiden saya</h2>
+        </div>
         {!mapped || rows === null ? (
           <EmptyState>{mapped ? "Memuat…" : "Belum terhubung ke organisasi HSE."}</EmptyState>
         ) : rows.length === 0 ? (
-          <EmptyState>Belum ada laporan. Gunakan formulir di atas untuk melapor.</EmptyState>
+          <EmptyState>Belum ada laporan. Klik &quot;Lapor insiden&quot; untuk melapor.</EmptyState>
         ) : (
           <ul className="divide-y">
             {rows.map((row) => (
@@ -380,6 +336,18 @@ function IncidentSection({ notify, mapped }: { notify: Notify; mapped: boolean }
           )}
         </section>
       )}
+
+      <IncidentFormModal
+        open={reportOpen}
+        title="Lapor insiden baru"
+        values={form}
+        onChange={(name, value) => setForm((prev) => ({ ...prev, [name]: value }))}
+        onSubmit={(e) => void submit(e)}
+        onClose={closeReportModal}
+        saving={saving}
+        submitDisabled={!mapped}
+        triggerRef={reportTriggerRef}
+      />
     </div>
   );
 }

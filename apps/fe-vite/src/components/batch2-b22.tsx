@@ -5,11 +5,18 @@
  * class name, sub-nav) — HANYA pengambilan data yang berubah RSC → fetch
  * same-origin `/v1/*`. NOL next/*, NOL "use client", NOL secret di bundle.
  */
-import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useParams, useSearch } from "@tanstack/react-router";
 import { apiFetch } from "../lib/api";
 import { listEntity, type EntityPage } from "../lib/data";
 import { DetailExport, ListExport } from "./batch2-b26";
+import {
+  IncidentFormModal,
+  emptyIncidentForm,
+  incidentFormBody,
+  incidentFormIssue,
+  type IncidentFormValues,
+} from "./incident-form";
 import { SignaturePad } from "./signature-pad";
 import { HseCreateModal } from "./hse-create-modal";
 import { HseSubNavTabs as SubNav } from "./hse-module-tabs";
@@ -246,6 +253,9 @@ type ListSpec = {
   nav: { label: string; href: string }[];
   createLabel?: string;
   createFields?: { name: string; label: string; required?: boolean; type?: string }[];
+  // SA-HSE-0027 P1-ADM-1: insiden memakai form shared yang sama dengan
+  // /workspace (field wajib lengkap); entity lain tetap HseCreateModal lama.
+  createKind?: "incident";
 };
 
 function DomainListPage({ spec }: { spec: ListSpec }) {
@@ -253,7 +263,10 @@ function DomainListPage({ spec }: { spec: ListSpec }) {
   const { rows, total, loading, reload } = useList(spec.entity, query);
   // Modal create lokal: URL tidak berubah (tetap /incidents dll).
   const [createOpen, setCreateOpen] = useState(false);
-  const [form, setForm] = useState<Record<string, string>>({});
+  const createTriggerRef = useRef<HTMLButtonElement>(null);
+  const formInitial = (): Record<string, string> =>
+    spec.createKind === "incident" ? { ...emptyIncidentForm() } : {};
+  const [form, setForm] = useState<Record<string, string>>(formInitial);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
   // SA-HSE-0026 §6 (D3 bentuk A): prefill CAPA dari insiden via ?incident_id=.
@@ -285,10 +298,22 @@ function DomainListPage({ spec }: { spec: ListSpec }) {
     event.preventDefault();
     setSaving(true);
     setMessage("");
-    const body: Record<string, unknown> = { ...hidden };
-    for (const field of spec.createFields ?? []) {
-      const value = form[field.name]?.trim();
-      if (value) body[field.name] = field.type === "date" ? value : value;
+    let body: Record<string, unknown> = { ...hidden };
+    if (spec.createKind === "incident") {
+      // Validasi + body SAMA dengan /workspace; `reference` tidak dikirim
+      // FE — server yang menghasilkan (P1-ADM-1).
+      const issue = incidentFormIssue(form as IncidentFormValues);
+      if (issue) {
+        setSaving(false);
+        setMessage(issue);
+        return;
+      }
+      body = { ...body, ...incidentFormBody(form as IncidentFormValues) };
+    } else {
+      for (const field of spec.createFields ?? []) {
+        const value = form[field.name]?.trim();
+        if (value) body[field.name] = field.type === "date" ? value : value;
+      }
     }
     const result = await mutate(spec.entity, null, body, "POST");
     setSaving(false);
@@ -297,7 +322,7 @@ function DomainListPage({ spec }: { spec: ListSpec }) {
       return;
     }
     const newId = result.data?.data?.id;
-    setForm({});
+    setForm(formInitial());
     if (hidden.sourceEntityId && newId) {
       window.location.assign(`${spec.basePath}/${String(newId)}`);
       return;
@@ -314,14 +339,40 @@ function DomainListPage({ spec }: { spec: ListSpec }) {
         title={spec.title}
         description={spec.description}
         actions={
-          <button type="button" className="btn" onClick={() => setCreateOpen(true)}>
+          <button
+            ref={createTriggerRef}
+            type="button"
+            className="btn"
+            onClick={() => {
+              setForm(formInitial());
+              setCreateOpen(true);
+            }}
+          >
             {spec.createLabel ?? "Baru"}
           </button>
         }
       />
       <SubNav items={spec.nav} />
       <ListExport basePath={spec.basePath} />
-      {createOpen && (
+      {createOpen && (spec.createKind === "incident" ? (
+        <IncidentFormModal
+          open
+          title={`${spec.createLabel ?? "Baru"} · ${spec.title}`}
+          values={form as IncidentFormValues}
+          onChange={(name, value) => setForm((prev) => ({ ...prev, [name]: value }))}
+          onSubmit={submit}
+          onClose={() => {
+            setCreateOpen(false);
+            setHidden({});
+            setForm(formInitial());
+          }}
+          saving={saving}
+          message={message}
+          submitLabel="Simpan"
+          submittingLabel="Menyimpan…"
+          triggerRef={createTriggerRef}
+        />
+      ) : (
         <HseCreateModal
           title={`${spec.createLabel ?? "Baru"} · ${spec.title}`}
           fields={spec.createFields ?? [{ name: "title", label: "Judul", required: true }]}
@@ -335,7 +386,7 @@ function DomainListPage({ spec }: { spec: ListSpec }) {
           saving={saving}
           message={message}
         />
-      )}
+      ))}
       <section className="card space-y-4">
         <FilterBar>
           <input
@@ -824,11 +875,7 @@ export function IncidentsPage() {
     dateKey: "occurredAt",
     nav: INCIDENT_NAV,
     createLabel: "Mulai insiden",
-    createFields: [
-      { name: "title", label: "Judul", required: true },
-      { name: "occurredAt", label: "Waktu kejadian", type: "datetime-local" },
-      { name: "location", label: "Lokasi" },
-    ],
+    createKind: "incident",
   }} />;
 }
 

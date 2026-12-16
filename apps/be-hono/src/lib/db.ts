@@ -31,17 +31,6 @@ export function getDb() {
   return drizzle(dbPool, { schema });
 }
 
-/**
- * SA-HSE-0030 §8.2 — penjaga env-only jalur provisioning: `true` hanya bila
- * `SUPERADMIN_DATABASE_URL` terisi (trim). Dipakai `ensureTenantMembership`
- * untuk fail-closed di production TANPA query bila URL admin kosong, alih-alih
- * fallback buta `getAdminDb()` ke `getDb()` (FORCE RLS, selalu 0 baris).
- * Perilaku global `getAdminDb()` TIDAK diubah.
- */
-export function hasAdminDatabaseUrl(): boolean {
-  return Boolean(process.env.SUPERADMIN_DATABASE_URL?.trim());
-}
-
 /** Tulis provisioning memakai role superadmin bila tersedia (PGRST/RLS sentral). */
 export function getAdminDb() {
   if (!process.env.SUPERADMIN_DATABASE_URL?.trim()) return getDb();

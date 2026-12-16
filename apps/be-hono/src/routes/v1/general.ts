@@ -35,7 +35,6 @@ import {
   type PrincipalEnv,
 } from "../../lib/principal";
 import { r2Configured } from "../../lib/r2";
-import { ensureTenantMembership } from "../../lib/tenant-membership";
 import { SignatureInkError, decodeSignatureDataUrl } from "../../lib/signature-ink";
 import {
   CA_STATUSES,
@@ -412,72 +411,6 @@ generalRoutes.get("/me/mapping", requireGeneralPrincipal, async (c) => {
     status: "active",
   });
 });
-
-/**
- * SA-HSE-0030 §2/§3 — POST /v1/general/me/ensure-membership (tanpa body):
- * hubungkan sesi lama (login sebelum tenant ada) lewat helper SA-0028
- * `ensureTenantMembership(source:"ensure")` — semantik STOP tidak berubah.
- * Guard: `requireGeneralPrincipal → csrfGuard` (401 anon, 403 CSRF/identity).
- * Admin/HSE 403 `admin_use_a1` (helper TIDAK dipanggil); `inactive` →
- * 403 `mapping_inactive`; tenant none/ambiguous → 403 `mapping_missing`
- * (alasan internal tidak dibocorkan); insert-failed → 503 `service_unavailable`
- * (D-30a). Idempoten: POST kedua tanpa baris/audit baru.
- */
-generalRoutes.post(
-  "/me/ensure-membership",
-  requireGeneralPrincipal,
-  csrfGuard,
-  async (c) => {
-    const principal = c.get("principal") as GeneralPrincipal;
-    if (isAdminHseSession(principal)) {
-      auditReject("general-nonadmin", { reason: "admin-session" });
-      apiHeaders(c, principal);
-      return apiError(
-        c,
-        403,
-        "forbidden",
-        "Akun admin/HSE menggunakan modul admin, bukan ruang kerja non-admin.",
-        { reason: "admin_use_a1" },
-      );
-    }
-    const result = await ensureTenantMembership(principal.session.userId, {
-      source: "ensure",
-      displayName: principal.session.name ?? null,
-    });
-    apiHeaders(c, principal);
-    if (result.status === "active") {
-      return c.json({
-        mapped: true,
-        status: "active" as const,
-        tenantUserId: result.tenantUserId,
-      });
-    }
-    if (result.status === "inactive") {
-      return apiError(
-        c,
-        403,
-        "forbidden",
-        "Keanggotaan Anda di organisasi HSE tidak aktif. Hubungi admin HSE.",
-        { reason: "mapping_inactive" },
-      );
-    }
-    if (result.reason === "insert-failed") {
-      return apiError(
-        c,
-        503,
-        "service_unavailable",
-        "Layanan sementara tidak dapat menghubungkan akun. Coba lagi; bila tetap, hubungi admin HSE.",
-      );
-    }
-    return apiError(
-      c,
-      403,
-      "forbidden",
-      "Akun Anda belum dapat dihubungkan ke organisasi HSE. Hubungi admin HSE.",
-      { reason: "mapping_missing" },
-    );
-  },
-);
 
 /* ---------------- P1-NA-2 — insiden milik pelapor ------------------------- */
 

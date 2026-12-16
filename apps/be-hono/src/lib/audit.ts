@@ -98,16 +98,10 @@ export function auditMembershipEvent(
   event:
     | "tenant.membership.auto_provisioned"
     | "tenant.membership.auto_provision_skipped",
-  detail: { reason?: string; tenantSource?: string; errorCode?: string } = {},
+  detail: { reason?: string; tenantSource?: string } = {},
 ): void {
   const parts = ["hse-api", "audit", `event=${safeCode(event)}`];
   if (detail.reason) parts.push(`reason=${safeCode(detail.reason)}`);
   if (detail.tenantSource) parts.push(`tenantSource=${safeCode(detail.tenantSource)}`);
-  // SA-HSE-0030 §8.1 — hanya SQLSTATE 5 char; selain itu "unknown". TIDAK
-  // PERNAH mencetak err.message/stack/query/parameter mentah.
-  if (detail.errorCode !== undefined) {
-    const errorCode = /^[0-9A-Z]{5}$/.test(detail.errorCode) ? detail.errorCode : "unknown";
-    parts.push(`errorCode=${errorCode}`);
-  }
   console.log(`[${parts.join(" ")}]`);
 }

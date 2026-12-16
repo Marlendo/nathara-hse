@@ -505,7 +505,6 @@ const blindDb: any = {
 mock.module("./db", () => ({
   getDb: () => blindDb,
   getAdminDb: () => fakeDb,
-  hasAdminDatabaseUrl: () => Boolean(process.env.SUPERADMIN_DATABASE_URL?.trim()),
   checkCentralDb: async () => ({ ok: true }),
 }));
 

@@ -154,7 +154,6 @@ const fakeDb: any = {
 mock.module("./db", () => ({
   getDb: () => fakeDb,
   getAdminDb: () => fakeDb,
-  hasAdminDatabaseUrl: () => Boolean(process.env.SUPERADMIN_DATABASE_URL?.trim()),
   checkCentralDb: async () => ({ ok: true }),
 }));
 

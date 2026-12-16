@@ -7,9 +7,15 @@
  * Matriks: anon 401, non-admin 403, tenant pertama 201, tenant kedua 409,
  * slug immutable 400, arsip+anggota aktif 409, tambah anggota active,
  * member tenant lain 404, employees tanpa field sensitif, RLS mapping G1.
+ * Regresi LEFT JOIN E1: mock cabang karyawan MENGHORMATI WHERE produksi
+ * (termasuk semantik NULL: `tenant_users.tenant_id = $x` menolak baris
+ * non-anggota) — jadi predikat tenant di WHERE akan menggagalkan test,
+ * bukan lolos diam-diam. Query tertangkap juga di-assert via `toSQL()`.
  * Jalankan: `bun test apps/be-hono/src/lib/admin-org.test.ts`
  */
 import { describe, expect, mock, test } from "bun:test";
+import { getTableName } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/postgres-js";
 import {
   auditLog,
   people,
@@ -113,15 +119,221 @@ function projectRow(row: Row, selection?: any): Row {
   return out;
 }
 
-function executeSelect(table: unknown, where: unknown, selection: any, limitN?: number, offsetN = 0): Row[] {
+/* ----- Evaluator WHERE E1: hormati semantik SQL (termasuk NULL) -----
+ * Mock lama mengabaikan WHERE cabang karyawan, sehingga bug predikat
+ * `tenant_users.tenant_id = :tenantId` di WHERE (menetralisir LEFT JOIN:
+ * baris non-anggota punya tenant_id NULL → `NULL = $x` UNKNOWN → ditolak)
+ * lolos dari test. Evaluator ini menafsirkan kondisi drizzle produksi
+ * terhadap baris hasil JOIN: `=` dengan salah satu sisi NULL = false,
+ * `is null`/`is not null` sesuai nilai, `ilike` pola LIKE escaped. */
+const EMPLOYEE_COLUMN_FIELDS = new Map<any, string>([
+  [users.id, "userId"],
+  [users.name, "name"],
+  [users.email, "email"],
+  [users.createdAt, "firstSeenAt"],
+  [tenantUsers.id, "tuId"],
+  [tenantUsers.tenantId, "tuTenantId"],
+  [tenantUsers.status, "tuStatus"],
+  [tenantUsers.joinedAt, "joinedAt"],
+  [tenantUsers.invitedAt, "invitedAt"],
+  [tenantUsers.removedAt, "removedAt"],
+]);
+
+function columnField(col: any): string | null {
+  const direct = EMPLOYEE_COLUMN_FIELDS.get(col);
+  if (direct) return direct;
+  try {
+    const key = `${getTableName(col.table)}.${col.keyAsName ?? col.name}`;
+    const byTableKey: Record<string, string> = {
+      "user.id": "userId",
+      "user.name": "name",
+      "user.email": "email",
+      "user.createdAt": "firstSeenAt",
+      "user.created_at": "firstSeenAt",
+      "tenant_users.id": "tuId",
+      "tenant_users.tenantId": "tuTenantId",
+      "tenant_users.tenant_id": "tuTenantId",
+      "tenant_users.status": "tuStatus",
+      "tenant_users.joinedAt": "joinedAt",
+      "tenant_users.joined_at": "joinedAt",
+      "tenant_users.invitedAt": "invitedAt",
+      "tenant_users.invited_at": "invitedAt",
+      "tenant_users.removedAt": "removedAt",
+      "tenant_users.removed_at": "removedAt",
+    };
+    return byTableKey[key] ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function columnValue(col: any, row: Row): unknown {
+  const field = columnField(col);
+  return field ? (row[field] ?? null) : null;
+}
+
+type SqlTok =
+  | { k: "col"; col: any }
+  | { k: "param"; v: unknown }
+  | { k: "text"; t: string };
+
+function flattenSql(node: any, out: SqlTok[] = []): SqlTok[] {
+  // RHS `ilike` berupa string mentah langsung di queryChunks (bukan Param).
+  if (typeof node === "string" || typeof node === "number") {
+    if (node !== "") out.push({ k: "param", v: node });
+    return out;
+  }
+  if (!node || typeof node !== "object") return out;
+  if (Array.isArray(node.queryChunks)) {
+    for (const chunk of node.queryChunks) flattenSql(chunk, out);
+    return out;
+  }
+  if ("value" in node) {
+    if (Array.isArray(node.value)) {
+      const t = node.value.join("");
+      if (t) out.push({ k: "text", t });
+    } else {
+      out.push({ k: "param", v: node.value });
+    }
+    return out;
+  }
+  if ("table" in node && "name" in node) {
+    out.push({ k: "col", col: node });
+    return out;
+  }
+  return out;
+}
+
+function escapeRegExpChar(ch: string): string {
+  return /[.*+?^${}()|[\]\\]/.test(ch) ? `\\${ch}` : ch;
+}
+
+function likeMatches(value: unknown, pattern: unknown): boolean {
+  if (value == null || pattern == null) return false;
+  const pat = String(pattern);
+  let re = "^";
+  for (let i = 0; i < pat.length; i++) {
+    const ch = pat[i]!;
+    if (ch === "\\" && i + 1 < pat.length) re += escapeRegExpChar(pat[++i]!);
+    else if (ch === "%") re += ".*";
+    else if (ch === "_") re += ".";
+    else re += escapeRegExpChar(ch);
+  }
+  return new RegExp(`${re}$`, "is").test(String(value));
+}
+
+function matchesWhere(where: unknown, row: Row): boolean {
+  if (!where) return true;
+  const toks = flattenSql(where).filter((t) => !(t.k === "text" && t.t.trim() === ""));
+  let pos = 0;
+  const peek = (): SqlTok | undefined => toks[pos];
+  const isText = (t: SqlTok | undefined, needle: string): boolean =>
+    !!t && t.k === "text" && t.t.trim() === needle;
+
+  function parseOr(): boolean {
+    let v = parseAnd();
+    while (isText(peek(), "or")) {
+      pos++;
+      const r = parseAnd();
+      v = v || r;
+    }
+    return v;
+  }
+  function parseAnd(): boolean {
+    let v = parsePrimary();
+    while (isText(peek(), "and")) {
+      pos++;
+      const r = parsePrimary();
+      v = v && r;
+    }
+    return v;
+  }
+  function parsePrimary(): boolean {
+    if (isText(peek(), "(")) {
+      pos++;
+      const v = parseOr();
+      if (isText(peek(), ")")) pos++;
+      return v;
+    }
+    const t = peek();
+    if (!t || t.k !== "col") {
+      throw new Error(`mock WHERE: token tak dikenal ${JSON.stringify(t)}`);
+    }
+    pos++;
+    const lhs = columnValue(t.col, row);
+    const opTok = peek();
+    if (!opTok || opTok.k !== "text") throw new Error("mock WHERE: operator hilang");
+    const op = opTok.t.trim().toLowerCase();
+    pos++;
+    if (op === "is null") return lhs == null;
+    if (op === "is not null") return lhs != null;
+    const rhsTok = toks[pos++];
+    if (!rhsTok) throw new Error("mock WHERE: RHS hilang");
+    const rhs =
+      rhsTok.k === "col" ? columnValue(rhsTok.col, row) : rhsTok.k === "param" ? rhsTok.v : null;
+    if (op === "=") {
+      // SQL: NULL = x adalah UNKNOWN → WHERE menolak baris (inti regresi).
+      if (lhs == null || rhs == null) return false;
+      return String(lhs) === String(rhs);
+    }
+    if (op === "ilike") return likeMatches(lhs, rhs);
+    throw new Error(`mock WHERE: operator tak didukung ${op}`);
+  }
+
+  const result = parseOr();
+  if (pos !== toks.length) throw new Error("mock WHERE: sisa token tak terurai");
+  return result;
+}
+
+/** Query E1 produksi terakhir yang tertangkap mock (join + where asli). */
+let lastEmployeesQuery: {
+  selection: any;
+  joins: { kind: string; table: unknown; cond: unknown }[];
+  where: unknown;
+} | null = null;
+
+const sqlMockDb: any = drizzle.mock();
+
+/** Render query E1 tertangkap menjadi SQL via drizzle.mock().toSQL(). */
+function employeesToSQL(): { sql: string; params: unknown[] } {
+  if (!lastEmployeesQuery) throw new Error("query karyawan belum tertangkap mock");
+  let q: any = sqlMockDb.select(lastEmployeesQuery.selection).from(users);
+  for (const join of lastEmployeesQuery.joins) {
+    q =
+      join.kind === "inner"
+        ? q.innerJoin(join.table, join.cond)
+        : q.leftJoin(join.table, join.cond);
+  }
+  if (lastEmployeesQuery.where) q = q.where(lastEmployeesQuery.where);
+  return q.toSQL() as { sql: string; params: unknown[] };
+}
+
+type CapturedJoin = { kind: string; table: unknown; cond: unknown };
+
+function executeSelect(
+  table: unknown,
+  where: unknown,
+  selection: any,
+  limitN?: number,
+  offsetN = 0,
+  joins: CapturedJoin[] = [],
+): Row[] {
   // E1 LEFT JOIN: base `user` + proyeksi keanggotaan (key `tuId`).
+  // Tenant diambil dari ON-clause join pertama (bukan WHERE): di query
+  // produksi tenant ditegakkan di ON (`tenant_users.tenant_id = $tenant`),
+  // sedangkan WHERE kini hanya berisi q/status. Baris hasil JOIN lalu
+  // difilter evaluator WHERE (semantik NULL) sebelum limit/offset.
   if (table === users && selection && "tuId" in selection) {
-    const params = where ? paramsOf(where) : [];
-    const tenantHit = params.find(
-      (v): v is string =>
-        typeof v === "string" && state.tenants.some((t) => t.id === v),
-    );
-    const tenantId = tenantHit ?? state.tenants[0]?.id ?? null;
+    lastEmployeesQuery = {
+      selection,
+      joins: joins.map((j) => ({ ...j })),
+      where,
+    };
+    const joinCond = joins[0]?.cond;
+    const joinParams = joinCond ? paramsOf(joinCond) : [];
+    const tenantId =
+      (joinParams.find((v): v is string => typeof v === "string") as string | undefined) ??
+      null;
     const rows = state.users.map((u) => {
       const tu = tenantId
         ? state.tenantUsers.find((t) => t.userId === u.id && t.tenantId === tenantId)
@@ -139,7 +351,8 @@ function executeSelect(table: unknown, where: unknown, selection: any, limitN?: 
         removedAt: tu?.removedAt ?? null,
       };
     });
-    return rows.slice(offsetN, offsetN + (limitN ?? rows.length));
+    const filtered = where ? rows.filter((r) => matchesWhere(where, r)) : rows;
+    return filtered.slice(offsetN, offsetN + (limitN ?? filtered.length));
   }
   // E5 INNER JOIN: base `tenant_users` + nama/email user (key `name`).
   if (table === tenantUsers && selection && "name" in selection) {
@@ -180,17 +393,24 @@ function makeQuery(selection?: any, blind = false) {
   let where: unknown;
   let limitN: number | undefined;
   let offsetN = 0;
+  const joins: CapturedJoin[] = [];
   const run = () =>
     blind && (currentTable === tenantUsers || currentTable === people)
       ? []
-      : executeSelect(currentTable, where, selection, limitN, offsetN);
+      : executeSelect(currentTable, where, selection, limitN, offsetN, joins);
   const q: any = {
     from: (t: unknown) => {
       currentTable = t;
       return q;
     },
-    leftJoin: () => q,
-    innerJoin: () => q,
+    leftJoin: (t: unknown, cond: unknown) => {
+      joins.push({ kind: "left", table: t, cond });
+      return q;
+    },
+    innerJoin: (t: unknown, cond: unknown) => {
+      joins.push({ kind: "inner", table: t, cond });
+      return q;
+    },
     where: (w: unknown) => {
       where = w;
       return q;
@@ -596,5 +816,83 @@ describe("tenant lifecycle + karyawan + anggota (P1–P6, N3–N9, N12–N13)", 
     const last = await req("DELETE", `/v1/admin/tenants/${tenantId}/members/${onlyMember}`);
     expect(last.status).toBe(409);
     expect(last.json.error.code).toBe("last_member");
+  });
+});
+
+describe("E1 regresi LEFT JOIN: belum anggota tetap muncul (SA-0029 §5.1/§6.2)", () => {
+  test("2 user + 1 tenant: default total=2 membership null; status none/active/suspended; q non-anggota; toSQL WHERE tanpa tenant_users.tenant_id", async () => {
+    resetState();
+    // Tepat 2 user untuk skenario regresi: admin (anggota aktif) + Budi (tanpa baris tenant_users).
+    state.users = state.users.filter((u) => u.id === ADMIN_USER || u.id === BUDI_USER);
+    const created = await req("POST", "/v1/admin/tenants", {
+      name: "Nathara",
+      slug: "nathara",
+      addSelf: true,
+    });
+    expect(created.status).toBe(201);
+    const tenantId = String(created.json.data.id);
+
+    // Default: total=2 — non-anggota muncul dengan membership null ("Belum anggota").
+    const all = await req("GET", "/v1/admin/employees");
+    expect(all.status).toBe(200);
+    expect(all.json.total).toBe(2);
+    expect(all.json.data.find((r: any) => r.userId === ADMIN_USER).membership?.status).toBe("active");
+    expect(all.json.data.find((r: any) => r.userId === BUDI_USER).membership).toBeNull();
+
+    // status=none → hanya non-anggota.
+    const none = await req("GET", "/v1/admin/employees?status=none");
+    expect(none.json.total).toBe(1);
+    expect(none.json.data[0].userId).toBe(BUDI_USER);
+    expect(none.json.data[0].membership).toBeNull();
+
+    // toSQL() dari query produksi yang tertangkap mock (request status=none):
+    // predikat tenant HANYA di ON-clause LEFT JOIN, tidak ada di WHERE —
+    // di WHERE ia akan menolak baris NULL dan menetralisir LEFT JOIN.
+    const { sql } = employeesToSQL();
+    const whereIdx = sql.indexOf(" where ");
+    expect(whereIdx).toBeGreaterThan(-1);
+    expect(sql.slice(0, whereIdx)).toContain('"tenant_users"."tenant_id" =');
+    const whereClause = sql.slice(whereIdx);
+    expect(whereClause).toContain('"tenant_users"."id" is null');
+    expect(whereClause).not.toContain('"tenant_users"."tenant_id" =');
+
+    // status=active → hanya anggota aktif.
+    const active = await req("GET", "/v1/admin/employees?status=active");
+    expect(active.json.total).toBe(1);
+    expect(active.json.data[0].userId).toBe(ADMIN_USER);
+
+    // status=suspended → kosong saat belum ada anggota suspended.
+    expect((await req("GET", "/v1/admin/employees?status=suspended")).json.total).toBe(0);
+
+    // q menyasar NON-anggota tetap ketemu (dengan membership null).
+    const qNonMember = await req("GET", "/v1/admin/employees?q=budi");
+    expect(qNonMember.json.total).toBe(1);
+    expect(qNonMember.json.data[0].userId).toBe(BUDI_USER);
+    expect(qNonMember.json.data[0].membership).toBeNull();
+
+    // q menyasar anggota tetap membawa membership-nya.
+    const qMember = await req("GET", "/v1/admin/employees?q=admin");
+    expect(qMember.json.total).toBe(1);
+    expect(qMember.json.data[0].membership?.status).toBe("active");
+
+    // Budi menjadi anggota suspended: status=suspended ketemu Budi,
+    // status=none kosong, default tetap total=2.
+    state.tenantUsers.push({
+      id: "77777777-7777-4777-8777-777777777777",
+      tenantId,
+      userId: BUDI_USER,
+      status: "suspended",
+      joinedAt: new Date(),
+      invitedAt: null,
+      removedAt: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    const suspended = await req("GET", "/v1/admin/employees?status=suspended");
+    expect(suspended.json.total).toBe(1);
+    expect(suspended.json.data[0].userId).toBe(BUDI_USER);
+    expect(suspended.json.data[0].membership?.status).toBe("suspended");
+    expect((await req("GET", "/v1/admin/employees?status=none")).json.total).toBe(0);
+    expect((await req("GET", "/v1/admin/employees")).json.total).toBe(2);
   });
 });

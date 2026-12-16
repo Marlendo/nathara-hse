@@ -320,7 +320,11 @@ export async function listEmployees(
       or(ilike(users.name, pattern), ilike(users.email, pattern)) as SQL,
     );
   }
-  if (tenantId) filters.push(eq(tenantUsers.tenantId, tenantId) as SQL);
+  // Tenant JANGAN difilter di WHERE: predikat `tenant_users.tenant_id = x`
+  // menolak baris LEFT JOIN non-anggota (tenant_id NULL) dan menetralisir
+  // join — karyawan "Belum anggota" hilang dan status=none tak satisfiable.
+  // Tenant sudah ditegakkan di ON-clause joinCond di atas + re-filter JS
+  // berbasis tuTenantId di bawah (§5.1/§6.2).
   if (input.status) {
     const dw = derivedWhere(input.status);
     if (dw) filters.push(dw);

@@ -22,7 +22,6 @@ import {
   provisionUser,
 } from "../lib/provision";
 import { claimState, isClaimed } from "../lib/replay";
-import { ensureTenantMembership } from "../lib/tenant-membership";
 import {
   SSO_DETECT_NEXT,
   classifyNext,
@@ -152,20 +151,11 @@ export async function runSsoExchange(c: Context, code: string, state: string) {
       role: claims.role,
       scope: claims.scope,
     });
-    // SA-HSE-0028 §5.1 (D-N2 B) — auto-provision keanggotaan workspace HANYA
-    // jalur umum non-admin (`detect || generalPath`, `adminByClaim === false`),
-    // setelah `users` diprovision, sebelum cookie sesi. Admin/HSE dilewati
-    // (jalur A1 utuh); kegagalan provisi TIDAK menggagalkan login.
-    if ((detect || generalPath) && !adminByClaim) {
-      try {
-        await ensureTenantMembership(provisioned.userId, {
-          source: "login",
-          displayName: claims.name ?? null,
-        });
-      } catch {
-        auditReject("tenant-membership", { reason: "insert-failed" });
-      }
-    }
+    // SA-HSE-0031 (keputusan human) — keanggotaan HSE MANUAL-ONLY:
+    // login/exchange TIDAK PERNAH membuat/mengaktifkan `tenant_users`.
+    // Akun SSO tetap diprovision di `users` (tampil di Karyawan); admin
+    // menambahkan anggota secara eksplisit dari halaman Organisasi.
+    // Jalur otomatis lama SA-0028 dimatikan.
     // Konstanta internal untuk generik — kebal open-redirect by construction.
     const responseNext = detect ? "/dashboard" : next;
     const res = c.json({ next: responseNext });

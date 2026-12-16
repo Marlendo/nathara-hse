@@ -228,9 +228,10 @@ function isAdminHseSession(principal: GeneralPrincipal): boolean {
 }
 
 /**
- * Mapping identitas milik saya: baris `tenant_users` AKTIF (dibuat otomatis
- * saat login untuk user baru — D-N2 B/SA-HSE-0028; fungsi ini read-only,
- * tidak menulis apa pun); rantai crew `people.userId = users.id` (D-N1).
+ * Mapping identitas milik saya: baris `tenant_users` AKTIF yang ditambahkan
+ * admin secara manual dari halaman Organisasi (SA-HSE-0031 MANUAL-ONLY;
+ * fungsi ini read-only, tidak menulis apa pun — login tidak pernah membuat
+ * mapping); rantai crew `people.userId = users.id` (D-N1).
  * Tanpa mapping → fail-closed (banner di FE), TANPA eskalasi role.
  */
 async function resolveMyMapping(principal: GeneralPrincipal): Promise<MappingResolution> {
@@ -304,7 +305,7 @@ async function requireMyContext(
       "forbidden",
       mapping.status === "inactive"
         ? "Keanggotaan Anda di organisasi HSE tidak aktif. Hubungi admin HSE."
-        : "Akun Anda belum terhubung ke organisasi HSE. Coba masuk ulang; bila tetap, hubungi admin HSE.",
+        : "Akun Anda belum terhubung ke organisasi HSE. Hubungi admin HSE agar ditambahkan.",
       { reason: mapping.status === "inactive" ? "mapping_inactive" : "mapping_missing" },
     );
   }
@@ -379,7 +380,7 @@ async function auditMine(
 
 /* ---------------- P1-NA-1 — status mapping saya --------------------------- */
 
-/** GET /v1/general/me/mapping — banner FE bila `mapped:false` (D-N2 B/SA-0028). Read-only. */
+/** GET /v1/general/me/mapping — banner FE bila `mapped:false` (SA-HSE-0031 manual-only). Read-only. */
 generalRoutes.get("/me/mapping", requireGeneralPrincipal, async (c) => {
   const principal = c.get("principal") as GeneralPrincipal;
   if (isAdminHseSession(principal)) {

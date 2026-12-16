@@ -1,11 +1,20 @@
 /**
- * SA-HSE-0028 — auto-provision workspace non-admin (D-N2 B).
+ * SA-HSE-0031 — keanggotaan HSE MANUAL-ONLY (keputusan human).
+ *
+ * Login/exchange SSO TIDAK PERNAH membuat/mengaktifkan `tenant_users`:
+ * akun SSO hanya diprovision sebagai `users` (tampil di halaman Karyawan
+ * lewat LEFT JOIN `admin-org.ts` — diuji di `admin-org.test.ts`), dan admin
+ * menambahkan anggota secara eksplisit dari halaman Organisasi
+ * (POST `/v1/admin/tenants/:id/members`). Jalur otomatis SA-0028
+ * (ensure saat login) dan endpoint ensure SA-0030
+ * DIMATIKAN/dihapus — test helper lama dihapus, diganti assert manual-only:
+ * exchange non-admin → 0 baris `tenant_users`; workspace 403
+ * `mapping_missing` sampai admin menambahkan; `suspended` tidak pernah
+ * diaktifkan otomatis oleh login; setelah POST members → `active` dan
+ * `/me/mapping` `mapped:true`.
+ *
  * Mock DB in-memory (pola `general-nonadmin.test.ts`) + mock exchange SSO
- * (`./flow`) untuk `runSsoExchange` sungguhan. Matriks §9 SA-0028:
- * U1–U9 (env/single/fail-closed, insert 1x, existing stop, suspended/
- * invited/removed tidak berubah, admin dilewati, klaim role tidak ditulis),
- * P1–P3/P5 (login pertama/kedua, mapping), N1 (paralel → 1 baris),
- * N4 (anon 401). Jalankan:
+ * (`./flow`) untuk `runSsoExchange` sungguhan. Jalankan:
  * `bun test apps/be-hono/src/lib/tenant-membership.test.ts`
  */
 import { afterEach, describe, expect, mock, test } from "bun:test";
@@ -16,7 +25,11 @@ import {
   tenants,
   users,
 } from "@beaconhs/db/schema";
-import { createSsoFlowCookies, SSO_DETECT_NEXT } from "./session";
+import {
+  createSsoFlowCookies,
+  createSsoSessionCookie,
+  SSO_DETECT_NEXT,
+} from "./session";
 
 // Env uji lokal (nilai palsu khusus test, BUKAN secret produksi).
 process.env.APP_URL = "http://localhost:4000";
@@ -24,11 +37,12 @@ process.env.HSE_APP_SECRET = `test-${"x".repeat(48)}`;
 process.env.SSO_AUTHORIZATION_URL = "https://sso.example.test/authorize";
 process.env.SSO_TOKEN_URL = "https://sso.example.test/token";
 process.env.SUPABASE_ANON_KEY = "test-anon-key-bukan-asli";
+process.env.SUPERADMIN_DATABASE_URL = "postgresql://test:test@localhost:5432/test";
 delete process.env.HSE_TENANT_SLUG;
 
 const TENANT_ACME = "22222222-2222-4222-8222-222222222222";
-const TENANT_OTHER = "22222222-2222-4222-8222-222222222223";
-const STREET_TU = "33333333-3333-4333-8333-333333333333";
+const ADMIN_USER = "user-admin-uji-1";
+const SUSPENDED_TU = "33333333-3333-4333-8333-333333333333";
 
 type Row = Record<string, any>;
 
@@ -38,14 +52,12 @@ const state: {
   users: Row[];
   people: Row[];
   audits: Row[];
-  failTenantUserInsert: boolean;
 } = {
   tenants: [],
   tenantUsers: [],
   users: [],
   people: [],
   audits: [],
-  failTenantUserInsert: false,
 };
 
 let uuidCounter = 900;
@@ -62,7 +74,6 @@ function resetState() {
   state.users = [];
   state.people = [];
   state.audits = [];
-  state.failTenantUserInsert = false;
   delete process.env.HSE_TENANT_SLUG;
 }
 
@@ -113,10 +124,12 @@ function selectRows(table: unknown, where: unknown): Row[] {
       .map((r) => ({ ...r }));
   }
   if (table === tenants) {
-    const slugParam = params.find((p) => typeof p === "string" && p !== "active");
+    // Cocokkan slug ATAU id: `getTenantRow` admin-org mencari by id, test
+    // lama resolusi-tenant mencari by slug — keduanya param string pertama.
+    const keyParam = params.find((p) => typeof p === "string" && p !== "active");
     return state.tenants
       .filter((t) => t.status === "active")
-      .filter((t) => slugParam === undefined || t.slug === slugParam)
+      .filter((t) => keyParam === undefined || t.slug === keyParam || t.id === keyParam)
       .map((r) => ({ ...r }));
   }
   if (table === tenantUsers) {
@@ -151,6 +164,7 @@ function makeQuery() {
       return q;
     },
     leftJoin: () => q,
+    innerJoin: () => q,
     orderBy: () => q,
     limit: (n?: number) => {
       limitN = n;
@@ -185,7 +199,6 @@ function makeInsert(table: unknown) {
           return full;
         }
         if (table === tenantUsers) {
-          if (state.failTenantUserInsert) throw new Error("insert gagal uji");
           const conflict = state.tenantUsers.some(
             (r) => r.tenantId === row.tenantId && r.userId === row.userId,
           );
@@ -224,6 +237,14 @@ function makeUpdate(table: unknown) {
       Object.assign(row, values);
       return [{ ...row }];
     }
+    if (table === tenantUsers) {
+      const row = state.tenantUsers.find(
+        (r) => params.includes(r.id) || params.includes(r.userId),
+      );
+      if (!row) return [];
+      Object.assign(row, values);
+      return [{ ...row }];
+    }
     return [];
   };
   const u: any = {
@@ -237,7 +258,7 @@ function makeUpdate(table: unknown) {
     },
     returning: async () => apply(),
     then: (res: any, rej: any) => Promise.resolve().then(apply).then(res, rej),
-    catch: (rej: any) => Promise.resolve().then(apply).catch(rej),
+    catch: (rej: any) => Promise.resolve(apply()).catch(rej),
   };
   return u;
 }
@@ -269,7 +290,7 @@ mock.module("./flow", () => ({
 const { Hono } = await import("hono");
 const { runSsoExchange } = await import("../routes/auth");
 const { generalRoutes } = await import("../routes/v1/general");
-const { ensureTenantMembership } = await import("./tenant-membership");
+const { adminOrgRoutes } = await import("../routes/v1/admin-org");
 
 const app = new Hono();
 app.post("/exchange", async (c) => {
@@ -277,6 +298,7 @@ app.post("/exchange", async (c) => {
   return runSsoExchange(c, q.code ?? "code-uji", q.state ?? "");
 });
 app.route("/v1/general", generalRoutes);
+app.route("/v1/admin", adminOrgRoutes);
 
 let stateCounter = 0;
 function flowCookieHeader(): { state: string; cookie: string } {
@@ -320,143 +342,46 @@ function rowsFor(userId: string): Row[] {
   return state.tenantUsers.filter((r) => r.userId === userId);
 }
 
-describe("SA-0028 U1–U4 — resolusi tenant (env slug / single / fail-closed)", () => {
-  test("U1 env slug cocok 1 tenant aktif → tenantSource env", async () => {
-    resetState();
-    process.env.HSE_TENANT_SLUG = "acme";
-    const r = await ensureTenantMembership("user-u1", { source: "login" });
-    expect(r.status).toBe("active");
-    if (r.status === "active") {
-      expect(r.tenantId).toBe(TENANT_ACME);
-      expect(r.tenantSource).toBe("env");
-    }
-    expect(rowsFor("user-u1")).toHaveLength(1);
+const ADMIN_COOKIE = createSsoSessionCookie({
+  userId: ADMIN_USER,
+  supabaseSub: "sub-admin-uji",
+  email: "admin@example.test",
+  name: "Admin Uji",
+  role: "admin",
+  scope: "HSE",
+}).split(";")[0] as string;
+
+const validIncident = {
+  type: "injury",
+  severity: "first_aid_only",
+  title: "Insiden uji manual-only",
+  occurredAt: "2026-02-01T08:00:00.000Z",
+  location: "Site B",
+  description: "Kejadian uji",
+};
+
+async function mappingFor(sessionCookie: string) {
+  const res = await app.request("/v1/general/me/mapping", {
+    headers: { cookie: sessionCookie, origin: "http://localhost:4000" },
   });
+  return { status: res.status, json: (await res.json().catch(() => null)) as any };
+}
 
-  test("U2 env slug tidak ada → tenant-none; slug ganda aktif → tenant-ambiguous; tanpa insert", async () => {
-    resetState();
-    process.env.HSE_TENANT_SLUG = "tidak-ada";
-    const none = await ensureTenantMembership("user-u2", { source: "login" });
-    expect(none).toEqual({ status: "unmapped", reason: "tenant-none" });
-    expect(rowsFor("user-u2")).toHaveLength(0);
-
-    resetState();
-    state.tenants = [
-      { id: TENANT_ACME, slug: "acme", name: "A", status: "active" },
-      { id: TENANT_OTHER, slug: "acme", name: "B", status: "active" },
-    ];
-    process.env.HSE_TENANT_SLUG = "acme";
-    const amb = await ensureTenantMembership("user-u2b", { source: "login" });
-    expect(amb).toEqual({ status: "unmapped", reason: "tenant-ambiguous" });
-    expect(rowsFor("user-u2b")).toHaveLength(0);
-    expect(state.audits).toHaveLength(0);
+async function postIncident(sessionCookie: string) {
+  const res = await app.request("/v1/general/incidents", {
+    method: "POST",
+    headers: {
+      cookie: sessionCookie,
+      origin: "http://localhost:4000",
+      "content-type": "application/json",
+    },
+    body: JSON.stringify(validIncident),
   });
+  return { status: res.status, json: (await res.json().catch(() => null)) as any };
+}
 
-  test("U3 tanpa env, tepat 1 aktif (suspended diabaikan) → single", async () => {
-    resetState();
-    state.tenants.push({ id: TENANT_OTHER, slug: "lama", name: "L", status: "suspended" });
-    const r = await ensureTenantMembership("user-u3", { source: "login" });
-    expect(r.status).toBe("active");
-    if (r.status === "active") expect(r.tenantSource).toBe("single");
-    expect(rowsFor("user-u3")[0]!.tenantId).toBe(TENANT_ACME);
-  });
-
-  test("U4 tanpa env, 0 atau 2+ aktif → fail-closed tanpa insert", async () => {
-    resetState();
-    state.tenants = [];
-    const zero = await ensureTenantMembership("user-u4", { source: "login" });
-    expect(zero).toEqual({ status: "unmapped", reason: "tenant-none" });
-
-    resetState();
-    state.tenants.push({ id: TENANT_OTHER, slug: "kedua", name: "B", status: "active" });
-    const many = await ensureTenantMembership("user-u4b", { source: "login" });
-    expect(many).toEqual({ status: "unmapped", reason: "tenant-ambiguous" });
-    expect(state.tenantUsers).toHaveLength(0);
-    expect(state.audits).toHaveLength(0);
-  });
-});
-
-describe("SA-0028 U5–U7/N1 — insert idempoten, existing STOP, race-safe", () => {
-  test("U5 user tanpa baris → INSERT 1 aktif + audit 1x; bentuk baris tanpa role/scope; users tidak disentuh", async () => {
-    resetState();
-    state.users = [
-      { id: "user-u5", email: "u5@example.test", supabaseSub: "sub-u5", isSuperAdmin: false },
-    ];
-    const usersBefore = JSON.stringify(state.users);
-    const r = await ensureTenantMembership("user-u5", {
-      source: "login",
-      displayName: `  ${"N".repeat(300)}  `,
-    });
-    expect(r.status).toBe("active");
-    expect(rowsFor("user-u5")).toHaveLength(1);
-    const row = rowsFor("user-u5")[0]!;
-    expect(row.status).toBe("active");
-    expect(row.joinedAt instanceof Date).toBe(true);
-    expect(row.displayName).toHaveLength(200);
-    expect(row.role).toBeUndefined();
-    expect(row.scope).toBeUndefined();
-    expect(row.isSuperAdmin).toBeUndefined();
-    expect(row.invitedAt ?? null).toBeNull();
-    expect(row.removedAt ?? null).toBeNull();
-    expect(JSON.stringify(state.users)).toBe(usersBefore);
-    expect(state.audits).toHaveLength(1);
-    expect(state.audits[0]!.action).toBe("tenant.membership.auto_provisioned");
-    expect(state.audits[0]!.entityId).toBe(row.id);
-    expect(state.audits[0]!.metadata.tenantSource).toBe("single");
-  });
-
-  test("U6 baris aktif existing → no-op tanpa audit create; login kedua tetap 1 baris/1 audit", async () => {
-    resetState();
-    await ensureTenantMembership("user-u6", { source: "login" });
-    const again = await ensureTenantMembership("user-u6", { source: "login" });
-    expect(again.status).toBe("active");
-    if (again.status === "active") expect(again.tenantSource).toBe("existing");
-    expect(rowsFor("user-u6")).toHaveLength(1);
-    expect(state.audits).toHaveLength(1);
-  });
-
-  test("U7 suspended/invited/removed → inactive, tidak insert/update/reactivate, tanpa audit DB", async () => {
-    resetState();
-    const cases: Array<[string, Row]> = [
-      ["user-susp", { status: "suspended", removedAt: null }],
-      ["user-inv", { status: "invited", removedAt: null }],
-      ["user-rem", { status: "active", removedAt: new Date("2026-01-01T00:00:00.000Z") }],
-    ];
-    for (const [userId, patch] of cases) {
-      state.tenantUsers = [
-        { id: STREET_TU, tenantId: TENANT_ACME, userId, joinedAt: null, displayName: null, invitedAt: null, ...patch },
-      ];
-      const before = JSON.stringify(state.tenantUsers);
-      const r = await ensureTenantMembership(userId, { source: "login" });
-      expect(r.status).toBe("inactive");
-      expect(JSON.stringify(state.tenantUsers)).toBe(before);
-      expect(state.audits).toHaveLength(0);
-    }
-  });
-
-  test("N1 dua ensure paralel → tepat 1 baris + 1 audit", async () => {
-    resetState();
-    const [a, b] = await Promise.all([
-      ensureTenantMembership("user-paralel", { source: "login" }),
-      ensureTenantMembership("user-paralel", { source: "login" }),
-    ]);
-    expect(a.status).toBe("active");
-    expect(b.status).toBe("active");
-    expect(rowsFor("user-paralel")).toHaveLength(1);
-    expect(state.audits).toHaveLength(1);
-  });
-
-  test("insert gagal → unmapped insert-failed, helper tidak throw (login tidak gagal)", async () => {
-    resetState();
-    state.failTenantUserInsert = true;
-    const r = await ensureTenantMembership("user-gagal", { source: "login" });
-    expect(r).toEqual({ status: "unmapped", reason: "insert-failed" });
-    expect(rowsFor("user-gagal")).toHaveLength(0);
-  });
-});
-
-describe("SA-0028 exchange — P1/P2/P3/P5/U8/U9/N4", () => {
-  test("P1 login umum pertama → 1 baris aktif; P3 /me/mapping mapped:true dengan cookie sesi", async () => {
+describe("SA-0031 manual-only — exchange/login tidak membuat tenant_users", () => {
+  test("login umum pertama: users terprovision, tenant_users 0 baris, tanpa audit membership; mapping unmapped; workspace 403 mapping_missing", async () => {
     resetState();
     const ex = await doExchange(
       { sub: "sub-umum-1", name: "Budi Umum", role: "user", scope: "UMUM" },
@@ -464,42 +389,78 @@ describe("SA-0028 exchange — P1/P2/P3/P5/U8/U9/N4", () => {
     );
     expect(ex.status).toBe(200);
     expect(ex.sessionCookie).toBeTruthy();
+    // Akun SSO tetap terbaca sebagai `users` (calon tampil di Karyawan).
     const createdUser = state.users.find((u) => u.supabaseSub === "sub-umum-1")!;
     expect(createdUser).toBeTruthy();
     expect(createdUser.isSuperAdmin).toBe(false);
-    const rows = rowsFor(createdUser.id);
-    expect(rows).toHaveLength(1);
-    expect(rows[0]!.status).toBe("active");
-    expect(rows[0]!.tenantId).toBe(TENANT_ACME);
-    expect(rows[0]!.displayName).toBe("Budi Umum");
-    expect(state.audits).toHaveLength(1);
+    // MANUAL-ONLY: login TIDAK membuat baris keanggotaan apa pun.
+    expect(rowsFor(createdUser.id)).toHaveLength(0);
+    expect(state.tenantUsers).toHaveLength(0);
+    expect(state.audits).toHaveLength(0);
 
-    const mapping = await app.request("/v1/general/me/mapping", {
-      headers: { cookie: ex.sessionCookie as string, origin: "http://localhost:4000" },
-    });
+    const mapping = await mappingFor(ex.sessionCookie as string);
     expect(mapping.status).toBe(200);
-    const body = (await mapping.json()) as any;
-    expect(body.mapped).toBe(true);
-    expect(body.tenantUserId).toBe(rows[0]!.id);
+    expect(mapping.json.mapped).toBe(false);
+    expect(mapping.json.status).toBe("unmapped");
+    expect(mapping.json.tenantUserId).toBeNull();
+
+    // Workspace tetap tertutup sampai admin menambahkan (403 mapping_missing).
+    const create = await postIncident(ex.sessionCookie as string);
+    expect(create.status).toBe(403);
+    expect(create.json.error.details.reason).toBe("mapping_missing");
+    expect(create.json.error.message).toBe(
+      "Akun Anda belum terhubung ke organisasi HSE. Hubungi admin HSE agar ditambahkan.",
+    );
   });
 
-  test("P2 login kedua → tetap 1 baris, tanpa audit create kedua", async () => {
+  test("login kedua tetap 0 baris tenant_users (tidak ada auto-provision tersembunyi)", async () => {
     resetState();
     const claims = { sub: "sub-umum-2", name: "Sari Umum", role: "user", scope: "UMUM" };
     expect((await doExchange(claims, "umum2@example.test")).status).toBe(200);
     expect((await doExchange(claims, "umum2@example.test")).status).toBe(200);
     const createdUser = state.users.find((u) => u.supabaseSub === "sub-umum-2")!;
-    expect(rowsFor(createdUser.id)).toHaveLength(1);
-    expect(state.audits).toHaveLength(1);
+    expect(rowsFor(createdUser.id)).toHaveLength(0);
+    expect(state.audits).toHaveLength(0);
   });
 
-  test("U8/P5 admin/HSE existing → helper dilewati: users/tenant_users tidak berubah, tanpa audit", async () => {
+  test("suspended TIDAK pernah diaktifkan otomatis oleh login; mapping inactive 403", async () => {
+    resetState();
+    state.users = [
+      { id: "user-susp", email: "susp@example.test", supabaseSub: "sub-susp", isSuperAdmin: false, name: "Susp Uji" },
+    ];
+    state.tenantUsers = [
+      {
+        id: SUSPENDED_TU, tenantId: TENANT_ACME, userId: "user-susp",
+        status: "suspended", displayName: "Susp Uji", joinedAt: null,
+        invitedAt: null, removedAt: null,
+      },
+    ];
+    const before = JSON.stringify(state.tenantUsers);
+    const ex = await doExchange(
+      { sub: "sub-susp", name: "Susp Uji", role: "user", scope: "UMUM" },
+      "susp@example.test",
+    );
+    expect(ex.status).toBe(200);
+    // Baris suspended persis sama — login tidak insert/update/reactivate.
+    expect(JSON.stringify(state.tenantUsers)).toBe(before);
+    expect(state.audits).toHaveLength(0);
+
+    const mapping = await mappingFor(ex.sessionCookie as string);
+    expect(mapping.json.mapped).toBe(false);
+    expect(mapping.json.status).toBe("inactive");
+
+    const create = await postIncident(ex.sessionCookie as string);
+    expect(create.status).toBe(403);
+    expect(create.json.error.details.reason).toBe("mapping_inactive");
+  });
+
+  test("admin/HSE existing → users/tenant_users tidak berubah; admin BARU → tidak dibuatkan tenant_users oleh login", async () => {
     resetState();
     state.users = [
       { id: "user-admin-ada", email: "admin@example.test", supabaseSub: "sub-admin", isSuperAdmin: true, name: "Admin Ada" },
     ];
     state.tenantUsers = [
-      { id: STREET_TU, tenantId: TENANT_ACME, userId: "user-admin-ada", status: "active", removedAt: null },
+      { id: SUSPENDED_TU, tenantId: TENANT_ACME, userId: "user-admin-ada", status: "active", removedAt: null },
     ];
     const usersBefore = JSON.stringify(state.users);
     const tuBefore = JSON.stringify(state.tenantUsers);
@@ -511,20 +472,18 @@ describe("SA-0028 exchange — P1/P2/P3/P5/U8/U9/N4", () => {
     expect(JSON.stringify(state.users)).toBe(usersBefore);
     expect(JSON.stringify(state.tenantUsers)).toBe(tuBefore);
     expect(state.audits).toHaveLength(0);
-  });
 
-  test("admin/HSE BARU lewat detect → tidak dibuatkan tenant_users oleh helper", async () => {
     resetState();
-    const ex = await doExchange(
+    const exNew = await doExchange(
       { sub: "sub-admin-baru", name: "Admin Baru", role: "admin", scope: "HSE" },
       "adminbaru@example.test",
     );
-    expect(ex.status).toBe(200);
+    expect(exNew.status).toBe(200);
     expect(state.tenantUsers).toHaveLength(0);
     expect(state.audits).toHaveLength(0);
   });
 
-  test("U9 klaim aneh (superuser/HSE, admin saja) → member tanpa penulisan role; is_super_admin tetap false", async () => {
+  test("klaim aneh (superuser/HSE, admin saja) → login umum tanpa tenant_users; is_super_admin tetap false", async () => {
     resetState();
     const ex1 = await doExchange(
       { sub: "sub-aneh-1", name: "Aneh Satu", role: "superuser", scope: "HSE" },
@@ -533,10 +492,7 @@ describe("SA-0028 exchange — P1/P2/P3/P5/U8/U9/N4", () => {
     expect(ex1.status).toBe(200);
     const u1 = state.users.find((u) => u.supabaseSub === "sub-aneh-1")!;
     expect(u1.isSuperAdmin).toBe(false);
-    const r1 = rowsFor(u1.id);
-    expect(r1).toHaveLength(1);
-    expect(r1[0]!.role).toBeUndefined();
-    expect(r1[0]!.scope).toBeUndefined();
+    expect(rowsFor(u1.id)).toHaveLength(0);
 
     const ex2 = await doExchange(
       { sub: "sub-aneh-2", name: "Aneh Dua", role: "admin", scope: "LAINNYA" },
@@ -545,24 +501,25 @@ describe("SA-0028 exchange — P1/P2/P3/P5/U8/U9/N4", () => {
     expect(ex2.status).toBe(200);
     const u2 = state.users.find((u) => u.supabaseSub === "sub-aneh-2")!;
     expect(u2.isSuperAdmin).toBe(false);
-    expect(rowsFor(u2.id)).toHaveLength(1);
-    expect(rowsFor(u2.id)[0]!.role).toBeUndefined();
+    expect(rowsFor(u2.id)).toHaveLength(0);
+    expect(state.tenantUsers).toHaveLength(0);
   });
 
-  test("D-N2a env slug menang atas 2 tenant aktif; tanpa env + 2 tenant → login tetap 200, tanpa insert (fail-closed)", async () => {
+  test("env slug / tenant ambigu tidak lagi relevan di login: tetap 200 dan 0 baris (tanpa resolusi tenant saat login)", async () => {
     resetState();
-    state.tenants.push({ id: TENANT_OTHER, slug: "lain", name: "Lain", status: "active" });
+    state.tenants.push({ id: "22222222-2222-4222-8222-222222222223", slug: "lain", name: "Lain", status: "active" });
     process.env.HSE_TENANT_SLUG = "acme";
     const exEnv = await doExchange(
       { sub: "sub-env", name: "Env User", role: "user", scope: "UMUM" },
       "env@example.test",
     );
     expect(exEnv.status).toBe(200);
+    expect(exEnv.sessionCookie).toBeTruthy();
     const uEnv = state.users.find((u) => u.supabaseSub === "sub-env")!;
-    expect(rowsFor(uEnv.id)[0]!.tenantId).toBe(TENANT_ACME);
+    expect(rowsFor(uEnv.id)).toHaveLength(0);
 
     resetState();
-    state.tenants.push({ id: TENANT_OTHER, slug: "lain", name: "Lain", status: "active" });
+    state.tenants.push({ id: "22222222-2222-4222-8222-222222222223", slug: "lain", name: "Lain", status: "active" });
     const exAmb = await doExchange(
       { sub: "sub-amb", name: "Amb User", role: "user", scope: "UMUM" },
       "amb@example.test",
@@ -572,6 +529,50 @@ describe("SA-0028 exchange — P1/P2/P3/P5/U8/U9/N4", () => {
     const uAmb = state.users.find((u) => u.supabaseSub === "sub-amb")!;
     expect(rowsFor(uAmb.id)).toHaveLength(0);
     expect(state.audits).toHaveLength(0);
+  });
+
+  test("admin tambah anggota dari Organisasi (POST members) → active; setelah itu mapping mapped:true", async () => {
+    resetState();
+    state.users.push({
+      id: ADMIN_USER, email: "admin@example.test", supabaseSub: "sub-admin-uji",
+      isSuperAdmin: true, name: "Admin Uji",
+    });
+    const ex = await doExchange(
+      { sub: "sub-umum-3", name: "Tiga Umum", role: "user", scope: "UMUM" },
+      "umum3@example.test",
+    );
+    expect(ex.status).toBe(200);
+    const createdUser = state.users.find((u) => u.supabaseSub === "sub-umum-3")!;
+    expect(rowsFor(createdUser.id)).toHaveLength(0);
+    expect((await mappingFor(ex.sessionCookie as string)).json.mapped).toBe(false);
+
+    // Aksi admin eksplisit satu-satunya jalur membuat keanggotaan.
+    const added = await app.request(`/v1/admin/tenants/${TENANT_ACME}/members`, {
+      method: "POST",
+      headers: {
+        cookie: ADMIN_COOKIE,
+        origin: "http://localhost:4000",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ userId: createdUser.id }),
+    });
+    const addedJson = (await added.json().catch(() => null)) as any;
+    expect(added.status).toBe(201);
+    expect(addedJson.data.status).toBe("active");
+    expect(addedJson.data.joinedAt).toBeTruthy();
+    expect(addedJson.data.userId).toBe(createdUser.id);
+    const rows = rowsFor(createdUser.id);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.status).toBe("active");
+    expect(rows[0]!.role).toBeUndefined();
+    expect(rows[0]!.scope).toBeUndefined();
+    expect(state.audits.map((a) => a.action)).toContain("tenant.member.added");
+
+    const mapping = await mappingFor(ex.sessionCookie as string);
+    expect(mapping.status).toBe(200);
+    expect(mapping.json.mapped).toBe(true);
+    expect(mapping.json.status).toBe("active");
+    expect(mapping.json.tenantUserId).toBe(addedJson.data.tenantUserId);
   });
 
   test("N4 anon GET /v1/general/me/mapping → 401", async () => {

@@ -32,10 +32,14 @@
  *                 shared yang sama (compact 32px, lihat ButtonGroup).
  * - EmptyState  : teks kosong/loading (`muted`) dengan padding konsisten.
  * - Notice      : pesan status inline (`role="status"`).
- * - ToastCard   : kartu toast sukses/error (pola admin-org + workspace).
+ * - ToastCard   : TOAST sukses/error di pojok kanan bawah (bukan kartu
+ *                 inline) — stack maks 3, auto-dismiss (sukses 5 dtk,
+ *                 error 8 dtk), tombol tutup ×. Pemanggil lama cukup
+ *                 `<ToastCard toast={toast} />` (dismiss internal);
+ *                 pemanggil baru memakai `toasts` + `onDismiss`.
  * - DetailField : kotak label/nilai halaman detail (pola batch2-*).
  */
-import type { FormEvent, ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 
 /* ------------------------------ PageHeader ------------------------------- */
 
@@ -253,21 +257,93 @@ export function Notice({ children }: { children: ReactNode }) {
   );
 }
 
-export type HseToast = { kind: "success" | "error"; text: string } | null;
+export type HseToastItem = {
+  id?: string | number;
+  kind: "success" | "error";
+  text: string;
+};
+export type HseToast = HseToastItem | null;
 
-export function ToastCard({ toast }: { toast: HseToast }) {
-  if (!toast) return null;
+/** Toast ditumpuk maks 3 (paling baru menang); sisanya dibuang dari tumpukan. */
+export const HSE_TOAST_MAX = 3;
+const TOAST_TIMEOUT_MS: Record<HseToastItem["kind"], number> = {
+  success: 5_000,
+  error: 8_000,
+};
+
+function HseToastItemView({
+  item,
+  onDismiss,
+}: {
+  item: HseToastItem;
+  onDismiss: (item: HseToastItem) => void;
+}) {
+  const onDismissRef = useRef(onDismiss);
+  onDismissRef.current = onDismiss;
+  useEffect(() => {
+    const timer = window.setTimeout(
+      () => onDismissRef.current(item),
+      TOAST_TIMEOUT_MS[item.kind],
+    );
+    return () => window.clearTimeout(timer);
+    // Timer per item: hanya dibuat sekali saat item pertama tampil.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   return (
-    <div className="card" role={toast.kind === "error" ? "alert" : "status"}>
-      <p
-        className={
-          toast.kind === "error"
-            ? "text-sm font-medium text-red-700 dark:text-red-300"
-            : "text-sm font-medium text-teal-700 dark:text-teal-300"
-        }
+    <div
+      className={`hse-toast hse-toast-${item.kind}`}
+      role={item.kind === "error" ? "alert" : "status"}
+    >
+      <p className={`hse-toast-text hse-toast-text-${item.kind}`}>{item.text}</p>
+      <button
+        type="button"
+        className="hse-toast-close"
+        aria-label="Tutup notifikasi"
+        onClick={() => onDismissRef.current(item)}
       >
-        {toast.text}
-      </p>
+        ×
+      </button>
+    </div>
+  );
+}
+
+/**
+ * Toast pojok kanan bawah (fixed, `hse-toast-stack` di styles.css, z-index
+ * di atas modal) — bukan kartu inline di aliran halaman, jadi tidak
+ * menggeser layout dan tidak menutupi tombol halaman (bisa ditutup ×,
+ * auto-dismiss). API lama `{ toast }` tetap jalan: tanpa `onDismiss`,
+ * penutupan dikelola internal komponen ini (referensi objek toast), jadi
+ * pemanggil Karyawan/workspace tidak berubah. Pemanggil baru memakai
+ * `toasts` (array maks 3) + `onDismiss` untuk mengendalikan tumpukan.
+ */
+export function ToastCard({
+  toast,
+  toasts,
+  onDismiss,
+}: {
+  toast?: HseToast;
+  toasts?: HseToastItem[];
+  onDismiss?: (item: HseToastItem) => void;
+}) {
+  const [dismissedItem, setDismissedItem] = useState<HseToastItem | null>(null);
+  const list = toasts ?? (toast ? [toast] : []);
+  const visible = list
+    .slice(-HSE_TOAST_MAX)
+    .filter((item) => onDismiss || item !== dismissedItem);
+  if (visible.length === 0) return null;
+  const dismiss = (item: HseToastItem) => {
+    if (onDismiss) onDismiss(item);
+    else setDismissedItem(item);
+  };
+  return (
+    <div className="hse-toast-stack">
+      {visible.map((item, index) => (
+        <HseToastItemView
+          key={item.id ?? `${item.kind}:${item.text}:${index}`}
+          item={item}
+          onDismiss={dismiss}
+        />
+      ))}
     </div>
   );
 }

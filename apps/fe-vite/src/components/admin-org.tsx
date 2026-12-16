@@ -17,7 +17,7 @@
  * status (401 → login, 403 → /403) dan menampilkan pesan server.
  * NOL dependency baru; NOL inline style (className pola workspace.tsx).
  */
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { apiFetch } from "../lib/api";
 import { fetchGeneralMe } from "../lib/auth";
 import {
@@ -31,6 +31,7 @@ import {
   StatusBadge,
   ToastCard,
   toneForStatus,
+  type HseToastItem,
 } from "./ui/shared";
 
 type Toast = { kind: "success" | "error"; text: string } | null;
@@ -428,9 +429,22 @@ function MemberRow({
 }
 
 export function OrganizationPage() {
-  const [toast, setToast] = useState<Toast>(null);
+  // Toast pojok (shared ToastCard): tumpukan maks 3, terbaru menang.
+  const [toasts, setToasts] = useState<HseToastItem[]>([]);
+  const toastIdRef = useRef(0);
   const notify = useCallback((kind: "success" | "error", text: string) => {
-    setToast({ kind, text });
+    toastIdRef.current += 1;
+    const id = `org-toast-${toastIdRef.current}`;
+    setToasts((prev) => [...prev, { id, kind, text }].slice(-3));
+  }, []);
+  const dismissToast = useCallback((item: HseToastItem) => {
+    setToasts((prev) =>
+      prev.filter(
+        (toast) =>
+          (toast.id ?? `${toast.kind}:${toast.text}`) !==
+          (item.id ?? `${item.kind}:${item.text}`),
+      ),
+    );
   }, []);
 
   const [tenants, setTenants] = useState<Tenant[] | null>(null);
@@ -448,8 +462,11 @@ export function OrganizationPage() {
   const [editName, setEditName] = useState("");
   const [editStatus, setEditStatus] = useState("active");
 
-  // Modal tambah anggota.
+  // Modal tambah anggota (state tombol, pola hse-modal existing).
   const [addOpen, setAddOpen] = useState(false);
+  const addTitleId = useId();
+  const addTriggerRef = useRef<HTMLButtonElement>(null);
+  const addDialogRef = useRef<HTMLDivElement>(null);
   const [candidates, setCandidates] = useState<Employee[] | null>(null);
   const [candidatesError, setCandidatesError] = useState<string | null>(null);
   const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
@@ -558,6 +575,78 @@ export function OrganizationPage() {
     [notify, tenant?.id],
   );
 
+  const closeAddModal = useCallback(() => {
+    if (busy) return;
+    setAddOpen(false);
+    setCandidates(null);
+    setCandidatesError(null);
+    setSelectedUserId(null);
+  }, [busy]);
+  const closeAddRef = useRef(closeAddModal);
+  closeAddRef.current = closeAddModal;
+
+  // Modal tambah anggota: fokus awal ke elemen pertama (dropdown karyawan),
+  // trap Tab, Esc + klik backdrop = tutup (state lokal, URL tidak berubah),
+  // scroll lock body, fokus kembali ke tombol pemicu saat tutup. Pola sama
+  // dengan hse-create-modal; isi form tetap milik halaman ini.
+  useEffect(() => {
+    if (!addOpen) return;
+    const previouslyFocused = document.activeElement as HTMLElement | null;
+    document.body.classList.add("hse-modal-open");
+    const focusableItems = () =>
+      Array.from(
+        addDialogRef.current?.querySelectorAll<HTMLElement>(
+          [
+            "button:not([disabled])",
+            "[href]",
+            "input:not([disabled])",
+            "select:not([disabled])",
+            "textarea:not([disabled])",
+            '[tabindex]:not([tabindex="-1"])',
+          ].join(", "),
+        ) ?? [],
+      );
+    const items = focusableItems();
+    const initial =
+      items.find(
+        (el) =>
+          el instanceof HTMLSelectElement ||
+          el instanceof HTMLInputElement ||
+          el instanceof HTMLTextAreaElement,
+      ) ?? items[0];
+    initial?.focus();
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        closeAddRef.current();
+        return;
+      }
+      if (event.key !== "Tab") return;
+      const visible = focusableItems();
+      if (visible.length === 0) return;
+      const first = visible[0];
+      const last = visible[visible.length - 1];
+      if (!first || !last) return;
+      const active = document.activeElement;
+      const outside = !addDialogRef.current?.contains(active);
+      if (event.shiftKey && (active === first || outside)) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && (active === last || outside)) {
+        event.preventDefault();
+        first.focus();
+      }
+    }
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("keydown", handleKeyDown);
+      document.body.classList.remove("hse-modal-open");
+      (addTriggerRef.current ?? previouslyFocused)?.focus?.();
+    };
+    // tenant?.id: jalur ?userId= membuka modal sebelum tenant termuat;
+    // efek jalan lagi saat dialog benar-benar ter-render.
+  }, [addOpen, tenant?.id]);
+
   // Tautan "Lihat di Organisasi" dari Karyawan: buka modal dengan user terpilih.
   useEffect(() => {
     const param = new URLSearchParams(window.location.search).get("userId");
@@ -584,7 +673,7 @@ export function OrganizationPage() {
       return;
     }
     setBusy(true);
-    setToast(null);
+    setToasts([]);
     const result = await apiFetch("/admin/tenants", {
       method: "POST",
       body: JSON.stringify({ name, slug, addSelf: createAddSelf }),
@@ -615,7 +704,7 @@ export function OrganizationPage() {
       return;
     }
     setBusy(true);
-    setToast(null);
+    setToasts([]);
     const result = await apiFetch(`/admin/tenants/${tenant.id}`, {
       method: "PATCH",
       body: JSON.stringify(body),
@@ -637,7 +726,7 @@ export function OrganizationPage() {
       return;
     }
     setBusy(true);
-    setToast(null);
+    setToasts([]);
     const result = await apiFetch(`/admin/tenants/${tenant.id}/members`, {
       method: "POST",
       body: JSON.stringify({ userId: selectedUserId, status: addStatus }),
@@ -659,7 +748,7 @@ export function OrganizationPage() {
   async function addSelfAsMember() {
     if (!tenant || !meId) return;
     setBusy(true);
-    setToast(null);
+    setToasts([]);
     const result = await apiFetch(`/admin/tenants/${tenant.id}/members`, {
       method: "POST",
       body: JSON.stringify({ userId: meId, status: "active" }),
@@ -677,7 +766,7 @@ export function OrganizationPage() {
   async function patchMemberStatus(member: Member, status: string) {
     if (!tenant) return;
     setBusy(true);
-    setToast(null);
+    setToasts([]);
     const result = await apiFetch(
       `/admin/tenants/${tenant.id}/members/${member.tenantUserId}`,
       { method: "PATCH", body: JSON.stringify({ status }) },
@@ -703,7 +792,7 @@ export function OrganizationPage() {
       return;
     }
     setBusy(true);
-    setToast(null);
+    setToasts([]);
     const result = await apiFetch(
       `/admin/tenants/${tenant.id}/members/${member.tenantUserId}`,
       { method: "DELETE" },
@@ -730,7 +819,7 @@ export function OrganizationPage() {
     <div className="mx-auto max-w-4xl space-y-4">
       <PageHeader title="Organisasi" description="Kelola organisasi Nathara dan anggotanya." />
 
-      <ToastCard toast={toast} />
+      <ToastCard toasts={toasts} onDismiss={dismissToast} />
 
       {tenants === null || (tenant && members === null) ? (
         <section className="card">
@@ -859,7 +948,7 @@ export function OrganizationPage() {
                   className="btn"
                   disabled={busy}
                   onClick={() => {
-                    setToast(null);
+                    setToasts([]);
                     void loadAll();
                   }}
                 >
@@ -887,17 +976,11 @@ export function OrganizationPage() {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="font-semibold">Anggota</h2>
               <button
+                ref={addTriggerRef}
                 type="button"
                 className="btn"
                 disabled={busy}
                 onClick={() => {
-                  if (addOpen) {
-                    setAddOpen(false);
-                    setCandidates(null);
-                    setCandidatesError(null);
-                    setSelectedUserId(null);
-                    return;
-                  }
                   setAddOpen(true);
                   setSelectedUserId(null);
                   void loadCandidates();
@@ -906,108 +989,6 @@ export function OrganizationPage() {
                 Tambah anggota
               </button>
             </div>
-
-            {addOpen && (
-              <form className="space-y-3 border-t pt-3" onSubmit={(e) => void submitAddMember(e)}>
-                <h3 className="font-medium">Tambah anggota dari Karyawan</h3>
-                <FormField label="Karyawan *" grow>
-                  <select
-                    className={inputClass}
-                    value={selectedUserId ?? ""}
-                    disabled={busy || candidates === null || candidates.length === 0}
-                    required
-                    onChange={(e) => setSelectedUserId(e.target.value || null)}
-                  >
-                    <option value="" disabled>
-                      {candidates === null
-                        ? "Memuat karyawan…"
-                        : candidatesError
-                          ? "Gagal memuat karyawan"
-                          : candidates.length === 0
-                            ? "Tidak ada karyawan"
-                            : "Pilih karyawan"}
-                    </option>
-                    {(candidates ?? []).map((candidate) => {
-                      const inThisTenant = candidate.membership
-                        ? !tenant || candidate.membership.tenantId === tenant.id
-                        : false;
-                      const alreadyMember = Boolean(
-                        candidate.membership && !candidate.membership.removedAt && inThisTenant,
-                      );
-                      const removedMember = Boolean(
-                        candidate.membership?.removedAt && inThisTenant,
-                      );
-                      const suffix = alreadyMember
-                        ? " (Sudah anggota)"
-                        : removedMember
-                          ? " (Dikeluarkan)"
-                          : "";
-                      return (
-                        <option
-                          key={candidate.userId}
-                          value={candidate.userId}
-                          disabled={alreadyMember || removedMember}
-                        >
-                          {`${str(candidate.name)} — ${str(candidate.email)}${suffix}`}
-                        </option>
-                      );
-                    })}
-                  </select>
-                </FormField>
-
-                {candidates === null ? (
-                  <EmptyState>Memuat daftar karyawan…</EmptyState>
-                ) : candidatesError ? (
-                  <div className="space-y-2">
-                    <p role="alert" className="text-sm font-medium text-red-700 dark:text-red-300">
-                      {candidatesError}
-                    </p>
-                    <button
-                      type="button"
-                      className="btn"
-                      disabled={busy}
-                      onClick={() => void loadCandidates()}
-                    >
-                      Coba lagi
-                    </button>
-                  </div>
-                ) : candidates.length === 0 ? (
-                  <EmptyState>
-                    Belum ada karyawan. Karyawan muncul setelah pengguna masuk lewat SSO.
-                  </EmptyState>
-                ) : selectedCandidate ? (
-                  <p className="flex flex-wrap items-center gap-2 text-sm">
-                    <span className="font-medium">{str(selectedCandidate.name)}</span>
-                    <span>{str(selectedCandidate.email)}</span>
-                    <MembershipBadge derived={derivedLabel(selectedCandidate.membership)} />
-                    {selectedCandidate.membership && !selectedCandidate.membership.removedAt && (
-                      <span className="muted">Sudah anggota</span>
-                    )}
-                  </p>
-                ) : null}
-
-                <FormField
-                  label="Status keanggotaan"
-                  hint={
-                    addStatus === "invited"
-                      ? "Diundang tidak otomatis aktif saat pengguna masuk — aktifkan secara manual dari daftar anggota bila sudah siap."
-                      : undefined
-                  }
-                >
-                  <select
-                    className={inputClass}
-                    value={addStatus}
-                    onChange={(e) => setAddStatus(e.target.value)}
-                  >
-                    <option value="active">Aktif</option>
-                    <option value="invited">Diundang</option>
-                  </select>
-                </FormField>
-                <button type="submit" className="btn" disabled={busy || !selectedUserId}>
-                  {busy ? "Menambah…" : "Tambahkan anggota"}
-                </button>
-              </form>
-            )}
 
             {!members || members.length === 0 ? (
               <EmptyState>Belum ada anggota. Tambahkan dari daftar Karyawan.</EmptyState>
@@ -1033,6 +1014,155 @@ export function OrganizationPage() {
               </DataTable>
             )}
           </section>
+          {addOpen && (
+            <div
+              className="hse-modal-backdrop"
+              onClick={(event) => {
+                if (event.target === event.currentTarget) closeAddModal();
+              }}
+            >
+              <div
+                ref={addDialogRef}
+                className="hse-modal-dialog"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby={addTitleId}
+              >
+                <header className="hse-modal-header">
+                  <h2 id={addTitleId} className="hse-modal-title">
+                    Tambah anggota dari Karyawan
+                  </h2>
+                  <button
+                    type="button"
+                    className="hse-modal-close"
+                    aria-label="Tutup"
+                    disabled={busy}
+                    onClick={closeAddModal}
+                  >
+                    ×
+                  </button>
+                </header>
+                <form className="hse-modal-form" onSubmit={(e) => void submitAddMember(e)}>
+                  <div className="hse-modal-body">
+                    <div className="space-y-3">
+                      <FormField label="Karyawan *" grow>
+                        <select
+                          className={inputClass}
+                          value={selectedUserId ?? ""}
+                          disabled={busy || candidates === null || candidates.length === 0}
+                          required
+                          onChange={(e) => setSelectedUserId(e.target.value || null)}
+                        >
+                          <option value="" disabled>
+                            {candidates === null
+                              ? "Memuat karyawan…"
+                              : candidatesError
+                                ? "Gagal memuat karyawan"
+                                : candidates.length === 0
+                                  ? "Tidak ada karyawan"
+                                  : "Pilih karyawan"}
+                          </option>
+                          {(candidates ?? []).map((candidate) => {
+                            const inThisTenant = candidate.membership
+                              ? !tenant || candidate.membership.tenantId === tenant.id
+                              : false;
+                            const alreadyMember = Boolean(
+                              candidate.membership && !candidate.membership.removedAt && inThisTenant,
+                            );
+                            const removedMember = Boolean(
+                              candidate.membership?.removedAt && inThisTenant,
+                            );
+                            const suffix = alreadyMember
+                              ? " (Sudah anggota)"
+                              : removedMember
+                                ? " (Dikeluarkan)"
+                                : "";
+                            return (
+                              <option
+                                key={candidate.userId}
+                                value={candidate.userId}
+                                disabled={alreadyMember || removedMember}
+                              >
+                                {`${str(candidate.name)} — ${str(candidate.email)}${suffix}`}
+                              </option>
+                            );
+                          })}
+                        </select>
+                      </FormField>
+
+                      {candidates === null ? (
+                        <EmptyState>Memuat daftar karyawan…</EmptyState>
+                      ) : candidatesError ? (
+                        <div className="space-y-2">
+                          <p role="alert" className="text-sm font-medium text-red-700 dark:text-red-300">
+                            {candidatesError}
+                          </p>
+                          <button
+                            type="button"
+                            className="btn"
+                            disabled={busy}
+                            onClick={() => void loadCandidates()}
+                          >
+                            Coba lagi
+                          </button>
+                        </div>
+                      ) : candidates.length === 0 ? (
+                        <EmptyState>
+                          Belum ada karyawan. Karyawan muncul setelah pengguna masuk lewat SSO.
+                        </EmptyState>
+                      ) : selectedCandidate ? (
+                        <p className="flex flex-wrap items-center gap-2 text-sm">
+                          <span className="font-medium">{str(selectedCandidate.name)}</span>
+                          <span>{str(selectedCandidate.email)}</span>
+                          <MembershipBadge derived={derivedLabel(selectedCandidate.membership)} />
+                          {selectedCandidate.membership && !selectedCandidate.membership.removedAt && (
+                            <span className="muted">Sudah anggota</span>
+                          )}
+                        </p>
+                      ) : null}
+
+                      <FormField
+                        label="Status keanggotaan"
+                        hint={
+                          addStatus === "invited"
+                            ? "Diundang tidak otomatis aktif saat pengguna masuk — aktifkan secara manual dari daftar anggota bila sudah siap."
+                            : undefined
+                        }
+                      >
+                        <select
+                          className={inputClass}
+                          value={addStatus}
+                          onChange={(e) => setAddStatus(e.target.value)}
+                        >
+                          <option value="active">Aktif</option>
+                          <option value="invited">Diundang</option>
+                        </select>
+                      </FormField>
+                    </div>
+                  </div>
+                  <footer className="hse-modal-footer">
+                    <div className="hse-modal-actions">
+                      <button
+                        type="button"
+                        className="btn hse-modal-btn-cancel"
+                        disabled={busy}
+                        onClick={closeAddModal}
+                      >
+                        Batal
+                      </button>
+                      <button
+                        type="submit"
+                        className="btn hse-modal-btn-save"
+                        disabled={busy || !selectedUserId}
+                      >
+                        {busy ? "Menambah…" : "Tambahkan anggota"}
+                      </button>
+                    </div>
+                  </footer>
+                </form>
+              </div>
+            </div>
+          )}
         </>
       )}
     </div>

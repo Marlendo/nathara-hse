@@ -1462,6 +1462,69 @@ body.hse-modal-open {
 .hse-toast-text-error { color: var(--hse-dang); }
 .hse-toast-text-success { color: var(--hse-brand-strong); }
 
+/* Toast pojok kanan bawah (shared.tsx ToastCard): fixed di luar aliran
+ * halaman supaya tidak menggeser layout / menutupi tombol halaman,
+ * stack maks 3 (dibatasi komponen), container pointer-events none agar
+ * area kosong tetap bisa diklik. z-index 1100 > modal (1000) supaya
+ * toast error saat modal terbuka tetap terlihat. */
+.hse-toast-stack {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 1100;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(360px, calc(100vw - 32px));
+  pointer-events: none;
+}
+.hse-toast {
+  pointer-events: auto;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 12px 14px;
+  background: var(--hse-panel);
+  border: 1px solid var(--hse-line);
+  border-left: 4px solid var(--hse-brand);
+  border-radius: 12px;
+  box-shadow: 0 16px 40px rgb(15 23 42 / 0.18);
+}
+.hse-toast-error { border-left-color: var(--hse-dang); }
+.hse-toast-text {
+  margin: 0;
+  flex: 1;
+  min-width: 0;
+  font-size: 14px;
+  line-height: 1.4;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.hse-toast-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 28px;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--hse-ink-3);
+  font-size: 1.25rem;
+  line-height: 1;
+  cursor: pointer;
+}
+.hse-toast-close:hover { background: var(--hse-brand-t); color: var(--hse-ink); }
+.hse-toast-close:focus-visible {
+  outline: 2px solid var(--hse-brand);
+  outline-offset: 2px;
+}
+@media (max-width: 640px) {
+  .hse-toast-stack { right: 12px; bottom: 12px; width: min(360px, calc(100vw - 24px)); }
+}
+
 .hse-detail-grid { display: grid; gap: 12px; }
 @media (min-width: 768px) { .hse-detail-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 .hse-detail-field {

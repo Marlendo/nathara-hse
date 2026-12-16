@@ -18,6 +18,7 @@ import type { ReactNode } from "react";
 import { DetailExport, ListExport } from "./batch2-b26";
 import { ModulePage } from "./batch2-b25";
 import { initials, useHseViewerContext } from "./pages";
+import { Notice, PageHeader } from "./ui/shared";
 
 type Nav = { label: string; href: string };
 type Page = () => ReactNode;
@@ -58,7 +59,7 @@ function AiDisabled(): ReactNode {
 }
 
 function ClosedNotice({ children }: { children: ReactNode }): ReactNode {
-  return <p role="status" className="muted">{children}</p>;
+  return <Notice>{children}</Notice>;
 }
 
 const info = (
@@ -197,7 +198,7 @@ function AccountCard(): ReactNode {
   const admin = viewer.isAdmin === true;
   return (
     <section className="card space-y-4">
-      <h1>Akun</h1>
+      <PageHeader title="Akun" />
       <div className="hse-account-card">
         <span className="hse-account-avatar">{initials(viewer.name, viewer.email)}</span>
         <div className="min-w-0">

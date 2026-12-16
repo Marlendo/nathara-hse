@@ -9,6 +9,7 @@ import { Link, Outlet, useLocation } from "@tanstack/react-router";
 import { fetchGeneralMe } from "../lib/auth";
 import { useIsAdmin } from "../lib/use-is-admin";
 import { runCallback } from "../lib/sso/callback";
+import { PageHeader } from "./ui/shared";
 
 const ACCESS_DENIED = "Akun Anda tidak memiliki akses HSE — hubungi admin.";
 const SSO_UNAVAILABLE =
@@ -220,8 +221,7 @@ export function AppShell() {
 export function PageStub({ title, section }: { title: string; section?: string }) {
   return (
     <section className="card">
-      <h1>{title}</h1>
-      <p className="muted">{section ?? "Nathara HSE"}</p>
+      <PageHeader title={title} description={section ?? "Nathara HSE"} />
     </section>
   );
 }
@@ -372,7 +372,7 @@ export function ForbiddenPage() {
         : null;
   return (
     <div className="page">
-      <div className="card">
+      <div className="card space-y-3">
         <h1>No access</h1>
         <p>{identityCopy ?? ACCESS_DENIED}</p>
         <a className="btn" href="/login">
@@ -390,7 +390,7 @@ export function NoAccessPage() {
 export function MaintenancePage() {
   return (
     <div className="page">
-      <div className="card">
+      <div className="card space-y-3">
         <h1>Maintenance</h1>
         <p>Layanan SSO sedang tidak tersedia. Silakan coba lagi nanti.</p>
         <a className="btn" href="/login">

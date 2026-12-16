@@ -16,6 +16,7 @@ import { listEntity } from "../lib/data";
 import { DetailExport, ListExport, SpecialExport } from "./batch2-b26";
 import { HseCreateModal } from "./hse-create-modal";
 import { HseSubNavTabs as SubNav } from "./hse-module-tabs";
+import { ButtonGroup, DataTable, DetailField, EmptyState, FilterBar, Notice as SharedNotice, PageHeader, Pagination as SharedPagination, StatusBadge as SharedStatusBadge } from "./ui/shared";
 
 type Row = Record<string, unknown>;
 const EMPTY = "—";
@@ -112,24 +113,16 @@ function setQuery(basePath: string, patch: Record<string, string | undefined>) {
 
 /* ----------------------------- shared UI --------------------------------- */
 function PageHead({ title, description, actions }: { title: string; description?: string; actions?: ReactNode }) {
-  return (
-    <header className="flex flex-wrap items-end justify-between gap-3">
-      <div className="min-w-0">
-        <h1 className="truncate text-2xl font-semibold tracking-tight text-slate-900 dark:text-white">{title}</h1>
-        {description && <p className="muted">{description}</p>}
-      </div>
-      {actions}
-    </header>
-  );
+  return <PageHeader title={title} description={description} actions={actions} />;
 }
 
 function StatusBadge({ value }: { value: unknown }) {
   if (!value) return null;
-  return <span className="ml-2 rounded bg-slate-100 px-2 py-0.5 text-xs dark:bg-slate-800">{str(value)}</span>;
+  return <SharedStatusBadge value={value} />;
 }
 
 function Notice({ children }: { children: ReactNode }) {
-  return <p role="status" className="muted">{children}</p>;
+  return <SharedNotice>{children}</SharedNotice>;
 }
 
 function FilterChips({ basePath, options, active }: { basePath: string; options: readonly string[]; active?: string }) {
@@ -152,61 +145,47 @@ function FilterChips({ basePath, options, active }: { basePath: string; options:
 
 function Pagination({ basePath, page, total }: { basePath: string; page: number; total: number }) {
   return (
-    <div className="flex items-center gap-3 text-sm">
-      <button type="button" className="btn" disabled={page <= 1} onClick={() => setQuery(basePath, { page: String(page - 1) })}>
-        Previous
-      </button>
-      <span className="muted">Page {page} · {total}</span>
-      <button type="button" className="btn" disabled={page * 25 >= total} onClick={() => setQuery(basePath, { page: String(page + 1) })}>
-        Next
-      </button>
-    </div>
+    <SharedPagination
+      pageLabel={`Page ${page} · ${total}`}
+      prevLabel="Previous"
+      nextLabel="Next"
+      prevDisabled={page <= 1}
+      nextDisabled={page * 25 >= total}
+      onPrev={() => setQuery(basePath, { page: String(page - 1) })}
+      onNext={() => setQuery(basePath, { page: String(page + 1) })}
+    />
   );
 }
 
 type Column = { key: string; label: string; link?: boolean };
 
 function RecordTable({ rows, basePath, columns }: { rows: Row[]; basePath: string; columns: Column[] }) {
-  if (rows.length === 0) return <p className="muted">Tidak ada data.</p>;
+  if (rows.length === 0) return <EmptyState>Tidak ada data.</EmptyState>;
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full text-sm">
-        <thead>
-          <tr className="border-b text-left">
-            {columns.map((column) => <th key={column.key} className="py-2">{column.label}</th>)}
-          </tr>
-        </thead>
-        <tbody className="divide-y">
-          {rows.map((row) => (
-            <tr key={str(row.id, String(Math.random()))}>
-              {columns.map((column) => (
-                <td key={column.key} className="py-2">
-                  {column.link ? (
-                    <Link to={`${basePath}/${str(row.id)}` as never} className="text-teal-700 underline dark:text-teal-300">
-                      {str(row[column.key])}
-                    </Link>
-                  ) : column.key === "status" || column.key === "state" ? (
-                    <StatusBadge value={row[column.key]} />
-                  ) : (
-                    <span className="muted">{str(row[column.key])}</span>
-                  )}
-                </td>
-              ))}
-            </tr>
+    <DataTable columns={columns}>
+      {rows.map((row) => (
+        <tr key={str(row.id, String(Math.random()))}>
+          {columns.map((column) => (
+            <td key={column.key} className={column.key === "email" ? "hse-table-cell-email" : undefined}>
+              {column.link ? (
+                <Link to={`${basePath}/${str(row.id)}` as never} className="text-teal-700 underline dark:text-teal-300">
+                  {str(row[column.key])}
+                </Link>
+              ) : column.key === "status" || column.key === "state" ? (
+                <StatusBadge value={row[column.key]} />
+              ) : (
+                <span className="muted">{str(row[column.key])}</span>
+              )}
+            </td>
           ))}
-        </tbody>
-      </table>
-    </div>
+        </tr>
+      ))}
+    </DataTable>
   );
 }
 
 function Field({ label, value }: { label: string; value: unknown }) {
-  return (
-    <div className="rounded-md border p-3">
-      <div className="text-xs uppercase tracking-wide muted">{label}</div>
-      <div className="mt-1 break-words">{str(value)}</div>
-    </div>
-  );
+  return <DetailField label={label} value={value} />;
 }
 
 /* ------------------------------- list page -------------------------------- */
@@ -279,10 +258,10 @@ function DomainListPage({ spec }: { spec: ListSpec }) {
         />
       )}
       <section className="card space-y-4">
-        <div className="flex flex-wrap items-center gap-3">
+        <FilterBar>
           <input
             type="search"
-            className="rounded-md border px-3 py-2"
+            className="flex-1 rounded-md border px-3 py-2"
             placeholder="Search…"
             aria-label="Search"
             defaultValue={query.q ?? ""}
@@ -291,7 +270,7 @@ function DomainListPage({ spec }: { spec: ListSpec }) {
             }}
           />
           {spec.statuses && <FilterChips basePath={spec.basePath} options={spec.statuses} active={query.status} />}
-        </div>
+        </FilterBar>
         {loading ? <Notice>Memuat…</Notice> : <RecordTable rows={rows} basePath={spec.basePath} columns={spec.columns} />}
         <Pagination basePath={spec.basePath} page={query.page} total={total} />
       </section>
@@ -359,13 +338,13 @@ function DomainDetailPage({
           {workflow && (
             <section className="card space-y-3">
               <h2 className="text-lg font-semibold">Workflow · {str(row[workflow.field])}</h2>
-              <div className="flex flex-wrap gap-2">
+              <ButtonGroup>
                 {workflow.statuses.map((status) => (
                   <button key={status} type="button" className="btn" disabled={busy} onClick={() => void transition(status)}>
                     {status}
                   </button>
                 ))}
-              </div>
+              </ButtonGroup>
               {message && <Notice>{message}</Notice>}
             </section>
           )}

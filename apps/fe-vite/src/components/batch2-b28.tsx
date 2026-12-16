@@ -11,6 +11,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useParams } from "@tanstack/react-router";
 import { apiFetch } from "../lib/api";
+import { EmptyState } from "./ui/shared";
 
 type ViewerState = "loading" | "ready" | "disabled" | "error";
 
@@ -44,9 +45,9 @@ export function WopiViewerPage() {
 
   return (
     <section className="page">
-      <div className="card">
+      <div className="card space-y-3">
         <h1>Editor dokumen</h1>
-        {state === "loading" && <p className="muted">Menyiapkan editor…</p>}
+        {state === "loading" && <EmptyState>Menyiapkan editor…</EmptyState>}
         {state === "disabled" && (
           <p className="muted">
             Editor tidak tersedia untuk Nathara HSE saat ini. Master dokumen tetap dapat
@@ -64,7 +65,7 @@ export function WopiViewerPage() {
         <iframe
           title="Nathara HSE document editor"
           src={viewerUrl}
-          style={{ width: "100%", height: "70vh", border: 0 }}
+          className="hse-wopi-frame"
           allow="clipboard-write"
         />
       )}
@@ -82,7 +83,7 @@ export function FailClosedPage({
 }) {
   return (
     <section className="page">
-      <div className="card">
+      <div className="card space-y-3">
         <h1>{title}</h1>
         <p className="muted">{description}</p>
         <a className="btn" href="/login">

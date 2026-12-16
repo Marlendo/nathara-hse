@@ -7,6 +7,7 @@
  * NOL dependency baru; ink tidak pernah disimpan di browser (hanya memori).
  */
 import { useEffect, useRef, useState } from "react";
+import { ButtonGroup } from "./ui/shared";
 
 type SignaturePadProps = {
   title?: string;
@@ -128,7 +129,7 @@ export function SignaturePad({ title, saving = false, error, onCancel, onSave }:
             {error}
           </p>
         )}
-        <div className="flex flex-wrap justify-end gap-2">
+        <ButtonGroup alignEnd>
           <button type="button" className="btn" disabled={saving || !hasInk} onClick={clear}>
             Bersihkan
           </button>
@@ -143,7 +144,7 @@ export function SignaturePad({ title, saving = false, error, onCancel, onSave }:
           >
             {saving ? "Menyimpan…" : "Simpan tanda tangan"}
           </button>
-        </div>
+        </ButtonGroup>
       </div>
     </div>
   );

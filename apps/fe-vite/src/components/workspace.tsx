@@ -15,6 +15,7 @@ import { Link } from "@tanstack/react-router";
 import { apiFetch } from "../lib/api";
 import { useIsAdmin } from "../lib/use-is-admin";
 import { SignaturePad } from "./signature-pad";
+import { ButtonGroup, EmptyState, FormField, PageHeader, ToastCard } from "./ui/shared";
 
 type Row = Record<string, any>;
 type Toast = { kind: "success" | "error"; text: string } | null;
@@ -109,12 +110,7 @@ function Field({
   label: string;
   children: React.ReactNode;
 }) {
-  return (
-    <label className="block space-y-1 text-sm">
-      <span className="font-medium">{label}</span>
-      {children}
-    </label>
-  );
+  return <FormField label={label}>{children}</FormField>;
 }
 
 const inputClass = "w-full rounded-md border px-3 py-2";
@@ -299,9 +295,9 @@ function IncidentSection({ notify, mapped }: { notify: Notify; mapped: boolean }
       <section className="card space-y-3">
         <h2 className="font-semibold">Insiden saya</h2>
         {!mapped || rows === null ? (
-          <p className="muted">{mapped ? "Memuat…" : "Belum terhubung ke organisasi HSE."}</p>
+          <EmptyState>{mapped ? "Memuat…" : "Belum terhubung ke organisasi HSE."}</EmptyState>
         ) : rows.length === 0 ? (
-          <p className="muted">Belum ada laporan. Gunakan formulir di atas untuk melapor.</p>
+          <EmptyState>Belum ada laporan. Gunakan formulir di atas untuk melapor.</EmptyState>
         ) : (
           <ul className="divide-y">
             {rows.map((row) => (
@@ -370,14 +366,14 @@ function IncidentSection({ notify, mapped }: { notify: Notify; mapped: boolean }
                 <textarea className={inputClass} rows={3} maxLength={5000} value={editDescription}
                   onChange={(e) => setEditDescription(e.target.value)} />
               </Field>
-              <div className="flex flex-wrap gap-2">
+              <ButtonGroup>
                 <button type="button" className="btn" disabled={busy} onClick={() => void saveEdit()}>
                   Simpan perubahan
                 </button>
                 <button type="button" className="btn" disabled={busy} onClick={() => void cancelReport()}>
                   Batalkan laporan
                 </button>
-              </div>
+              </ButtonGroup>
             </div>
           )}
         </section>
@@ -465,9 +461,9 @@ function HiraSection({ notify, mapped }: { notify: Notify; mapped: boolean }) {
       <section className="card space-y-3">
         <h2 className="font-semibold">Penilaian HIRA yang menunggu tanda tangan saya</h2>
         {!mapped || rows === null ? (
-          <p className="muted">{mapped ? "Memuat…" : "Belum terhubung ke organisasi HSE."}</p>
+          <EmptyState>{mapped ? "Memuat…" : "Belum terhubung ke organisasi HSE."}</EmptyState>
         ) : rows.length === 0 ? (
-          <p className="muted">Tidak ada penilaian HIRA yang menunggu tanda tangan Anda.</p>
+          <EmptyState>Tidak ada penilaian HIRA yang menunggu tanda tangan Anda.</EmptyState>
         ) : (
           <ul className="divide-y">
             {rows.map((row) => (
@@ -667,9 +663,9 @@ function CapaSection({ notify, mapped }: { notify: Notify; mapped: boolean }) {
       <section className="card space-y-3">
         <h2 className="font-semibold">Tindakan korektif saya</h2>
         {!mapped || rows === null ? (
-          <p className="muted">{mapped ? "Memuat…" : "Belum terhubung ke organisasi HSE."}</p>
+          <EmptyState>{mapped ? "Memuat…" : "Belum terhubung ke organisasi HSE."}</EmptyState>
         ) : rows.length === 0 ? (
-          <p className="muted">Tidak ada tindakan korektif yang ditugaskan kepada Anda.</p>
+          <EmptyState>Tidak ada tindakan korektif yang ditugaskan kepada Anda.</EmptyState>
         ) : (
           <ul className="divide-y">
             {rows.map((row) => (
@@ -725,7 +721,7 @@ function CapaSection({ notify, mapped }: { notify: Notify; mapped: boolean }) {
                   onChange={(e) => setVerificationNotes(e.target.value)}
                   placeholder="Opsional — ringkasan bukti/perbaikan untuk pemeriksa" />
               </Field>
-              <div className="flex flex-wrap gap-2">
+              <ButtonGroup>
                 <button type="button" className="btn" disabled={busy}
                   onClick={() => void patch({ actionTaken: actionTaken.trim() || null }, "Progres tersimpan.")}>
                   Simpan progres
@@ -741,7 +737,7 @@ function CapaSection({ notify, mapped }: { notify: Notify; mapped: boolean }) {
                   )}>
                   Kirim verifikasi
                 </button>
-              </div>
+              </ButtonGroup>
             </div>
           )}
 
@@ -799,7 +795,7 @@ export function WorkspacePage() {
   if (isAdmin === true) {
     return (
       <div className="mx-auto max-w-4xl space-y-4">
-        <h1 className="text-2xl font-semibold">Ruang kerja saya</h1>
+        <PageHeader title="Ruang kerja saya" />
         <section className="card space-y-3">
           <p>
             Halaman ini khusus pengguna non-admin. Sebagai admin/HSE, gunakan modul
@@ -819,11 +815,10 @@ export function WorkspacePage() {
 
   return (
     <div className="mx-auto max-w-4xl space-y-4">
-      <h1 className="text-2xl font-semibold">Ruang kerja saya</h1>
-      <p className="muted">
-        Lapor insiden, tanda tangan penilaian HIRA, dan kerjakan tindakan korektif
-        yang ditugaskan kepada Anda.
-      </p>
+      <PageHeader
+        title="Ruang kerja saya"
+        description="Lapor insiden, tanda tangan penilaian HIRA, dan kerjakan tindakan korektif yang ditugaskan kepada Anda."
+      />
 
       {mapped === false && mappingStatus === "inactive" && (
         <section className="card space-y-2" role="alert">
@@ -839,15 +834,7 @@ export function WorkspacePage() {
         </section>
       )}
 
-      {toast && (
-        <div className="card" role={toast.kind === "error" ? "alert" : "status"}>
-          <p className={toast.kind === "error"
-            ? "text-sm font-medium text-red-700 dark:text-red-300"
-            : "text-sm font-medium text-teal-700 dark:text-teal-300"}>
-            {toast.text}
-          </p>
-        </div>
-      )}
+      <ToastCard toast={toast} />
 
       <div className="flex flex-wrap gap-2" role="tablist" aria-label="Ruang kerja saya">
         {tabs.map((item) => (
@@ -870,7 +857,7 @@ export function WorkspacePage() {
       )}
       {mapped !== null && tab === "hira" && <HiraSection notify={notify} mapped={mapped} />}
       {mapped !== null && tab === "capa" && <CapaSection notify={notify} mapped={mapped} />}
-      {mapped === null && <p className="muted">Memuat…</p>}
+      {mapped === null && <EmptyState>Memuat…</EmptyState>}
     </div>
   );
 }

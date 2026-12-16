@@ -1025,7 +1025,7 @@ export function SearchPage() {
 
   return (
     <div className="space-y-5">
-      <div className="card">
+      <div className="card space-y-3">
         <h1 className="text-2xl font-semibold tracking-tight">Cari</h1>
         <input
           type="search"

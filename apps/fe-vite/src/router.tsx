@@ -311,7 +311,7 @@ const rootRoute = createRootRoute({
   component: () => <Outlet />,
   notFoundComponent: () => (
     <section className="page">
-      <div className="card">
+      <div className="card space-y-3">
         <h1>Halaman tidak ditemukan</h1>
         <p className="muted">Periksa alamat, atau kembali ke Nathara HSE.</p>
       </div>

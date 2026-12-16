@@ -20,6 +20,18 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { apiFetch } from "../lib/api";
 import { fetchGeneralMe } from "../lib/auth";
+import {
+  ButtonGroup,
+  DataTable,
+  EmptyState,
+  FilterBar,
+  FormField,
+  PageHeader,
+  Pagination as SharedPagination,
+  StatusBadge,
+  ToastCard,
+  toneForStatus,
+} from "./ui/shared";
 
 type Toast = { kind: "success" | "error"; text: string } | null;
 
@@ -84,14 +96,6 @@ const STATUS_LABEL: Record<string, string> = {
   none: "Belum anggota",
 };
 
-const STATUS_TONE: Record<string, string> = {
-  active: "ok",
-  invited: "wait",
-  suspended: "hold",
-  removed: "closed",
-  none: "hold",
-};
-
 const TENANT_STATUS_LABEL: Record<string, string> = {
   active: "Aktif",
   suspended: "Ditangguhkan",
@@ -120,11 +124,11 @@ function derivedLabel(membership: Membership | Member | null | undefined): strin
   return membership.status || "none";
 }
 
-function StatusBadge({ derived }: { derived: string }) {
+function MembershipBadge({ derived }: { derived: string }) {
   return (
-    <span className="hse-badge" data-tone={STATUS_TONE[derived] ?? "hold"}>
+    <StatusBadge value={derived} tone={toneForStatus(derived)}>
       {STATUS_LABEL[derived] ?? derived}
-    </span>
+    </StatusBadge>
   );
 }
 
@@ -161,23 +165,6 @@ function redirectByStatus(status: number): boolean {
     return true;
   }
   return false;
-}
-
-function ToastCard({ toast }: { toast: Toast }) {
-  if (!toast) return null;
-  return (
-    <div className="card" role={toast.kind === "error" ? "alert" : "status"}>
-      <p
-        className={
-          toast.kind === "error"
-            ? "text-sm font-medium text-red-700 dark:text-red-300"
-            : "text-sm font-medium text-teal-700 dark:text-teal-300"
-        }
-      >
-        {toast.text}
-      </p>
-    </div>
-  );
 }
 
 /**
@@ -259,19 +246,16 @@ export function EmployeesPage() {
 
   return (
     <div className="mx-auto max-w-4xl space-y-4">
-      <h1 className="text-2xl font-semibold">Karyawan</h1>
-      <p className="muted">
-        Akun yang sudah masuk lewat SSO Nathara. HSE hanya menampilkan akun yang
-        sudah masuk — pengaturan akun (nama, email, kata sandi, MFA) dilakukan di
-        Nathara SSO.
-      </p>
+      <PageHeader
+        title="Karyawan"
+        description="Akun yang sudah masuk lewat SSO Nathara. HSE hanya menampilkan akun yang sudah masuk — pengaturan akun (nama, email, kata sandi, MFA) dilakukan di Nathara SSO."
+      />
 
       <ToastCard toast={toast} />
 
       <section className="card space-y-3">
-        <form className="flex flex-wrap items-end gap-2" onSubmit={applySearch}>
-          <label className="block flex-1 space-y-1 text-sm">
-            <span className="font-medium">Cari nama/email</span>
+        <FilterBar onSubmit={applySearch}>
+          <FormField label="Cari nama/email" grow>
             <input
               type="search"
               className={inputClass}
@@ -280,9 +264,8 @@ export function EmployeesPage() {
               onChange={(e) => setQInput(e.target.value)}
               placeholder="Ketik lalu Enter"
             />
-          </label>
-          <label className="block space-y-1 text-sm">
-            <span className="font-medium">Status keanggotaan</span>
+          </FormField>
+          <FormField label="Status keanggotaan">
             <select
               className={inputClass}
               value={statusInput}
@@ -294,24 +277,26 @@ export function EmployeesPage() {
                 </option>
               ))}
             </select>
-          </label>
-          <button type="submit" className="btn">
-            Cari
-          </button>
-          <button
-            type="button"
-            className="btn"
-            onClick={() => {
-              setToast(null);
-              void reload();
-            }}
-          >
-            Muat ulang
-          </button>
-        </form>
+          </FormField>
+          <ButtonGroup>
+            <button type="submit" className="btn">
+              Cari
+            </button>
+            <button
+              type="button"
+              className="btn"
+              onClick={() => {
+                setToast(null);
+                void reload();
+              }}
+            >
+              Muat ulang
+            </button>
+          </ButtonGroup>
+        </FilterBar>
 
         {rows === null ? (
-          <p className="muted">Memuat…</p>
+          <EmptyState>Memuat…</EmptyState>
         ) : pageError ? (
           <div className="space-y-2">
             <p role="alert" className="text-sm font-medium text-red-700 dark:text-red-300">
@@ -322,74 +307,53 @@ export function EmployeesPage() {
             </button>
           </div>
         ) : rows.length === 0 ? (
-          <p className="muted">
+          <EmptyState>
             Belum ada akun. Daftar muncul otomatis setelah pengguna masuk lewat
             SSO Nathara.
-          </p>
+          </EmptyState>
         ) : (
           <>
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
-                <thead>
-                  <tr>
-                    <th className="py-2 pr-3">Nama</th>
-                    <th className="py-2 pr-3">Email</th>
-                    <th className="py-2 pr-3">Status keanggotaan</th>
-                    <th className="py-2 pr-3">Organisasi</th>
-                    <th className="py-2 pr-3">Bergabung</th>
-                    <th className="py-2 pr-3">Pertama masuk</th>
-                    <th className="py-2 pr-3">Aksi</th>
+            <DataTable
+              columns={[
+                { key: "name", label: "Nama" },
+                { key: "email", label: "Email" },
+                { key: "membership", label: "Status keanggotaan" },
+                { key: "tenant", label: "Organisasi" },
+                { key: "joined", label: "Bergabung" },
+                { key: "firstSeen", label: "Pertama masuk" },
+                { key: "action", label: "Aksi" },
+              ]}
+            >
+              {rows.map((employee) => {
+                const derived = derivedLabel(employee.membership);
+                return (
+                  <tr key={employee.userId}>
+                    <td className="font-medium">{str(employee.name)}</td>
+                    <td className="hse-table-cell-email">{str(employee.email)}</td>
+                    <td>
+                      <MembershipBadge derived={derived} />
+                    </td>
+                    <td>{str(employee.membership?.tenantName)}</td>
+                    <td>{dateLabel(employee.membership?.joinedAt)}</td>
+                    <td>{dateLabel(employee.firstSeenAt)}</td>
+                    <td>
+                      <a
+                        href={`/admin/organization?userId=${encodeURIComponent(employee.userId)}`}
+                      >
+                        Lihat di Organisasi
+                      </a>
+                    </td>
                   </tr>
-                </thead>
-                <tbody>
-                  {rows.map((employee) => {
-                    const derived = derivedLabel(employee.membership);
-                    return (
-                      <tr key={employee.userId} className="border-t">
-                        <td className="py-2 pr-3 font-medium">{str(employee.name)}</td>
-                        <td className="py-2 pr-3">{str(employee.email)}</td>
-                        <td className="py-2 pr-3">
-                          <StatusBadge derived={derived} />
-                        </td>
-                        <td className="py-2 pr-3">
-                          {str(employee.membership?.tenantName)}
-                        </td>
-                        <td className="py-2 pr-3">{dateLabel(employee.membership?.joinedAt)}</td>
-                        <td className="py-2 pr-3">{dateLabel(employee.firstSeenAt)}</td>
-                        <td className="py-2 pr-3">
-                          <a
-                            href={`/admin/organization?userId=${encodeURIComponent(employee.userId)}`}
-                          >
-                            Lihat di Organisasi
-                          </a>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                className="btn"
-                disabled={offset <= 0}
-                onClick={() => setOffset((value) => Math.max(0, value - PAGE_SIZE))}
-              >
-                Sebelumnya
-              </button>
-              <span className="text-sm muted">
-                {total === 0 ? "0" : `${offset + 1}–${Math.min(offset + PAGE_SIZE, total)} dari ${total}`}
-              </span>
-              <button
-                type="button"
-                className="btn"
-                disabled={offset + PAGE_SIZE >= total}
-                onClick={() => setOffset((value) => value + PAGE_SIZE)}
-              >
-                Berikutnya
-              </button>
-            </div>
+                );
+              })}
+            </DataTable>
+            <SharedPagination
+              pageLabel={total === 0 ? "0" : `${offset + 1}–${Math.min(offset + PAGE_SIZE, total)} dari ${total}`}
+              prevDisabled={offset <= 0}
+              nextDisabled={offset + PAGE_SIZE >= total}
+              onPrev={() => setOffset((value) => Math.max(0, value - PAGE_SIZE))}
+              onNext={() => setOffset((value) => value + PAGE_SIZE)}
+            />
           </>
         )}
       </section>
@@ -418,18 +382,18 @@ function MemberRow({
   const [status, setStatus] = useState(removed ? "active" : member.status);
   const derived = memberRowStatus(member);
   return (
-    <tr className="border-t">
-      <td className="py-2 pr-3 font-medium">{str(member.name)}</td>
-      <td className="py-2 pr-3">{str(member.email)}</td>
-      <td className="py-2 pr-3">
-        <StatusBadge derived={derived} />
+    <tr>
+      <td className="font-medium">{str(member.name)}</td>
+      <td className="hse-table-cell-email">{str(member.email)}</td>
+      <td>
+        <MembershipBadge derived={derived} />
       </td>
-      <td className="py-2 pr-3">{dateLabel(member.joinedAt)}</td>
-      <td className="py-2 pr-3">
-        <div className="flex flex-wrap items-center gap-2">
+      <td>{dateLabel(member.joinedAt)}</td>
+      <td className="hse-table-cell-actions">
+        <ButtonGroup>
           <select
             aria-label={`Status ${member.name}`}
-            className={inputClass}
+            className="rounded-md border px-3 py-2"
             value={status}
             disabled={busy}
             onChange={(e) => setStatus(e.target.value)}
@@ -457,7 +421,7 @@ function MemberRow({
             </button>
           )}
           {removed && <span className="text-sm muted">Dikeluarkan — aktifkan kembali untuk bergabung lagi.</span>}
-        </div>
+        </ButtonGroup>
       </td>
     </tr>
   );
@@ -739,14 +703,13 @@ export function OrganizationPage() {
 
   return (
     <div className="mx-auto max-w-4xl space-y-4">
-      <h1 className="text-2xl font-semibold">Organisasi</h1>
-      <p className="muted">Kelola organisasi Nathara dan anggotanya.</p>
+      <PageHeader title="Organisasi" description="Kelola organisasi Nathara dan anggotanya." />
 
       <ToastCard toast={toast} />
 
       {tenants === null || (tenant && members === null) ? (
         <section className="card">
-          <p className="muted">Memuat…</p>
+          <EmptyState>Memuat…</EmptyState>
         </section>
       ) : pageError ? (
         <section className="card space-y-2">
@@ -765,8 +728,7 @@ export function OrganizationPage() {
             masuk akan otomatis terhubung ke organisasi ini.
           </p>
           <form className="space-y-3" onSubmit={(e) => void submitCreate(e)}>
-            <label className="block space-y-1 text-sm">
-              <span className="font-medium">Nama organisasi *</span>
+            <FormField label="Nama organisasi *">
               <input
                 className={inputClass}
                 value={createName}
@@ -774,9 +736,11 @@ export function OrganizationPage() {
                 required
                 onChange={(e) => setCreateName(e.target.value)}
               />
-            </label>
-            <label className="block space-y-1 text-sm">
-              <span className="font-medium">Slug *</span>
+            </FormField>
+            <FormField
+              label="Slug *"
+              hint="Huruf kecil, angka, dan tanda hubung. Slug tidak bisa diubah setelah organisasi dibuat."
+            >
               <input
                 className={inputClass}
                 value={createSlug}
@@ -784,11 +748,7 @@ export function OrganizationPage() {
                 required
                 onChange={(e) => setCreateSlug(e.target.value)}
               />
-              <span className="text-xs muted">
-                Huruf kecil, angka, dan tanda hubung. Slug tidak bisa diubah setelah
-                organisasi dibuat.
-              </span>
-            </label>
+            </FormField>
             <label className="flex items-center gap-2 text-sm">
               <input
                 type="checkbox"
@@ -823,9 +783,9 @@ export function OrganizationPage() {
               <div>
                 <dt className="font-medium">Status</dt>
                 <dd>
-                  <span className="hse-badge" data-tone={tenant.status === "active" ? "ok" : "hold"}>
+                  <StatusBadge tone={toneForStatus(tenant.status)}>
                     {TENANT_STATUS_LABEL[tenant.status] ?? tenant.status}
-                  </span>
+                  </StatusBadge>
                 </dd>
               </div>
               <div>
@@ -838,8 +798,7 @@ export function OrganizationPage() {
               </div>
             </dl>
             <form className="space-y-3" onSubmit={(e) => void submitEdit(e)}>
-              <label className="block space-y-1 text-sm">
-                <span className="font-medium">Nama organisasi *</span>
+              <FormField label="Nama organisasi *">
                 <input
                   className={inputClass}
                   value={editName}
@@ -847,8 +806,8 @@ export function OrganizationPage() {
                   required
                   onChange={(e) => setEditName(e.target.value)}
                 />
-              </label>
-              <label className="block space-y-1 text-sm">
+              </FormField>
+              <label className="hse-field">
                 <span className="font-medium">Status organisasi</span>
                 <select
                   className={inputClass}
@@ -865,7 +824,7 @@ export function OrganizationPage() {
                   </span>
                 )}
               </label>
-              <div className="flex flex-wrap gap-2">
+              <ButtonGroup>
                 <button type="submit" className="btn" disabled={busy}>
                   {busy ? "Menyimpan…" : "Simpan perubahan"}
                 </button>
@@ -880,7 +839,7 @@ export function OrganizationPage() {
                 >
                   Muat ulang
                 </button>
-              </div>
+              </ButtonGroup>
             </form>
           </section>
 
@@ -917,9 +876,8 @@ export function OrganizationPage() {
             {addOpen && (
               <form className="space-y-3 border-t pt-3" onSubmit={(e) => void submitAddMember(e)}>
                 <h3 className="font-medium">Tambah anggota dari Karyawan</h3>
-                <div className="flex flex-wrap items-end gap-2">
-                  <label className="block flex-1 space-y-1 text-sm">
-                    <span className="font-medium">Cari nama/email</span>
+                <FilterBar>
+                  <FormField label="Cari nama/email" grow>
                     <input
                       type="search"
                       className={inputClass}
@@ -928,30 +886,32 @@ export function OrganizationPage() {
                       onChange={(e) => setAddQ(e.target.value)}
                       placeholder="Ketik lalu Cari"
                     />
-                  </label>
-                  <button type="button" className="btn" disabled={busy} onClick={() => void searchCandidates()}>
-                    Cari
-                  </button>
-                  <button
-                    type="button"
-                    className="btn"
-                    disabled={busy}
-                    onClick={() => {
-                      setAddOpen(false);
-                      setCandidates(null);
-                      setSelectedUserId(null);
-                    }}
-                  >
-                    Batal
-                  </button>
-                </div>
+                  </FormField>
+                  <ButtonGroup>
+                    <button type="button" className="btn" disabled={busy} onClick={() => void searchCandidates()}>
+                      Cari
+                    </button>
+                    <button
+                      type="button"
+                      className="btn"
+                      disabled={busy}
+                      onClick={() => {
+                        setAddOpen(false);
+                        setCandidates(null);
+                        setSelectedUserId(null);
+                      }}
+                    >
+                      Batal
+                    </button>
+                  </ButtonGroup>
+                </FilterBar>
 
                 {candidates === null ? (
-                  <p className="text-sm muted">Klik Cari untuk menampilkan karyawan yang bisa ditambahkan.</p>
+                  <EmptyState>Klik Cari untuk menampilkan karyawan yang bisa ditambahkan.</EmptyState>
                 ) : candidates.length === 0 ? (
-                  <p className="text-sm muted">
+                  <EmptyState>
                     Tidak ada karyawan yang cocok. Karyawan muncul setelah pengguna masuk lewat SSO.
-                  </p>
+                  </EmptyState>
                 ) : (
                   <ul className="space-y-2">
                     {candidates.map((candidate) => {
@@ -972,7 +932,7 @@ export function OrganizationPage() {
                             <span className="font-medium">{str(candidate.name)}</span>
                             <span>{str(candidate.email)}</span>
                           </label>
-                          <StatusBadge derived={derived} />
+                          <MembershipBadge derived={derived} />
                           {alreadyMember && <span className="muted">Sudah anggota</span>}
                         </li>
                       );
@@ -980,8 +940,14 @@ export function OrganizationPage() {
                   </ul>
                 )}
 
-                <label className="block space-y-1 text-sm">
-                  <span className="font-medium">Status keanggotaan</span>
+                <FormField
+                  label="Status keanggotaan"
+                  hint={
+                    addStatus === "invited"
+                      ? "Diundang tidak otomatis aktif saat pengguna masuk — aktifkan secara manual dari daftar anggota bila sudah siap."
+                      : undefined
+                  }
+                >
                   <select
                     className={inputClass}
                     value={addStatus}
@@ -990,13 +956,7 @@ export function OrganizationPage() {
                     <option value="active">Aktif</option>
                     <option value="invited">Diundang</option>
                   </select>
-                  {addStatus === "invited" && (
-                    <span className="text-xs muted">
-                      Diundang tidak otomatis aktif saat pengguna masuk — aktifkan
-                      secara manual dari daftar anggota bila sudah siap.
-                    </span>
-                  )}
-                </label>
+                </FormField>
                 <button type="submit" className="btn" disabled={busy || !selectedUserId}>
                   {busy ? "Menambah…" : "Tambahkan anggota"}
                 </button>
@@ -1004,32 +964,27 @@ export function OrganizationPage() {
             )}
 
             {!members || members.length === 0 ? (
-              <p className="muted">Belum ada anggota. Tambahkan dari daftar Karyawan.</p>
+              <EmptyState>Belum ada anggota. Tambahkan dari daftar Karyawan.</EmptyState>
             ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-sm">
-                  <thead>
-                    <tr>
-                      <th className="py-2 pr-3">Nama</th>
-                      <th className="py-2 pr-3">Email</th>
-                      <th className="py-2 pr-3">Status</th>
-                      <th className="py-2 pr-3">Bergabung</th>
-                      <th className="py-2 pr-3">Aksi</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {members.map((member) => (
-                      <MemberRow
-                        key={member.tenantUserId}
-                        member={member}
-                        busy={busy}
-                        onPatchStatus={(m, s) => void patchMemberStatus(m, s)}
-                        onRemove={(m) => void removeMember(m)}
-                      />
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <DataTable
+                columns={[
+                  { key: "name", label: "Nama" },
+                  { key: "email", label: "Email" },
+                  { key: "status", label: "Status" },
+                  { key: "joined", label: "Bergabung" },
+                  { key: "action", label: "Aksi", className: "hse-table-cell-actions" },
+                ]}
+              >
+                {members.map((member) => (
+                  <MemberRow
+                    key={member.tenantUserId}
+                    member={member}
+                    busy={busy}
+                    onPatchStatus={(m, s) => void patchMemberStatus(m, s)}
+                    onRemove={(m) => void removeMember(m)}
+                  />
+                ))}
+              </DataTable>
             )}
           </section>
         </>

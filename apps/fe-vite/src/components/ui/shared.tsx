@@ -1,0 +1,280 @@
+/**
+ * Shared UI FE HSE — satu sumber pola visual yang sebelumnya disalin ad-hoc
+ * di tiap batch (PageHead, toolbar filter, tabel, badge status, pagination,
+ * empty state, toast, kelompok tombol).
+ *
+ * Prinsip: komponen ini MURNI visual. Handler, teks kontrak, endpoint, dan
+ * logika tetap milik halaman pemanggil — komponen hanya menerima props
+ * (label/disabled/onClick) dan membungkusnya dengan kelas `hse-*` yang
+ * sudah ada di styles.css (token `--hse-*`, skala spacing utility existing).
+ * NOL dependency baru; NOL inline style.
+ *
+ * - PageHeader  : judul + deskripsi (opsional) + actions di kanan; wrap
+ *                 responsif, teks bisa menyusut (min-width:0 + truncate).
+ * - FilterBar   : toolbar filter; render <form> bila onSubmit diberikan,
+ *                 selain itu <div>. Gap antar kontrol seragam, wrap di
+ *                 layar sempit (tidak overflow).
+ * - FormField   : label + kontrol + hint dengan jarak vertikal konsisten.
+ * - ButtonGroup : kelompok tombol dengan gap; gabungkan tombol-tombol
+ *                 `.btn` existing, jangan satukan handlers-nya.
+ * - DataTable   : bungkus scroll-x + tabel; header dari `columns`, baris
+ *                 (children) tetap dirender pemanggil agar isi sel
+ *                 (link/badge/teks) tidak berubah.
+ * - StatusBadge : pill `.hse-badge` existing; tone diturunkan lewat
+ *                 `toneForStatus` (tabel yang sama dengan dashboard
+ *                 batch2.tsx TONE_OF, diperluas status keanggotaan).
+ * - Pagination  : Sebelumnya/berikutnya + info halaman di tengah; label
+ *                 teks diteruskan sebagai props agar copy tiap halaman
+ *                 (Indonesia/Inggris) tidak berubah.
+ * - EmptyState  : teks kosong/loading (`muted`) dengan padding konsisten.
+ * - Notice      : pesan status inline (`role="status"`).
+ * - ToastCard   : kartu toast sukses/error (pola admin-org + workspace).
+ * - DetailField : kotak label/nilai halaman detail (pola batch2-*).
+ */
+import type { FormEvent, ReactNode } from "react";
+
+/* ------------------------------ PageHeader ------------------------------- */
+
+export function PageHeader({
+  title,
+  description,
+  actions,
+}: {
+  title: ReactNode;
+  description?: ReactNode;
+  actions?: ReactNode;
+}) {
+  return (
+    <header className="hse-page-head">
+      <div className="hse-page-head-text">
+        <h1 className="truncate text-2xl font-semibold tracking-tight text-slate-900 dark:text-white">{title}</h1>
+        {description ? <p className="muted">{description}</p> : null}
+      </div>
+      {actions}
+    </header>
+  );
+}
+
+/* -------------------------------- Toolbar -------------------------------- */
+
+export function FilterBar({
+  children,
+  onSubmit,
+  ariaLabel,
+}: {
+  children: ReactNode;
+  onSubmit?: (event: FormEvent<HTMLFormElement>) => void;
+  ariaLabel?: string;
+}) {
+  if (onSubmit) {
+    return (
+      <form className="hse-toolbar" onSubmit={onSubmit} aria-label={ariaLabel}>
+        {children}
+      </form>
+    );
+  }
+  return (
+    <div className="hse-toolbar" aria-label={ariaLabel}>
+      {children}
+    </div>
+  );
+}
+
+export function FormField({
+  label,
+  hint,
+  grow = false,
+  children,
+}: {
+  label: string;
+  hint?: ReactNode;
+  grow?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <label className={`hse-field${grow ? " hse-field-grow" : ""}`}>
+      <span className="font-medium">{label}</span>
+      {children}
+      {hint ? <span className="text-xs muted hse-field-hint">{hint}</span> : null}
+    </label>
+  );
+}
+
+export function ButtonGroup({
+  children,
+  alignEnd = false,
+}: {
+  children: ReactNode;
+  alignEnd?: boolean;
+}) {
+  return <div className={`hse-button-group${alignEnd ? " hse-button-group-end" : ""}`}>{children}</div>;
+}
+
+/* --------------------------------- Badge --------------------------------- */
+
+/**
+ * Tone badge status — tabel SSOT dashboard (batch2.tsx TONE_OF) + perluasan
+ * status keanggotaan SA-0029 dengan kelompok warna yang sama:
+ * teal = baru/terbuka/menunggu/aktif/diundang,
+ * hold = abu-abu (ditangguhkan/dibatalkan/belum anggota/diarsipkan),
+ * ok/closed = merah tint existing (selesai/ditutup/dikeluarkan).
+ * Nilai asing jatuh ke "new" seperti `statusTone` dashboard.
+ */
+const TONE_BY_STATUS: Record<string, string> = {
+  new: "new",
+  baru: "new",
+  active: "new",
+  reported: "new",
+  open: "open",
+  wait: "wait",
+  in_progress: "wait",
+  "in-progress": "wait",
+  pending: "wait",
+  pending_verification: "wait",
+  invited: "wait",
+  diproses: "wait",
+  hold: "hold",
+  suspended: "hold",
+  cancelled: "hold",
+  canceled: "hold",
+  none: "hold",
+  archived: "hold",
+  ok: "ok",
+  resolved: "ok",
+  done: "ok",
+  selesai: "ok",
+  completed: "ok",
+  closed: "closed",
+  removed: "closed",
+};
+
+export function toneForStatus(value: unknown): string {
+  const key = String(value ?? "")
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, "_");
+  return TONE_BY_STATUS[key] ?? "new";
+}
+
+export function StatusBadge({
+  value,
+  tone,
+  children,
+}: {
+  value?: unknown;
+  tone?: string;
+  children?: ReactNode;
+}) {
+  const label = children ?? (value === null || value === undefined || value === "" ? null : String(value));
+  if (label === null || label === "") return null;
+  return (
+    <span className="hse-badge" data-tone={tone ?? toneForStatus(value ?? label)}>
+      {label}
+    </span>
+  );
+}
+
+/* ------------------------------- DataTable ------------------------------- */
+
+export type DataTableColumn = { key: string; label: ReactNode; className?: string };
+
+export function DataTable({
+  columns,
+  children,
+}: {
+  columns: readonly DataTableColumn[];
+  children: ReactNode;
+}) {
+  return (
+    <div className="hse-table-wrap">
+      <table className="hse-table">
+        <thead>
+          <tr>
+            {columns.map((column) => (
+              <th key={column.key} className={column.className}>
+                {column.label}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>{children}</tbody>
+      </table>
+    </div>
+  );
+}
+
+/* ------------------------------ Pagination ------------------------------- */
+
+export function Pagination({
+  pageLabel,
+  prevLabel = "Sebelumnya",
+  nextLabel = "Berikutnya",
+  prevDisabled = false,
+  nextDisabled = false,
+  onPrev,
+  onNext,
+}: {
+  pageLabel: ReactNode;
+  prevLabel?: string;
+  nextLabel?: string;
+  prevDisabled?: boolean;
+  nextDisabled?: boolean;
+  onPrev?: () => void;
+  onNext?: () => void;
+}) {
+  return (
+    <div className="hse-pagination">
+      <button type="button" className="btn" disabled={prevDisabled} onClick={onPrev}>
+        {prevLabel}
+      </button>
+      <span className="hse-pagination-info muted">{pageLabel}</span>
+      <button type="button" className="btn" disabled={nextDisabled} onClick={onNext}>
+        {nextLabel}
+      </button>
+    </div>
+  );
+}
+
+/* --------------------------- Empty / Notice / Toast ---------------------- */
+
+export function EmptyState({ children }: { children: ReactNode }) {
+  return <p className="muted hse-empty-state">{children}</p>;
+}
+
+export function Notice({ children }: { children: ReactNode }) {
+  return (
+    <p role="status" className="muted">
+      {children}
+    </p>
+  );
+}
+
+export type HseToast = { kind: "success" | "error"; text: string } | null;
+
+export function ToastCard({ toast }: { toast: HseToast }) {
+  if (!toast) return null;
+  return (
+    <div className="card" role={toast.kind === "error" ? "alert" : "status"}>
+      <p
+        className={
+          toast.kind === "error"
+            ? "text-sm font-medium text-red-700 dark:text-red-300"
+            : "text-sm font-medium text-teal-700 dark:text-teal-300"
+        }
+      >
+        {toast.text}
+      </p>
+    </div>
+  );
+}
+
+/* ------------------------------ DetailField ------------------------------ */
+
+export function DetailField({ label, value }: { label: string; value: unknown }) {
+  return (
+    <div className="hse-detail-field">
+      <div className="text-xs uppercase tracking-wide muted">{label}</div>
+      <div className="mt-1 break-words">{value === null || value === undefined || value === "" ? "—" : String(value)}</div>
+    </div>
+  );
+}

@@ -154,6 +154,7 @@ const fakeDb: any = {
 mock.module("./db", () => ({
   getDb: () => fakeDb,
   getAdminDb: () => fakeDb,
+  withTenantDb: async (_tenantId: string, fn: (tx: unknown) => unknown) => fn(fakeDb),
   checkCentralDb: async () => ({ ok: true }),
 }));
 

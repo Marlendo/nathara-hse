@@ -104,11 +104,14 @@ entityRoutes.post("/:entity", denyNonHseSession, requirePrincipal, csrfGuard, as
         issues: edge.issues,
       });
     }
+    // Hasil parse zod (Date dari string ISO) yang dipakai jalur tulis, bukan
+    // body mentah klien — mapper timestamptz drizzle butuh `Date` (§54a A1).
+    const writeBody = edge.data;
     // SA-HSE-0026 §5 — kontrak create CAPA: title wajib, status hanya
     // `open` (D4), field server-managed ditolak; reference dibuat server
     // di insertEntityRow bila tidak dikirim.
     if (params.data.entity === "corrective-actions") {
-      const issues = capaCreateIssues(body.data as Record<string, unknown>);
+      const issues = capaCreateIssues(writeBody);
       if (issues.length > 0) {
         auditReject("entity-validation", { reason: "corrective-actions" });
         return apiError(c, 400, "invalid_request", "Body corrective action tidak valid.", { issues });
@@ -123,12 +126,12 @@ entityRoutes.post("/:entity", denyNonHseSession, requirePrincipal, csrfGuard, as
     }
     const result = await runIdempotentMutation(
       g.principal,
-      { method: c.req.method, path: new URL(c.req.url).pathname, key, body: body.data },
+      { method: c.req.method, path: new URL(c.req.url).pathname, key, body: writeBody },
       async () => ({
         status: 201,
         body: {
           entity: params.data.entity,
-          data: await insertEntityRow(entity, g.principal, body.data as Record<string, unknown>),
+          data: await insertEntityRow(entity, g.principal, writeBody),
         },
       }),
     );
@@ -177,14 +180,16 @@ entityRoutes.patch("/:entity/:id", denyNonHseSession, requirePrincipal, csrfGuar
         issues: edge.issues,
       });
     }
+    // Sama seperti POST: pakai hasil parse (Date), bukan string ISO mentah.
+    const writeBody = edge.data;
     const key = c.req.header("idempotency-key") ?? null;
     const result = await runIdempotentMutation(
       g.principal,
-      { method: c.req.method, path: new URL(c.req.url).pathname, key, body: body.data },
+      { method: c.req.method, path: new URL(c.req.url).pathname, key, body: writeBody },
       async () => {
         // SA-HSE-0024 Step 1 — state machine status insiden. Kontrak PATCH
         // tetap; hanya bila body memuat `status` insiden yang sah secara enum.
-        const incoming = (body.data as Record<string, unknown>).status;
+        const incoming = writeBody.status;
         if (
           params.data.entity === "incidents" &&
           typeof incoming === "string" &&
@@ -195,7 +200,7 @@ entityRoutes.patch("/:entity/:id", denyNonHseSession, requirePrincipal, csrfGuar
             g.principal,
             params.data.id,
             incoming,
-            body.data as Record<string, unknown>,
+            writeBody,
           );
           if (outcome.kind === "not_found") {
             throw new ApiWriteError(404, "not_found", "Record tidak ditemukan");
@@ -219,7 +224,7 @@ entityRoutes.patch("/:entity/:id", denyNonHseSession, requirePrincipal, csrfGuar
             entity,
             g.principal,
             params.data.id,
-            body.data as Record<string, unknown>,
+            writeBody,
           );
           switch (outcome.kind) {
             case "not_found":
@@ -273,7 +278,7 @@ entityRoutes.patch("/:entity/:id", denyNonHseSession, requirePrincipal, csrfGuar
             entity,
             g.principal,
             params.data.id,
-            body.data as Record<string, unknown>,
+            writeBody,
           );
           switch (outcome.kind) {
             case "not_found":
@@ -290,8 +295,8 @@ entityRoutes.patch("/:entity/:id", denyNonHseSession, requirePrincipal, csrfGuar
               throw new ApiWriteError(
                 409,
                 "invalid_transition",
-                `Transisi status tidak diizinkan: ${outcome.from} -> ${String(body.data.status)}.`,
-                { from: outcome.from, to: body.data.status, allowed: outcome.allowed },
+                `Transisi status tidak diizinkan: ${outcome.from} -> ${String(writeBody.status)}.`,
+                { from: outcome.from, to: writeBody.status, allowed: outcome.allowed },
               );
             case "verify_forbidden":
               throw new ApiWriteError(403, "forbidden", "Butuh permission ca.verify untuk menutup CAPA.");
@@ -314,7 +319,7 @@ entityRoutes.patch("/:entity/:id", denyNonHseSession, requirePrincipal, csrfGuar
           }
         }
         // Selain itu: jalur generik lama (patchEntityRow) TIDAK berubah.
-        const data = await patchEntityRow(entity, g.principal, params.data.id, body.data as Record<string, unknown>);
+        const data = await patchEntityRow(entity, g.principal, params.data.id, writeBody);
         if (!data) throw new ApiWriteError(404, "not_found", "Record tidak ditemukan");
         return { status: 200, body: { entity: params.data.entity, data } };
       },

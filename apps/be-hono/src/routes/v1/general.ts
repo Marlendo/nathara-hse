@@ -19,7 +19,7 @@ import { z } from "zod";
 import * as schema from "@beaconhs/db/schema";
 import { auditReject } from "../../lib/audit";
 import { HSE_REQUIRED_ROLE, HSE_REQUIRED_SCOPE } from "../../lib/config";
-import { getAdminDb, getDb } from "../../lib/db";
+import { getAdminDb, withTenantDb } from "../../lib/db";
 import { apiError, apiHeaders } from "../../lib/http";
 import { MINE_SPECS, mineWhere, type MineContext, type MineSpec } from "../../lib/general-scope";
 import { parseEntityQuery, safeRow } from "../../lib/entity-registry";
@@ -70,6 +70,16 @@ function rejectScope(c: Parameters<typeof apiError>[0]) {
   return apiError(c, 403, "forbidden", "Cakupan data hanya milik-sendiri.");
 }
 
+/**
+ * SA-HSE §54a P1 — seluruh query data G1 menyentuh tabel FORCE RLS. Buka
+ * transaksi dengan `set_config('app.tenant_id', …, true)` dari mapping SESİ
+ * (`MyContext`), BUKAN body/query klien. `true` = transaction-local → reset
+ * otomatis saat commit/rollback, tidak bocor ke request lain pada pool.
+ */
+function ctxDb<T>(ctx: { tenantId: string }, fn: (tx: any) => Promise<T>): Promise<T> {
+  return withTenantDb(ctx.tenantId, fn);
+}
+
 async function mineContext(principal: GeneralPrincipal): Promise<MineContext | null> {
   const tenant = await generalTenantUserFor(principal);
   if (!tenant) return null;
@@ -85,7 +95,7 @@ async function resolvePersonIds(ctx: MineContext): Promise<string[]> {
   if (!people?.userId || !people?.id) return [];
   // SA-HSE-0029 §6.8 — rantai identitas milik-sesi (tenant + user dari sesi,
   // predikat eksplisit): `getAdminDb()` agar terlihat meski `getDb()` FORCE RLS
-  // tanpa `app.tenant_id`. Query data bisnis lain tetap `getDb()`.
+  // tanpa `app.tenant_id`. Data bisnis lain lewat `ctxDb()` (GUC dari sesi).
   const rows = await (getAdminDb() as any)
     .select({ id: people.id })
     .from(people)
@@ -122,18 +132,19 @@ generalRoutes.get("/entities/:entity", requireGeneralPrincipal, async (c) => {
 
   const query = parseEntityQuery(c.req.query() as Record<string, string>);
   const where = mineWhere(table, spec, ctx, query.q);
-  const db: any = getDb();
-  const [rows, totals] = await Promise.all([
-    db.select().from(table).where(where).limit(query.limit).offset(query.offset),
-    db.select({ c: count() }).from(table).where(where),
-  ]);
-  apiHeaders(c, principal);
-  return c.json({
-    entity,
-    data: rows.map(safeRow),
-    total: Number(totals[0]?.c ?? 0),
-    limit: query.limit,
-    offset: query.offset,
+  return ctxDb(ctx, async (db: any) => {
+    const [rows, totals] = await Promise.all([
+      db.select().from(table).where(where).limit(query.limit).offset(query.offset),
+      db.select({ c: count() }).from(table).where(where),
+    ]);
+    apiHeaders(c, principal);
+    return c.json({
+      entity,
+      data: rows.map(safeRow),
+      total: Number(totals[0]?.c ?? 0),
+      limit: query.limit,
+      offset: query.offset,
+    });
   });
 });
 
@@ -157,25 +168,26 @@ generalRoutes.get("/search", requireGeneralPrincipal, async (c) => {
       const ctx = await ctxFor(principal, spec);
       if (!ctx) return base;
       const where = mineWhere(table, spec, ctx, q);
-      const db: any = getDb();
-      const [rows, totals] = await Promise.all([
-        db.select().from(table).where(where).limit(PER_GROUP_LIMIT),
-        db.select({ c: count() }).from(table).where(where),
-      ]);
-      const labelCol: string | undefined = spec.search[0];
-      const subCol: string | undefined = spec.search[1];
-      return {
-        type,
-        total: Number(totals[0]?.c ?? 0),
-        items: rows.map((row: any) => ({
-          id: String(row.id),
-          label: String(
-            (labelCol ? row[labelCol] : undefined) ?? row.title ?? row.reference ?? row.id ?? "",
-          ),
-          sublabel: subCol && row[subCol] ? String(row[subCol]) : undefined,
-          href: spec.href,
-        })),
-      };
+      return ctxDb(ctx, async (db: any) => {
+        const [rows, totals] = await Promise.all([
+          db.select().from(table).where(where).limit(PER_GROUP_LIMIT),
+          db.select({ c: count() }).from(table).where(where),
+        ]);
+        const labelCol: string | undefined = spec.search[0];
+        const subCol: string | undefined = spec.search[1];
+        return {
+          type,
+          total: Number(totals[0]?.c ?? 0),
+          items: rows.map((row: any) => ({
+            id: String(row.id),
+            label: String(
+              (labelCol ? row[labelCol] : undefined) ?? row.title ?? row.reference ?? row.id ?? "",
+            ),
+            sublabel: subCol && row[subCol] ? String(row[subCol]) : undefined,
+            href: spec.href,
+          })),
+        };
+      });
     }),
   );
   apiHeaders(c, principal);
@@ -466,9 +478,9 @@ generalRoutes.post(
           zodIssues(body.error),
         );
       }
-      const db: any = getDb();
       const now = new Date();
-      const row = await db.transaction(async (tx: any) => {
+      // GUC app.tenant_id diset di transaksi yang SAMA dengan INSERT (§54a P1).
+      const row = await ctxDb(ctx, async (tx: any) => {
         const [created] = await tx
           .insert(incidentsTable)
           .values({
@@ -520,24 +532,25 @@ generalRoutes.get("/incidents", requireGeneralPrincipal, async (c) => {
       );
     }
     const where = and(...filters);
-    const db: any = getDb();
-    const [rows, totals] = await Promise.all([
-      db
-        .select()
-        .from(incidentsTable)
-        .where(where)
-        .orderBy(desc(incidentsTable.createdAt))
-        .limit(query.limit)
-        .offset(query.offset),
-      db.select({ c: count() }).from(incidentsTable).where(where),
-    ]);
-    apiHeaders(c, principal);
-    return c.json({
-      entity: "incidents",
-      data: rows.map(projectIncident),
-      total: Number(totals[0]?.c ?? 0),
-      limit: query.limit,
-      offset: query.offset,
+    return ctxDb(ctx, async (db: any) => {
+      const [rows, totals] = await Promise.all([
+        db
+          .select()
+          .from(incidentsTable)
+          .where(where)
+          .orderBy(desc(incidentsTable.createdAt))
+          .limit(query.limit)
+          .offset(query.offset),
+        db.select({ c: count() }).from(incidentsTable).where(where),
+      ]);
+      apiHeaders(c, principal);
+      return c.json({
+        entity: "incidents",
+        data: rows.map(projectIncident),
+        total: Number(totals[0]?.c ?? 0),
+        limit: query.limit,
+        offset: query.offset,
+      });
     });
   } catch (err) {
     return failMine(c, err);
@@ -553,15 +566,16 @@ generalRoutes.get("/incidents/:id", requireGeneralPrincipal, async (c) => {
     const ctx = checked;
     const id = c.req.param("id");
     if (!UUID_RE.test(id)) return notFoundMine(c);
-    const db: any = getDb();
-    const [row] = await db
-      .select()
-      .from(incidentsTable)
-      .where(ownIncidentWhere(ctx, id))
-      .limit(1);
-    if (!row) return notFoundMine(c);
-    apiHeaders(c, principal);
-    return c.json({ entity: "incidents", data: projectIncident(row) });
+    return ctxDb(ctx, async (db: any) => {
+      const [row] = await db
+        .select()
+        .from(incidentsTable)
+        .where(ownIncidentWhere(ctx, id))
+        .limit(1);
+      if (!row) return notFoundMine(c);
+      apiHeaders(c, principal);
+      return c.json({ entity: "incidents", data: projectIncident(row) });
+    });
   } catch (err) {
     return failMine(c, err);
   }
@@ -587,9 +601,8 @@ generalRoutes.patch(
           zodIssues(body.error),
         );
       }
-      const db: any = getDb();
       const where = ownIncidentWhere(ctx, id);
-      const row = await db.transaction(async (tx: any) => {
+      const row = await ctxDb(ctx, async (tx: any) => {
         const [current] = await tx
           .select()
           .from(incidentsTable)
@@ -640,9 +653,8 @@ generalRoutes.delete(
       const ctx = checked;
       const id = c.req.param("id");
       if (!UUID_RE.test(id)) return notFoundMine(c);
-      const db: any = getDb();
       const where = ownIncidentWhere(ctx, id);
-      const row = await db.transaction(async (tx: any) => {
+      const row = await ctxDb(ctx, async (tx: any) => {
         const [current] = await tx
           .select()
           .from(incidentsTable)
@@ -686,13 +698,14 @@ function ownSignatureIds(ctx: MyContext): string[] {
 
 /** Baris signature revisi aktif yang memuat `personId` saya (rantai D-N1). */
 async function mySignaturesFor(ctx: MyContext, assessmentId?: string) {
-  const db: any = getDb();
   const filters: any[] = [
     eq(signatureTable.tenantId, ctx.tenantId),
     inArray(signatureTable.personId, ownSignatureIds(ctx)),
   ];
   if (assessmentId) filters.push(eq(signatureTable.assessmentId, assessmentId));
-  return db.select().from(signatureTable).where(and(...filters)).limit(200);
+  return ctxDb(ctx, async (db: any) =>
+    db.select().from(signatureTable).where(and(...filters)).limit(200),
+  );
 }
 
 function hiraListItem(
@@ -748,40 +761,41 @@ generalRoutes.get("/hira", requireGeneralPrincipal, async (c) => {
       apiHeaders(c, principal);
       return c.json({ entity: "hazard-assessments", data: [], total: 0 });
     }
-    const db: any = getDb();
-    const assessments = await db
-      .select()
-      .from(assessmentTable)
-      .where(
-        and(
-          eq(assessmentTable.tenantId, ctx.tenantId),
-          inArray(assessmentTable.id, assessmentIds),
-          isNull(assessmentTable.deletedAt),
-        ),
-      )
-      .limit(200);
-    const data: unknown[] = [];
-    for (const assessment of assessments as Array<Record<string, unknown>>) {
-      const roster = await db
+    return ctxDb(ctx, async (db: any) => {
+      const assessments = await db
         .select()
-        .from(signatureTable)
+        .from(assessmentTable)
         .where(
           and(
-            eq(signatureTable.tenantId, ctx.tenantId),
-            eq(signatureTable.assessmentId, assessment.id),
+            eq(assessmentTable.tenantId, ctx.tenantId),
+            inArray(assessmentTable.id, assessmentIds),
+            isNull(assessmentTable.deletedAt),
           ),
         )
-        .limit(300);
-      data.push(
-        hiraListItem(
-          assessment,
-          byAssessment.get(String(assessment.id))!,
-          roster as Array<Record<string, unknown>>,
-        ),
-      );
-    }
-    apiHeaders(c, principal);
-    return c.json({ entity: "hazard-assessments", data, total: data.length });
+        .limit(200);
+      const data: unknown[] = [];
+      for (const assessment of assessments as Array<Record<string, unknown>>) {
+        const roster = await db
+          .select()
+          .from(signatureTable)
+          .where(
+            and(
+              eq(signatureTable.tenantId, ctx.tenantId),
+              eq(signatureTable.assessmentId, assessment.id),
+            ),
+          )
+          .limit(300);
+        data.push(
+          hiraListItem(
+            assessment,
+            byAssessment.get(String(assessment.id))!,
+            roster as Array<Record<string, unknown>>,
+          ),
+        );
+      }
+      apiHeaders(c, principal);
+      return c.json({ entity: "hazard-assessments", data, total: data.length });
+    });
   } catch (err) {
     return failMine(c, err);
   }
@@ -815,104 +829,105 @@ generalRoutes.get("/hira/:assessmentId", requireGeneralPrincipal, async (c) => {
       Record<string, unknown>
     >;
     if (!mine.length) return notFoundMine(c);
-    const db: any = getDb();
-    const [assessment] = await db
-      .select()
-      .from(assessmentTable)
-      .where(
-        and(
-          eq(assessmentTable.tenantId, ctx.tenantId),
-          eq(assessmentTable.id, assessmentId),
-          isNull(assessmentTable.deletedAt),
-        ),
-      )
-      .limit(1);
-    if (!assessment) return notFoundMine(c);
-    const revision = Number(assessment.signingRevision ?? 1);
-    const activeMine =
-      mine.find((r) => Number(r.revision) === revision) ?? mine[0]!;
-    const roster = (await db
-      .select()
-      .from(signatureTable)
-      .where(
-        and(
-          eq(signatureTable.tenantId, ctx.tenantId),
-          eq(signatureTable.assessmentId, assessmentId),
-          eq(signatureTable.revision, revision),
-        ),
-      )
-      .limit(300)) as Array<Record<string, unknown>>;
-    const peopleRows = (await db
-      .select()
-      .from(peopleTable)
-      .where(
-        and(
-          eq(peopleTable.tenantId, ctx.tenantId),
-          inArray(
-            peopleTable.id,
-            roster
-              .map((r) => r.personId)
-              .filter(Boolean)
-              .map(String),
-          ),
-        ),
-      )
-      .limit(300)) as Array<Record<string, unknown>>;
-    const peopleById = new Map(peopleRows.map((p) => [String(p.id), p]));
-    const byAssessment = (table: any) =>
-      db
+    return ctxDb(ctx, async (db: any) => {
+      const [assessment] = await db
         .select()
-        .from(table)
+        .from(assessmentTable)
         .where(
           and(
-            eq(table.tenantId, ctx.tenantId),
-            eq(table.assessmentId, assessmentId),
+            eq(assessmentTable.tenantId, ctx.tenantId),
+            eq(assessmentTable.id, assessmentId),
+            isNull(assessmentTable.deletedAt),
           ),
         )
-        .limit(300);
-    const [hazards, tasks, ppe, questions] = await Promise.all([
-      byAssessment(assessmentHazardsTable),
-      byAssessment(assessmentTasksTable),
-      byAssessment(assessmentPpeTable),
-      byAssessment(assessmentQuestionsTable),
-    ]);
-    const [round] = await db
-      .select()
-      .from(signingRoundsTable)
-      .where(
-        and(
-          eq(signingRoundsTable.tenantId, ctx.tenantId),
-          eq(signingRoundsTable.assessmentId, assessmentId),
-          eq(signingRoundsTable.revision, revision),
-        ),
-      )
-      .limit(1);
-    apiHeaders(c, principal);
-    return c.json({
-      entity: "hazard-assessments",
-      data: {
-        assessment: safeRow(assessment),
-        signingRevision: revision,
-        frozen: Boolean(assessment.signingFrozenAt),
-        snapshot: round?.snapshot ?? null,
-        hazards: (hazards as Array<Record<string, unknown>>).map(safeRow),
-        tasks: (tasks as Array<Record<string, unknown>>).map(safeRow),
-        ppe: (ppe as Array<Record<string, unknown>>).map(safeRow),
-        questions: (questions as Array<Record<string, unknown>>).map(safeRow),
-        roster: roster.map((r) => ({
-          id: String(r.id),
-          name: rosterName(r, peopleById),
-          signedAt: r.signedAt ?? null,
-          isMine: String(r.id) === String(activeMine.id),
-        })),
-        mySignature: {
-          id: String(activeMine.id),
-          revision: Number(activeMine.revision ?? revision),
-          signedAt: activeMine.signedAt ?? null,
+        .limit(1);
+      if (!assessment) return notFoundMine(c);
+      const revision = Number(assessment.signingRevision ?? 1);
+      const activeMine =
+        mine.find((r) => Number(r.revision) === revision) ?? mine[0]!;
+      const roster = (await db
+        .select()
+        .from(signatureTable)
+        .where(
+          and(
+            eq(signatureTable.tenantId, ctx.tenantId),
+            eq(signatureTable.assessmentId, assessmentId),
+            eq(signatureTable.revision, revision),
+          ),
+        )
+        .limit(300)) as Array<Record<string, unknown>>;
+      const peopleRows = (await db
+        .select()
+        .from(peopleTable)
+        .where(
+          and(
+            eq(peopleTable.tenantId, ctx.tenantId),
+            inArray(
+              peopleTable.id,
+              roster
+                .map((r) => r.personId)
+                .filter(Boolean)
+                .map(String),
+            ),
+          ),
+        )
+        .limit(300)) as Array<Record<string, unknown>>;
+      const peopleById = new Map(peopleRows.map((p) => [String(p.id), p]));
+      const byAssessment = (table: any) =>
+        db
+          .select()
+          .from(table)
+          .where(
+            and(
+              eq(table.tenantId, ctx.tenantId),
+              eq(table.assessmentId, assessmentId),
+            ),
+          )
+          .limit(300);
+      const [hazards, tasks, ppe, questions] = await Promise.all([
+        byAssessment(assessmentHazardsTable),
+        byAssessment(assessmentTasksTable),
+        byAssessment(assessmentPpeTable),
+        byAssessment(assessmentQuestionsTable),
+      ]);
+      const [round] = await db
+        .select()
+        .from(signingRoundsTable)
+        .where(
+          and(
+            eq(signingRoundsTable.tenantId, ctx.tenantId),
+            eq(signingRoundsTable.assessmentId, assessmentId),
+            eq(signingRoundsTable.revision, revision),
+          ),
+        )
+        .limit(1);
+      apiHeaders(c, principal);
+      return c.json({
+        entity: "hazard-assessments",
+        data: {
+          assessment: safeRow(assessment),
+          signingRevision: revision,
+          frozen: Boolean(assessment.signingFrozenAt),
+          snapshot: round?.snapshot ?? null,
+          hazards: (hazards as Array<Record<string, unknown>>).map(safeRow),
+          tasks: (tasks as Array<Record<string, unknown>>).map(safeRow),
+          ppe: (ppe as Array<Record<string, unknown>>).map(safeRow),
+          questions: (questions as Array<Record<string, unknown>>).map(safeRow),
+          roster: roster.map((r) => ({
+            id: String(r.id),
+            name: rosterName(r, peopleById),
+            signedAt: r.signedAt ?? null,
+            isMine: String(r.id) === String(activeMine.id),
+          })),
+          mySignature: {
+            id: String(activeMine.id),
+            revision: Number(activeMine.revision ?? revision),
+            signedAt: activeMine.signedAt ?? null,
+          },
+          crewTotal: roster.length,
+          signed: roster.filter((r) => r.signatureAttachmentId).length,
         },
-        crewTotal: roster.length,
-        signed: roster.filter((r) => r.signatureAttachmentId).length,
-      },
+      });
     });
   } catch (err) {
     return failMine(c, err);
@@ -943,18 +958,19 @@ generalRoutes.post(
           zodIssues(body.error),
         );
       }
-      const db: any = getDb();
-      const [slot] = await db
-        .select()
-        .from(signatureTable)
-        .where(
-          and(
-            eq(signatureTable.tenantId, ctx.tenantId),
-            eq(signatureTable.id, signatureId),
-            inArray(signatureTable.personId, ownSignatureIds(ctx)),
-          ),
-        )
-        .limit(1);
+      const [slot] = await ctxDb(ctx, async (db: any) =>
+        db
+          .select()
+          .from(signatureTable)
+          .where(
+            and(
+              eq(signatureTable.tenantId, ctx.tenantId),
+              eq(signatureTable.id, signatureId),
+              inArray(signatureTable.personId, ownSignatureIds(ctx)),
+            ),
+          )
+          .limit(1),
+      );
       if (!slot) return notFoundMine(c);
       if (slot.requestExpiresAt && new Date(slot.requestExpiresAt).getTime() <= Date.now()) {
         return apiError(c, 409, "request_expired", "Permintaan tanda tangan sudah kedaluwarsa.");
@@ -1038,24 +1054,25 @@ generalRoutes.get("/capa", requireGeneralPrincipal, async (c) => {
       );
     }
     const where = and(...filters);
-    const db: any = getDb();
-    const [rows, totals] = await Promise.all([
-      db
-        .select()
-        .from(capaTable)
-        .where(where)
-        .orderBy(desc(capaTable.createdAt))
-        .limit(query.limit)
-        .offset(query.offset),
-      db.select({ c: count() }).from(capaTable).where(where),
-    ]);
-    apiHeaders(c, principal);
-    return c.json({
-      entity: "corrective-actions",
-      data: rows.map(safeRow),
-      total: Number(totals[0]?.c ?? 0),
-      limit: query.limit,
-      offset: query.offset,
+    return ctxDb(ctx, async (db: any) => {
+      const [rows, totals] = await Promise.all([
+        db
+          .select()
+          .from(capaTable)
+          .where(where)
+          .orderBy(desc(capaTable.createdAt))
+          .limit(query.limit)
+          .offset(query.offset),
+        db.select({ c: count() }).from(capaTable).where(where),
+      ]);
+      apiHeaders(c, principal);
+      return c.json({
+        entity: "corrective-actions",
+        data: rows.map(safeRow),
+        total: Number(totals[0]?.c ?? 0),
+        limit: query.limit,
+        offset: query.offset,
+      });
     });
   } catch (err) {
     return failMine(c, err);
@@ -1071,15 +1088,16 @@ generalRoutes.get("/capa/:id", requireGeneralPrincipal, async (c) => {
     const ctx = checked;
     const id = c.req.param("id");
     if (!UUID_RE.test(id)) return notFoundMine(c);
-    const db: any = getDb();
-    const [row] = await db
-      .select()
-      .from(capaTable)
-      .where(ownCapaWhere(ctx, id))
-      .limit(1);
-    if (!row) return notFoundMine(c);
-    apiHeaders(c, principal);
-    return c.json({ entity: "corrective-actions", data: safeRow(row) });
+    return ctxDb(ctx, async (db: any) => {
+      const [row] = await db
+        .select()
+        .from(capaTable)
+        .where(ownCapaWhere(ctx, id))
+        .limit(1);
+      if (!row) return notFoundMine(c);
+      apiHeaders(c, principal);
+      return c.json({ entity: "corrective-actions", data: safeRow(row) });
+    });
   } catch (err) {
     return failMine(c, err);
   }
@@ -1119,9 +1137,8 @@ generalRoutes.patch(
           { reason: "admin_only_status" },
         );
       }
-      const db: any = getDb();
       const where = ownCapaWhere(ctx, id);
-      const row = await db.transaction(async (tx: any) => {
+      const row = await ctxDb(ctx, async (tx: any) => {
         const [current] = await tx
           .select()
           .from(capaTable)

@@ -21,7 +21,7 @@ import {
   tenantUsers,
 } from "@beaconhs/db/schema";
 import { auditReject } from "../../lib/audit";
-import { getDb } from "../../lib/db";
+import { getDb, withTenantDb } from "../../lib/db";
 import { MAX_SIGNING_CREW } from "../../lib/hazid-workflow";
 import { apiError, apiHeaders } from "../../lib/http";
 import { ApiWriteError, runIdempotentMutation } from "../../lib/idempotency";
@@ -490,9 +490,10 @@ export async function signSignatureRow(
     auditReject("signature-upload", { status: 502 });
     throw new ApiWriteError(502, "bad_gateway", "Gagal menyimpan tanda tangan ke R2.");
   }
-  const db: any = getDb();
   try {
-    return await db.transaction(async (tx: any) => {
+    // §54a P1 — tabel signature/attachment/audit memakai FORCE RLS: GUC
+    // `app.tenant_id` dari tenant sesi diset di transaksi yang sama dengan CAS.
+    return await withTenantDb(tenantId, async (tx: any) => {
       const [parent] = await tx
         .select()
         .from(assessmentTable)

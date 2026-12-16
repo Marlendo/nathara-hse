@@ -38,6 +38,7 @@ process.env.R2_SECRET_ACCESS_KEY = "test-secret-bukan-asli";
 process.env.R2_BUCKET = "nathara-hse";
 
 const TENANT_ID = "22222222-2222-4222-8222-222222222222";
+const OTHER_TENANT_ID = "11111111-1111-4111-8111-111111111111";
 const OWNER_TU = "33333333-3333-4333-8333-333333333333";
 const OTHER_TU = "44444444-4444-4444-8444-444444444444";
 const OWNER_USER = "user-owner-1";
@@ -75,6 +76,9 @@ const state: {
   attachments: [],
 };
 
+/** Tenant yang dipakai helper GUC per request (bukti tenant berasal dari sesi). */
+const gucTenants: string[] = [];
+
 let uuidCounter = 200;
 function nextUuid(): string {
   uuidCounter += 1;
@@ -82,6 +86,7 @@ function nextUuid(): string {
 }
 
 function resetAll() {
+  gucTenants.length = 0;
   state.tenantUsers = [
     { id: OWNER_TU, tenantId: TENANT_ID, userId: OWNER_USER, status: "active", removedAt: null },
     { id: OTHER_TU, tenantId: TENANT_ID, userId: OTHER_USER, status: "active", removedAt: null },
@@ -379,6 +384,12 @@ const fakeDb: any = {
 mock.module("./db", () => ({
   getDb: () => fakeDb,
   getAdminDb: () => fakeDb,
+  //Catatan: urutan SQL set_config diuji di tenant-db.test.ts; di sini tenant
+  // dari sesi direkam untuk memastikan tidak ada klien yang menentukan tenant.
+  withTenantDb: async (tenantId: string, fn: (tx: unknown) => unknown) => {
+    gucTenants.push(tenantId);
+    return fn(fakeDb);
+  },
   checkCentralDb: async () => ({ ok: true }),
 }));
 
@@ -475,6 +486,11 @@ describe("P1-NA-2 insiden non-admin (D-N1 A, D-N3 B, D-N6 A, D-N7 A, D-N8 A, D-N
     expect(r.json.data.status).toBe("reported");
     expect(state.audits).toHaveLength(1);
     expect(state.audits[0]!.action).toBe("create");
+    // §54a P1 — GUC diambil dari mapping sesi, BUKAN body klien.
+    expect(gucTenants).toContain(TENANT_ID);
+    expect(gucTenants).not.toContain(OTHER_TENANT_ID);
+    const stored = state.incidents.find((row) => row.id === r.json.data.id);
+    expect(stored?.occurredAt instanceof Date).toBe(true);
   });
 
   test("field server-managed → 400; field wajib hilang → 400; anon → 401; admin → 403", async () => {
@@ -493,6 +509,14 @@ describe("P1-NA-2 insiden non-admin (D-N1 A, D-N3 B, D-N6 A, D-N7 A, D-N8 A, D-N
 
     const noType = await req("POST", "/v1/general/incidents", { severity: "no_injury", title: "x", occurredAt: validIncident.occurredAt });
     expect(noType.status).toBe(400);
+
+    // tenant NEVER diterima dari klien — strictObject menolak (42501 dicegah).
+    const byTenant = await req("POST", "/v1/general/incidents", {
+      ...validIncident,
+      tenantId: OTHER_TENANT_ID,
+    });
+    expect(byTenant.status).toBe(400);
+    expect(byTenant.json.error.details.issues).toContain("tenantId");
 
     expect((await req("POST", "/v1/general/incidents", validIncident, null)).status).toBe(401);
     expect((await req("POST", "/v1/general/incidents", validIncident, ADMIN_COOKIE)).status).toBe(403);
@@ -582,6 +606,34 @@ describe("P1-ADM-1 create insiden A1 — reference server", () => {
     // default), jadi tidak di-assert di sini — yang diuji: reference server.
     expect(String(r.json.data.occurredAt)).toBe(validIncident.occurredAt);
     expect(state.incidents).toHaveLength(before + 1);
+    // §54a A1 — string ISO dari FE HARUS menjadi Date sebelum ke drizzle.
+    const stored = state.incidents.find((row) => row.id === r.json.data.id);
+    expect(typeof validIncident.occurredAt).toBe("string");
+    expect(stored?.occurredAt instanceof Date).toBe(true);
+    expect((stored?.occurredAt as Date).toISOString()).toBe(validIncident.occurredAt);
+    // GUC RLS juga diset untuk jalur A1 dari tenant sesi (bukan klien).
+    expect(gucTenants).toContain(TENANT_ID);
+  });
+
+  test("occurredAt tidak valid → 400 sebelum drizzle; tenant klien diabaikan", async () => {
+    resetAll();
+    const before = state.incidents.length;
+    const bad = await req("POST", "/v1/incidents", {
+      ...validIncident,
+      occurredAt: "bukan-tanggal",
+    }, ADMIN_COOKIE);
+    expect(bad.status).toBe(400);
+    expect(state.incidents).toHaveLength(before);
+
+    const forged = await req("POST", "/v1/incidents", {
+      ...validIncident,
+      tenantId: OTHER_TENANT_ID,
+    }, ADMIN_COOKIE);
+    expect(forged.status).toBe(201);
+    expect(forged.json.data.tenantId).toBe(TENANT_ID);
+    const stored = state.incidents.find((row) => row.id === forged.json.data.id);
+    expect(stored?.tenantId).toBe(TENANT_ID);
+    expect(gucTenants.every((t) => t === TENANT_ID)).toBe(true);
   });
 
   test("client mengirim reference → diabaikan, server tetap yang mengisi", async () => {

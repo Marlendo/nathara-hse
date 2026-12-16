@@ -10,6 +10,7 @@ import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import * as schema from "@beaconhs/db/schema";
+import { withTenantDbCore } from "./tenant-db";
 
 function requireUrl(name: "DATABASE_URL" | "SUPERADMIN_DATABASE_URL"): string {
   const value = process.env[name]?.trim();
@@ -29,6 +30,23 @@ export function getDb() {
     dbPool = new Pool({ connectionString: requireUrl("DATABASE_URL"), max: 10 });
   }
   return drizzle(dbPool, { schema });
+}
+
+/**
+ * Akses data tenant-scoped: SET LOCAL GUC `app.tenant_id` di awal transaksi,
+ * lalu jalankan query di tx yang SAMA. `set_config(..., true)` = local scope →
+ * otomatis kembali ke nilai sebelumnya saat commit/rollback, sehingga tidak
+ * bocor antar request pada koneksi pool yang dipakai ulang.
+ *
+ * tenantId WAJIB berasal dari sesi/prinsipal (bukan body/query klien).
+ * Parameter `database` hanya untuk injeksi fake DB di test.
+ */
+export async function withTenantDb<T>(
+  tenantId: string,
+  fn: (tx: any) => Promise<T>,
+  database: any = getDb(),
+): Promise<T> {
+  return withTenantDbCore(tenantId, fn, database);
 }
 
 /** Tulis provisioning memakai role superadmin bila tersedia (PGRST/RLS sentral). */

@@ -505,6 +505,7 @@ const blindDb: any = {
 mock.module("./db", () => ({
   getDb: () => blindDb,
   getAdminDb: () => fakeDb,
+  withTenantDb: async (_tenantId: string, fn: (tx: unknown) => unknown) => fn(blindDb),
   checkCentralDb: async () => ({ ok: true }),
 }));
 

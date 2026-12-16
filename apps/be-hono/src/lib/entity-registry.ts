@@ -34,7 +34,7 @@ import {
   tenantUsers,
   trainingRecords,
 } from "@beaconhs/db/schema";
-import { getDb } from "./db";
+import { getDb, withTenantDb } from "./db";
 import {
   allowedIncidentTransitions,
   incidentReference,
@@ -302,8 +302,14 @@ export async function insertEntityRow(
   if (entity.key === "incidents") {
     values.reference = incidentReference(new Date(), randomUUID());
   }
-  const [row] = await db.insert(entity.table).values(values).returning();
-  return safeRow(row);
+  // SA-HSE §54a P1 — role hse_app memakai FORCE RLS: INSERT harus berjalan
+  // dalam transaksi dengan `app.tenant_id` dari mapping sesi (bukan klien).
+  // `set_config(..., true)` transaction-local → tidak bocor ke request lain.
+  const insert = async (tx: AnyDb) => {
+    const [row] = await tx.insert(entity.table).values(values).returning();
+    return safeRow(row);
+  };
+  return tenantId ? withTenantDb(tenantId, insert, db) : insert(db);
 }
 
 /** Nilai body yang boleh ditulis ke tabel (tanpa `id`/sensitif/`omit`). */

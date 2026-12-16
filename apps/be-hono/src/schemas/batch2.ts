@@ -529,18 +529,26 @@ const ENTITY_EDGE_SCHEMAS: Record<string, z.ZodType> = {
   "report-schedules": reportScheduleWriteSchema,
 };
 
-export type BodyValidation = { ok: true } | { ok: false; issues: string[] };
+export type BodyValidation =
+  | { ok: true; data: Record<string, unknown> }
+  | { ok: false; issues: string[] };
 
 /**
  * Jalankan edge-zod untuk entitas B2-2/B2-3/B2-4. Kembalikan `ok` untuk entitas lain
- * (kontrak generik B2-1 tidak diubah). Tidak pernah mengubah body asli —
- * hasil parse DIBUANG, hanya issue yang dipakai untuk error 400 seragam.
+ * (kontrak generik B2-1 tidak diubah). Kontrak body klien TETAP (string ISO
+ * diterima), tetapi hasil parse dipakai untuk jalur tulis: `z.coerce.date()`
+ * mengubah `occurredAt`/`reportedAt` menjadi `Date`, yang dibutuhkan mapper
+ * timestamptz drizzle (`.toISOString()`). Membuang hasil parse memicu 500 §54a.
  */
 export function validateEntityWriteBody(entity: string, body: unknown): BodyValidation {
+  const asRecord = (value: unknown): Record<string, unknown> =>
+    value && typeof value === "object" && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : {};
   const schema = ENTITY_EDGE_SCHEMAS[entity];
-  if (!schema) return { ok: true };
+  if (!schema) return { ok: true, data: asRecord(body) };
   const parsed = schema.safeParse(body);
-  if (parsed.success) return { ok: true };
+  if (parsed.success) return { ok: true, data: asRecord(parsed.data) };
   return {
     ok: false,
     issues: parsed.error.issues

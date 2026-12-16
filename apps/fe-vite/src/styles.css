@@ -22,14 +22,27 @@ p { line-height: 1.6; }
 /* Banner error login — menggantikan JSON/error mentah di browser. */
 .notice { margin: 0 0 1rem; padding: 0.75rem 0.9rem; border-radius: 0.5rem; font-size: 0.9rem; }
 .notice-error { border: 1px solid #fecaca; background: #fef2f2; color: #991b1b; }
+/* Tombol shared SATU-SATUNYA untuk semua halaman (toolbar Cari/Muat ulang,
+ * Pagination Sebelumnya/Berikutnya, ButtonGroup, submit modal/form, tautan
+ * aksi). Ukuran compact dikunci di sini — jangan buat padding/font tombol
+ * per halaman. Sebelumnya: padding 10.4px/17.6px, radius 8px, font inherit
+ * (16px di toolbar/pagination, 14px di tabel/field), tinggi render ±40px.
+ * Sekarang ±25% lebih kecil: padding 8px/13px, radius 6px, font 13px
+ * (disamakan tombol compact existing .hse-reload/.hse-filter-chip 13px;
+ * -19% dari 16px, bukan -25% penuh agar teks tetap terbaca nyaman),
+ * line-height 1.25 → tinggi ±32px. Lantai sentuh min-height 32px menjamin
+ * target sentuh tidak turun di bawah itu di konteks font kecil mana pun. */
 .btn {
   display: inline-block;
   border: 0;
-  border-radius: 0.5rem;
+  border-radius: 0.375rem;
   background: #0f766e;
   color: #fff;
-  padding: 0.65rem 1.1rem;
+  padding: 8px 13px;
   font: inherit;
+  font-size: 13px;
+  line-height: 1.25;
+  min-height: 32px;
   font-weight: 600;
   cursor: pointer;
   text-decoration: none;
@@ -1363,7 +1376,7 @@ body.hse-modal-open {
  * disalin ad-hoc di tiap batch (PageHead, toolbar filter, tabel, badge,
  * pagination, empty state, toast). Hanya memakai token `--hse-*` existing
  * dan skala spacing utility di atas (NOL hex/token baru, NOL dep):
- * gap tombol 8px (= gap-2), gap toolbar 12px (= gap-3), jarak pagination
+ * gap tombol 6px (ButtonGroup), gap toolbar 12px (= gap-3), jarak pagination
  * dari tabel 16px, padding sel tabel 12px vertikal / 16px antar kolom.
  * Komponen hanya mengatur tampilan — handler/teks/endpoint milik pemanggil.
  * ========================================================================== */
@@ -1399,7 +1412,7 @@ body.hse-modal-open {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
 }
 .hse-button-group-end { justify-content: flex-end; margin-left: auto; }
 

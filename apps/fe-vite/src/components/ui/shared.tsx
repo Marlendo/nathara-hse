@@ -16,7 +16,10 @@
  *                 layar sempit (tidak overflow).
  * - FormField   : label + kontrol + hint dengan jarak vertikal konsisten.
  * - ButtonGroup : kelompok tombol dengan gap; gabungkan tombol-tombol
- *                 `.btn` existing, jangan satukan handlers-nya.
+ *                 `.btn` existing, jangan satukan handlers-nya. Ukuran
+ *                 `.btn` compact terkunci di styles.css (padding 8px 13px,
+ *                 font 13px/1.25, radius 6px, min-height 32px) — jangan
+ *                 buat ukuran tombol per halaman, ubah di sana bila perlu.
  * - DataTable   : bungkus scroll-x + tabel; header dari `columns`, baris
  *                 (children) tetap dirender pemanggil agar isi sel
  *                 (link/badge/teks) tidak berubah.
@@ -25,7 +28,8 @@
  *                 batch2.tsx TONE_OF, diperluas status keanggotaan).
  * - Pagination  : Sebelumnya/berikutnya + info halaman di tengah; label
  *                 teks diteruskan sebagai props agar copy tiap halaman
- *                 (Indonesia/Inggris) tidak berubah.
+ *                 (Indonesia/Inggris) tidak berubah. Tombolnya `.btn`
+ *                 shared yang sama (compact 32px, lihat ButtonGroup).
  * - EmptyState  : teks kosong/loading (`muted`) dengan padding konsisten.
  * - Notice      : pesan status inline (`role="status"`).
  * - ToastCard   : kartu toast sukses/error (pola admin-org + workspace).

@@ -1,5 +1,5 @@
 /**
- * Auto-provision `users.supabase_sub` (unique+index, warisan 0106).
+ * Provisioning identitas `users.supabase_sub` (unique+index, warisan 0106).
  * Prioritas: sub terikat → pakai; email terikat sub lain → TOLAK;
  * email bebas → tautkan sub sekali; tanpa baris → buat HANYA bila guard
  * admin/HSE lolos. NOL password (kolom account.password dihapus 0107).

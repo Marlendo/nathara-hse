@@ -15,7 +15,7 @@
  * - Single-org (D-ORG-2): tenant kedua → 409 `tenant_exists`; slug immutable
  *   (D-ORG-3, strict body menolaknya); arsip dengan anggota aktif → 409
  *   (D-ORG-4). Tambah anggota manual = `active` langsung (D-ORG-1 = A);
- *   aturan auto-provision SA-0028 tidak diubah.
+ *   keanggotaan manual-only SA-HSE-0031 — login tidak membuat `tenant_users`.
  */
 import { randomUUID } from "node:crypto";
 import {
@@ -38,7 +38,7 @@ import {
 import { auditReject } from "./audit";
 import { SLUG_RE, type DerivedStatus, type MemberStatus, type PatchTenantBody } from "../schemas/admin-org";
 
-// Jembatan tipe (pola `tenant-membership.ts`/`principal.ts`): schema workspace
+// Jembatan tipe (pola `principal.ts`): schema workspace
 // drizzle 0.45.2 vs BE 0.45.4 — objek runtime kompatibel patch-level.
 const tenants = tenantsTable as any;
 const tenantUsers = tenantUsersTable as any;

@@ -450,8 +450,8 @@ export function OrganizationPage() {
 
   // Modal tambah anggota.
   const [addOpen, setAddOpen] = useState(false);
-  const [addQ, setAddQ] = useState("");
   const [candidates, setCandidates] = useState<Employee[] | null>(null);
+  const [candidatesError, setCandidatesError] = useState<string | null>(null);
   const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
   const [addStatus, setAddStatus] = useState("active");
   const preselectRef = useRef<string | null>(null);
@@ -515,21 +515,57 @@ export function OrganizationPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tenant?.id, tenant?.name, tenant?.status]);
 
+  /**
+   * Muat semua karyawan untuk dropdown tambah anggota dari endpoint yang
+   * sudah ada (`GET /v1/admin/employees`, batas 100/halaman — ikuti
+   * `total` sampai habis). Dipanggil saat form/modal dibuka, bukan saat
+   * halaman dimuat. `preselectUserId` untuk tautan "Lihat di Organisasi".
+   */
+  const loadCandidates = useCallback(
+    async (preselectUserId?: string | null) => {
+      setCandidates(null);
+      setCandidatesError(null);
+      const all: Employee[] = [];
+      const pageSize = 100;
+      let offset = 0;
+      for (;;) {
+        const params = new URLSearchParams({
+          limit: String(pageSize),
+          offset: String(offset),
+        });
+        if (tenant?.id) params.set("tenantId", tenant.id);
+        const result = await apiFetch<EmployeeList>(`/admin/employees?${params.toString()}`);
+        if (redirectByStatus(result.status)) return;
+        if (!result.ok) {
+          const text = errorText(result, "Gagal memuat daftar karyawan.");
+          setCandidatesError(text);
+          notify("error", text);
+          setCandidates([]);
+          return;
+        }
+        const page = result.data?.data ?? [];
+        all.push(...page);
+        const total = result.data?.total ?? all.length;
+        if (page.length === 0 || all.length >= total) break;
+        offset += pageSize;
+      }
+      setCandidates(all);
+      if (preselectUserId) {
+        const found = all.find((row) => row.userId === preselectUserId);
+        setSelectedUserId(found ? found.userId : null);
+      }
+    },
+    [notify, tenant?.id],
+  );
+
   // Tautan "Lihat di Organisasi" dari Karyawan: buka modal dengan user terpilih.
   useEffect(() => {
     const param = new URLSearchParams(window.location.search).get("userId");
     if (!param || preselectRef.current === param) return;
     preselectRef.current = param;
     setAddOpen(true);
-    void (async () => {
-      const result = await apiFetch<EmployeeList>("/admin/employees?limit=100&offset=0");
-      if (!result.ok) return;
-      const found = (result.data?.data ?? []).find((row) => row.userId === param);
-      if (found) {
-        setCandidates([found]);
-        setSelectedUserId(found.userId);
-      }
-    })();
+    void loadCandidates(param);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   async function submitCreate(event: React.FormEvent) {
@@ -542,7 +578,7 @@ export function OrganizationPage() {
     }
     if (
       !window.confirm(
-        `Buat organisasi "${name}" (slug: ${slug})?${createAddSelf ? " Anda akan otomatis menjadi anggota aktif." : ""}`,
+        `Buat organisasi "${name}" (slug: ${slug})?${createAddSelf ? " Anda akan ditambahkan sebagai anggota aktif." : ""}`,
       )
     ) {
       return;
@@ -594,21 +630,6 @@ export function OrganizationPage() {
     await loadAll();
   }
 
-  async function searchCandidates(event?: React.FormEvent) {
-    event?.preventDefault();
-    setCandidates(null);
-    const params = new URLSearchParams({ limit: "25", offset: "0" });
-    if (addQ.trim()) params.set("q", addQ.trim());
-    const result = await apiFetch<EmployeeList>(`/admin/employees?${params.toString()}`);
-    if (redirectByStatus(result.status)) return;
-    if (!result.ok) {
-      notify("error", errorText(result, "Gagal mencari karyawan."));
-      setCandidates([]);
-      return;
-    }
-    setCandidates(result.data?.data ?? []);
-  }
-
   async function submitAddMember(event: React.FormEvent) {
     event.preventDefault();
     if (!tenant || !selectedUserId) {
@@ -631,6 +652,7 @@ export function OrganizationPage() {
     setAddOpen(false);
     setSelectedUserId(null);
     setCandidates(null);
+    setCandidatesError(null);
     await loadAll();
   }
 
@@ -701,6 +723,9 @@ export function OrganizationPage() {
     Boolean(meId) &&
     Boolean(members?.some((m) => m.userId === meId && !m.removedAt));
 
+  const selectedCandidate =
+    candidates?.find((candidate) => candidate.userId === selectedUserId) ?? null;
+
   return (
     <div className="mx-auto max-w-4xl space-y-4">
       <PageHeader title="Organisasi" description="Kelola organisasi Nathara dan anggotanya." />
@@ -724,8 +749,9 @@ export function OrganizationPage() {
         <section className="card space-y-3">
           <h2 className="font-semibold">Buat organisasi pertama</h2>
           <p className="text-sm muted">
-            HSE mendukung satu organisasi. Setelah dibuat, pengguna non-admin yang
-            masuk akan otomatis terhubung ke organisasi ini.
+            HSE mendukung satu organisasi. Setelah dibuat, tambahkan anggota
+            secara manual dari daftar Karyawan — pengguna tidak terhubung
+            sendiri saat masuk.
           </p>
           <form className="space-y-3" onSubmit={(e) => void submitCreate(e)}>
             <FormField label="Nama organisasi *">
@@ -766,7 +792,7 @@ export function OrganizationPage() {
         <>
           {tenant.status !== "active" && (
             <section className="card space-y-2" role="alert">
-              <p className="font-medium">Organisasi tidak aktif. Pengguna baru tidak akan otomatis terhubung.</p>
+              <p className="font-medium">Organisasi tidak aktif. Keanggotaan hanya berubah lewat tambah/ubah anggota manual.</p>
               <p className="text-sm">
                 Status saat ini: {TENANT_STATUS_LABEL[tenant.status] ?? tenant.status}.
               </p>
@@ -865,8 +891,16 @@ export function OrganizationPage() {
                 className="btn"
                 disabled={busy}
                 onClick={() => {
+                  if (addOpen) {
+                    setAddOpen(false);
+                    setCandidates(null);
+                    setCandidatesError(null);
+                    setSelectedUserId(null);
+                    return;
+                  }
                   setAddOpen(true);
                   setSelectedUserId(null);
+                  void loadCandidates();
                 }}
               >
                 Tambah anggota
@@ -876,69 +910,81 @@ export function OrganizationPage() {
             {addOpen && (
               <form className="space-y-3 border-t pt-3" onSubmit={(e) => void submitAddMember(e)}>
                 <h3 className="font-medium">Tambah anggota dari Karyawan</h3>
-                <FilterBar>
-                  <FormField label="Cari nama/email" grow>
-                    <input
-                      type="search"
-                      className={inputClass}
-                      value={addQ}
-                      maxLength={200}
-                      onChange={(e) => setAddQ(e.target.value)}
-                      placeholder="Ketik lalu Cari"
-                    />
-                  </FormField>
-                  <ButtonGroup>
-                    <button type="button" className="btn" disabled={busy} onClick={() => void searchCandidates()}>
-                      Cari
-                    </button>
+                <FormField label="Karyawan *" grow>
+                  <select
+                    className={inputClass}
+                    value={selectedUserId ?? ""}
+                    disabled={busy || candidates === null || candidates.length === 0}
+                    required
+                    onChange={(e) => setSelectedUserId(e.target.value || null)}
+                  >
+                    <option value="" disabled>
+                      {candidates === null
+                        ? "Memuat karyawan…"
+                        : candidatesError
+                          ? "Gagal memuat karyawan"
+                          : candidates.length === 0
+                            ? "Tidak ada karyawan"
+                            : "Pilih karyawan"}
+                    </option>
+                    {(candidates ?? []).map((candidate) => {
+                      const inThisTenant = candidate.membership
+                        ? !tenant || candidate.membership.tenantId === tenant.id
+                        : false;
+                      const alreadyMember = Boolean(
+                        candidate.membership && !candidate.membership.removedAt && inThisTenant,
+                      );
+                      const removedMember = Boolean(
+                        candidate.membership?.removedAt && inThisTenant,
+                      );
+                      const suffix = alreadyMember
+                        ? " (Sudah anggota)"
+                        : removedMember
+                          ? " (Dikeluarkan)"
+                          : "";
+                      return (
+                        <option
+                          key={candidate.userId}
+                          value={candidate.userId}
+                          disabled={alreadyMember || removedMember}
+                        >
+                          {`${str(candidate.name)} — ${str(candidate.email)}${suffix}`}
+                        </option>
+                      );
+                    })}
+                  </select>
+                </FormField>
+
+                {candidates === null ? (
+                  <EmptyState>Memuat daftar karyawan…</EmptyState>
+                ) : candidatesError ? (
+                  <div className="space-y-2">
+                    <p role="alert" className="text-sm font-medium text-red-700 dark:text-red-300">
+                      {candidatesError}
+                    </p>
                     <button
                       type="button"
                       className="btn"
                       disabled={busy}
-                      onClick={() => {
-                        setAddOpen(false);
-                        setCandidates(null);
-                        setSelectedUserId(null);
-                      }}
+                      onClick={() => void loadCandidates()}
                     >
-                      Batal
+                      Coba lagi
                     </button>
-                  </ButtonGroup>
-                </FilterBar>
-
-                {candidates === null ? (
-                  <EmptyState>Klik Cari untuk menampilkan karyawan yang bisa ditambahkan.</EmptyState>
+                  </div>
                 ) : candidates.length === 0 ? (
                   <EmptyState>
-                    Tidak ada karyawan yang cocok. Karyawan muncul setelah pengguna masuk lewat SSO.
+                    Belum ada karyawan. Karyawan muncul setelah pengguna masuk lewat SSO.
                   </EmptyState>
-                ) : (
-                  <ul className="space-y-2">
-                    {candidates.map((candidate) => {
-                      const derived = derivedLabel(candidate.membership);
-                      const alreadyMember = Boolean(
-                        candidate.membership && !candidate.membership.removedAt,
-                      );
-                      return (
-                        <li key={candidate.userId} className="flex flex-wrap items-center gap-3 text-sm">
-                          <label className="flex items-center gap-2">
-                            <input
-                              type="radio"
-                              name="member-user"
-                              disabled={alreadyMember}
-                              checked={selectedUserId === candidate.userId}
-                              onChange={() => setSelectedUserId(candidate.userId)}
-                            />
-                            <span className="font-medium">{str(candidate.name)}</span>
-                            <span>{str(candidate.email)}</span>
-                          </label>
-                          <MembershipBadge derived={derived} />
-                          {alreadyMember && <span className="muted">Sudah anggota</span>}
-                        </li>
-                      );
-                    })}
-                  </ul>
-                )}
+                ) : selectedCandidate ? (
+                  <p className="flex flex-wrap items-center gap-2 text-sm">
+                    <span className="font-medium">{str(selectedCandidate.name)}</span>
+                    <span>{str(selectedCandidate.email)}</span>
+                    <MembershipBadge derived={derivedLabel(selectedCandidate.membership)} />
+                    {selectedCandidate.membership && !selectedCandidate.membership.removedAt && (
+                      <span className="muted">Sudah anggota</span>
+                    )}
+                  </p>
+                ) : null}
 
                 <FormField
                   label="Status keanggotaan"

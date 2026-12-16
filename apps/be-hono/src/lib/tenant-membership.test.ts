@@ -6,7 +6,7 @@
  * lewat LEFT JOIN `admin-org.ts` — diuji di `admin-org.test.ts`), dan admin
  * menambahkan anggota secara eksplisit dari halaman Organisasi
  * (POST `/v1/admin/tenants/:id/members`). Jalur otomatis SA-0028
- * (ensure saat login) dan endpoint ensure SA-0030
+ * (provisioning keanggotaan saat login) dan endpoint SA-0030
  * DIMATIKAN/dihapus — test helper lama dihapus, diganti assert manual-only:
  * exchange non-admin → 0 baris `tenant_users`; workspace 403
  * `mapping_missing` sampai admin menambahkan; `suspended` tidak pernah
@@ -17,7 +17,7 @@
  * (`./flow`) untuk `runSsoExchange` sungguhan. Jalankan:
  * `bun test apps/be-hono/src/lib/tenant-membership.test.ts`
  */
-import { afterEach, describe, expect, mock, test } from "bun:test";
+import { describe, expect, mock, test } from "bun:test";
 import {
   auditLog,
   people,
@@ -38,7 +38,6 @@ process.env.SSO_AUTHORIZATION_URL = "https://sso.example.test/authorize";
 process.env.SSO_TOKEN_URL = "https://sso.example.test/token";
 process.env.SUPABASE_ANON_KEY = "test-anon-key-bukan-asli";
 process.env.SUPERADMIN_DATABASE_URL = "postgresql://test:test@localhost:5432/test";
-delete process.env.HSE_TENANT_SLUG;
 
 const TENANT_ACME = "22222222-2222-4222-8222-222222222222";
 const ADMIN_USER = "user-admin-uji-1";
@@ -74,12 +73,7 @@ function resetState() {
   state.users = [];
   state.people = [];
   state.audits = [];
-  delete process.env.HSE_TENANT_SLUG;
 }
-
-afterEach(() => {
-  delete process.env.HSE_TENANT_SLUG;
-});
 
 /** Ekstrak nilai param dari kondisi drizzle (chunk `.value`) secara rekursif. */
 function paramsOf(cond: unknown): unknown[] {
@@ -413,7 +407,7 @@ describe("SA-0031 manual-only — exchange/login tidak membuat tenant_users", ()
     );
   });
 
-  test("login kedua tetap 0 baris tenant_users (tidak ada auto-provision tersembunyi)", async () => {
+  test("login kedua tetap 0 baris tenant_users (tidak ada provisioning tersembunyi saat login)", async () => {
     resetState();
     const claims = { sub: "sub-umum-2", name: "Sari Umum", role: "user", scope: "UMUM" };
     expect((await doExchange(claims, "umum2@example.test")).status).toBe(200);
@@ -505,10 +499,9 @@ describe("SA-0031 manual-only — exchange/login tidak membuat tenant_users", ()
     expect(state.tenantUsers).toHaveLength(0);
   });
 
-  test("env slug / tenant ambigu tidak lagi relevan di login: tetap 200 dan 0 baris (tanpa resolusi tenant saat login)", async () => {
+  test("tenant ambigu tidak lagi relevan di login: tetap 200 dan 0 baris (tanpa resolusi tenant saat login)", async () => {
     resetState();
     state.tenants.push({ id: "22222222-2222-4222-8222-222222222223", slug: "lain", name: "Lain", status: "active" });
-    process.env.HSE_TENANT_SLUG = "acme";
     const exEnv = await doExchange(
       { sub: "sub-env", name: "Env User", role: "user", scope: "UMUM" },
       "env@example.test",

@@ -184,8 +184,10 @@ generalRoutes.get("/search", requireGeneralPrincipal, async (c) => {
 
 /* ============================================================================
  * SA-HSE-0027 §8.2 P1-NA-1..4 — jalur non-admin G1 (`/workspace`).
- * Keputusan PM: D-N1 A/B, D-N2 B (auto-provision `tenant_users` saat login,
- * SA-HSE-0028; banner hanya bila provisi gagal/baris nonaktif),
+ * Keputusan PM: D-N1 A/B, D-N2 manual-only SA-HSE-0031 (`tenant_users`
+ * hanya dibuat admin secara eksplisit dari Organisasi; login tidak pernah
+ * membuat/mengaktifkan `tenant_users`; banner bila belum ada baris/baris
+ * nonaktif),
  * D-N3 B, D-N4 A, D-N5 B, D-N6 A, D-N7 A, D-N8 A, D-N11 B, D-N12 B.
  * Kepemilikan ditegakkan di SQL (`WHERE tenant + owner`); body klien tidak
  * pernah dipercaya untuk tenant/owner/reference/status awal.

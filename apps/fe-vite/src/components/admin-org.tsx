@@ -458,9 +458,13 @@ export function OrganizationPage() {
   const [createSlug, setCreateSlug] = useState("nathara");
   const [createAddSelf, setCreateAddSelf] = useState(true);
 
-  // Form ubah organisasi.
+  // Form ubah organisasi (di dalam modal "Ubah data").
   const [editName, setEditName] = useState("");
   const [editStatus, setEditStatus] = useState("active");
+  const [editOpen, setEditOpen] = useState(false);
+  const editTitleId = useId();
+  const editTriggerRef = useRef<HTMLButtonElement>(null);
+  const editDialogRef = useRef<HTMLDivElement>(null);
 
   // Modal tambah anggota (state tombol, pola hse-modal existing).
   const [addOpen, setAddOpen] = useState(false);
@@ -647,6 +651,73 @@ export function OrganizationPage() {
     // efek jalan lagi saat dialog benar-benar ter-render.
   }, [addOpen, tenant?.id]);
 
+  const closeEditModal = useCallback(() => {
+    if (busy) return;
+    setEditOpen(false);
+  }, [busy]);
+  const closeEditRef = useRef(closeEditModal);
+  closeEditRef.current = closeEditModal;
+
+  // Modal ubah data: fokus awal ke field pertama (nama organisasi), trap
+  // Tab, Esc + klik backdrop = tutup (state lokal, URL tidak berubah),
+  // scroll lock body, fokus kembali ke tombol "Ubah data" saat tutup.
+  // Pola sama dengan modal tambah anggota di atas.
+  useEffect(() => {
+    if (!editOpen) return;
+    const previouslyFocused = document.activeElement as HTMLElement | null;
+    document.body.classList.add("hse-modal-open");
+    const focusableItems = () =>
+      Array.from(
+        editDialogRef.current?.querySelectorAll<HTMLElement>(
+          [
+            "button:not([disabled])",
+            "[href]",
+            "input:not([disabled])",
+            "select:not([disabled])",
+            "textarea:not([disabled])",
+            '[tabindex]:not([tabindex="-1"])',
+          ].join(", "),
+        ) ?? [],
+      );
+    const items = focusableItems();
+    const initial =
+      items.find(
+        (el) =>
+          el instanceof HTMLInputElement ||
+          el instanceof HTMLSelectElement ||
+          el instanceof HTMLTextAreaElement,
+      ) ?? items[0];
+    initial?.focus();
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        closeEditRef.current();
+        return;
+      }
+      if (event.key !== "Tab") return;
+      const visible = focusableItems();
+      if (visible.length === 0) return;
+      const first = visible[0];
+      const last = visible[visible.length - 1];
+      if (!first || !last) return;
+      const active = document.activeElement;
+      const outside = !editDialogRef.current?.contains(active);
+      if (event.shiftKey && (active === first || outside)) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && (active === last || outside)) {
+        event.preventDefault();
+        first.focus();
+      }
+    }
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("keydown", handleKeyDown);
+      document.body.classList.remove("hse-modal-open");
+      (editTriggerRef.current ?? previouslyFocused)?.focus?.();
+    };
+  }, [editOpen]);
+
   // Tautan "Lihat di Organisasi" dari Karyawan: buka modal dengan user terpilih.
   useEffect(() => {
     const param = new URLSearchParams(window.location.search).get("userId");
@@ -716,6 +787,7 @@ export function OrganizationPage() {
       return;
     }
     notify("success", "Organisasi berhasil diubah.");
+    setEditOpen(false);
     await loadAll();
   }
 
@@ -889,7 +961,35 @@ export function OrganizationPage() {
           )}
 
           <section className="card space-y-3">
-            <h2 className="font-semibold">{tenant.name}</h2>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="font-semibold">{tenant.name}</h2>
+              <ButtonGroup>
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={busy}
+                  onClick={() => {
+                    setToasts([]);
+                    void loadAll();
+                  }}
+                >
+                  Muat ulang
+                </button>
+                <button
+                  ref={editTriggerRef}
+                  type="button"
+                  className="btn"
+                  disabled={busy}
+                  onClick={() => {
+                    setEditName(tenant.name);
+                    setEditStatus(tenant.status);
+                    setEditOpen(true);
+                  }}
+                >
+                  Ubah data
+                </button>
+              </ButtonGroup>
+            </div>
             <dl className="grid gap-2 text-sm sm:grid-cols-2">
               <div>
                 <dt className="font-medium">Slug (tidak bisa diubah)</dt>
@@ -912,50 +1012,6 @@ export function OrganizationPage() {
                 <dd>{dateLabel(tenant.createdAt)}</dd>
               </div>
             </dl>
-            <form className="space-y-3" onSubmit={(e) => void submitEdit(e)}>
-              <FormField label="Nama organisasi *">
-                <input
-                  className={inputClass}
-                  value={editName}
-                  maxLength={120}
-                  required
-                  onChange={(e) => setEditName(e.target.value)}
-                />
-              </FormField>
-              <label className="hse-field">
-                <span className="font-medium">Status organisasi</span>
-                <select
-                  className={inputClass}
-                  value={editStatus}
-                  onChange={(e) => setEditStatus(e.target.value)}
-                >
-                  <option value="active">Aktif</option>
-                  <option value="suspended">Ditangguhkan</option>
-                  <option value="archived">Diarsipkan</option>
-                </select>
-                {editStatus === "archived" && (
-                  <span className="text-xs text-red-700 dark:text-red-300">
-                    Organisasi yang masih memiliki anggota aktif tidak bisa diarsipkan.
-                  </span>
-                )}
-              </label>
-              <ButtonGroup>
-                <button type="submit" className="btn" disabled={busy}>
-                  {busy ? "Menyimpan…" : "Simpan perubahan"}
-                </button>
-                <button
-                  type="button"
-                  className="btn"
-                  disabled={busy}
-                  onClick={() => {
-                    setToasts([]);
-                    void loadAll();
-                  }}
-                >
-                  Muat ulang
-                </button>
-              </ButtonGroup>
-            </form>
           </section>
 
           {meId && !actorIsMember && (
@@ -1156,6 +1212,88 @@ export function OrganizationPage() {
                         disabled={busy || !selectedUserId}
                       >
                         {busy ? "Menambah…" : "Tambahkan anggota"}
+                      </button>
+                    </div>
+                  </footer>
+                </form>
+              </div>
+            </div>
+          )}
+          {editOpen && (
+            <div
+              className="hse-modal-backdrop"
+              onClick={(event) => {
+                if (event.target === event.currentTarget) closeEditModal();
+              }}
+            >
+              <div
+                ref={editDialogRef}
+                className="hse-modal-dialog"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby={editTitleId}
+              >
+                <header className="hse-modal-header">
+                  <h2 id={editTitleId} className="hse-modal-title">
+                    Ubah data organisasi
+                  </h2>
+                  <button
+                    type="button"
+                    className="hse-modal-close"
+                    aria-label="Tutup"
+                    disabled={busy}
+                    onClick={closeEditModal}
+                  >
+                    ×
+                  </button>
+                </header>
+                <form className="hse-modal-form" onSubmit={(e) => void submitEdit(e)}>
+                  <div className="hse-modal-body">
+                    <div className="space-y-3">
+                      <FormField label="Nama organisasi *">
+                        <input
+                          className={inputClass}
+                          value={editName}
+                          maxLength={120}
+                          required
+                          onChange={(e) => setEditName(e.target.value)}
+                        />
+                      </FormField>
+                      <label className="hse-field">
+                        <span className="font-medium">Status organisasi</span>
+                        <select
+                          className={inputClass}
+                          value={editStatus}
+                          onChange={(e) => setEditStatus(e.target.value)}
+                        >
+                          <option value="active">Aktif</option>
+                          <option value="suspended">Ditangguhkan</option>
+                          <option value="archived">Diarsipkan</option>
+                        </select>
+                        {editStatus === "archived" && (
+                          <span className="text-xs text-red-700 dark:text-red-300">
+                            Organisasi yang masih memiliki anggota aktif tidak bisa diarsipkan.
+                          </span>
+                        )}
+                      </label>
+                    </div>
+                  </div>
+                  <footer className="hse-modal-footer">
+                    <div className="hse-modal-actions">
+                      <button
+                        type="button"
+                        className="btn hse-modal-btn-cancel"
+                        disabled={busy}
+                        onClick={closeEditModal}
+                      >
+                        Batal
+                      </button>
+                      <button
+                        type="submit"
+                        className="btn hse-modal-btn-save"
+                        disabled={busy}
+                      >
+                        {busy ? "Menyimpan…" : "Simpan perubahan"}
                       </button>
                     </div>
                   </footer>

@@ -438,7 +438,9 @@ async function startSigning(tenantId: string, principal: Principal, id: string) 
     const frozenAt = new Date();
     await tx
       .update(assessmentTable)
-      .set({ signingFrozenAt: frozenAt, updatedAt: frozenAt })
+      // SA-0033 P1: freeze mengubah Draft → Pending. `in_progress` dikecualikan
+      // trigger konten, jadi tidak menaikkan `signing_revision`.
+      .set({ signingFrozenAt: frozenAt, inProgress: false, updatedAt: frozenAt })
       .where(
         and(
           eq(assessmentTable.tenantId, tenantId),

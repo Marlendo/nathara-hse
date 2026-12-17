@@ -24,7 +24,7 @@ import {
 import { SignaturePad } from "./signature-pad";
 import { HseCreateModal } from "./hse-create-modal";
 import { HseSubNavTabs as SubNav } from "./hse-module-tabs";
-import { ButtonGroup, DataTable, DetailField, EmptyState, FilterBar, Notice as SharedNotice, PageHeader, Pagination as SharedPagination, StatusBadge as SharedStatusBadge, StatusFilterSelect, fieldLabelId, statusLabelId } from "./ui/shared";
+import { ButtonGroup, DataTable, DetailField, EmptyState, FilterBar, Notice as SharedNotice, PageHeader, Pagination as SharedPagination, StatusBadge as SharedStatusBadge, StatusFilterSelect, fieldLabelId, hiraStateLabel, statusLabelId } from "./ui/shared";
 
 type Row = Record<string, unknown>;
 type RosterRow = {
@@ -197,7 +197,17 @@ function Pagination({ basePath, page, total }: { basePath: string; page: number;
   );
 }
 
-function RecordTable({ rows, basePath, dateKey }: { rows: Row[]; basePath: string; dateKey: string }) {
+function RecordTable({
+  rows,
+  basePath,
+  dateKey,
+  stateOf,
+}: {
+  rows: Row[];
+  basePath: string;
+  dateKey: string;
+  stateOf?: (row: Row) => unknown;
+}) {
   if (rows.length === 0) return <EmptyState>Tidak ada data.</EmptyState>;
   return (
     <DataTable
@@ -216,7 +226,12 @@ function RecordTable({ rows, basePath, dateKey }: { rows: Row[]; basePath: strin
             </Link>
           </td>
           <td>{titleOf(row)}</td>
-          <td><StatusBadge value={row.status ?? row.reviewStatus} /></td>
+          <td>
+            <StatusBadge
+              value={stateOf ? stateOf(row) : (row.status ?? row.reviewStatus)}
+              children={stateOf ? hiraStateLabel(stateOf(row)) : undefined}
+            />
+          </td>
           <td className="muted">{formatIncidentDateTime(row[dateKey] ?? row.createdAt)}</td>
         </tr>
       ))}
@@ -247,6 +262,9 @@ type ListSpec = {
   // SA-HSE-0027 P1-ADM-1: insiden memakai form shared yang sama dengan
   // /workspace (field wajib lengkap); entity lain tetap HseCreateModal lama.
   createKind?: "incident";
+  // SA-0033 P1: filter state HIRA pakai label khusus (Draft, Menunggu
+  // tinjauan, …). Modul lain tetap memakai `statusLabelId` default.
+  statusLabelOf?: (value: string) => string;
 };
 
 function DomainListPage({ spec }: { spec: ListSpec }) {
@@ -392,9 +410,23 @@ function DomainListPage({ spec }: { spec: ListSpec }) {
               if (event.key === "Enter") setQuery(spec.basePath, { q: event.currentTarget.value || undefined, page: undefined });
             }}
           />
-          <StatusFilterSelect value={status} options={spec.statuses} onChange={setStatus} />
+          <StatusFilterSelect
+            value={status}
+            options={spec.statuses}
+            onChange={setStatus}
+            labelOf={spec.statusLabelOf}
+          />
         </FilterBar>
-        {loading ? <Notice>Memuat…</Notice> : <RecordTable rows={rows} basePath={spec.basePath} dateKey={spec.dateKey} />}
+        {loading ? <Notice>Memuat…</Notice> : (
+          <RecordTable
+            rows={rows}
+            basePath={spec.basePath}
+            dateKey={spec.dateKey}
+            stateOf={spec.entity === "hazard-assessments"
+              ? (row) => row.state ?? row.reviewStatus
+              : undefined}
+          />
+        )}
         <Pagination basePath={spec.basePath} page={query.page} total={total} />
       </section>
     </div>
@@ -423,6 +455,10 @@ function DomainDetailPage({
     field: string;
     statuses?: readonly string[];
     actions?: Record<string, readonly WorkflowAction[]>;
+    // SA-0033 P1: HIRA memakai state turunan (`row.state`) sebagai kunci aksi
+    // dan label, bukan `reviewStatus` mentah (draft juga ber-status pending).
+    stateOf?: (row: Row) => string;
+    labelOf?: (value: string) => string;
   };
   externalReloadNonce?: number;
   extraActions?: (row: Row) => ReactNode;
@@ -435,6 +471,9 @@ function DomainDetailPage({
   const { row, loading, reload } = useDetail(entity, id);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+  const workflowState = row && workflow
+    ? (workflow.stateOf?.(row) ?? String(row[workflow.field] ?? ""))
+    : "";
 
   // SA-HSE-0025: muat ulang detail setelah aksi tanda tangan di panel roster.
   useEffect(() => {
@@ -507,10 +546,12 @@ function DomainDetailPage({
           {extraSections?.(row)}
           {workflow && (
             <section className="card space-y-3">
-              <h2 className="text-lg font-semibold">Alur kerja · {statusLabelId(row[workflow.field])}</h2>
+              <h2 className="text-lg font-semibold">
+                Alur kerja · {(workflow.labelOf ?? statusLabelId)(workflowState)}
+              </h2>
               <ButtonGroup>
                 {workflow.actions ? (
-                  (workflow.actions[String(row[workflow.field] ?? "")] ?? []).map((action) => (
+                  (workflow.actions[workflowState] ?? []).map((action) => (
                     <button
                       key={action.to}
                       type="button"
@@ -971,7 +1012,7 @@ const HAZID_NAV = [
   { label: "Alur", href: "/hazard-assessments/flows" },
   { label: "Kelola", href: "/hazard-assessments/manage" },
 ];
-const HAZID_STATUSES = ["all", "pending", "approved", "rejected"] as const;
+const HAZID_STATUSES = ["all", "draft", "pending", "approved", "rejected"] as const;
 
 export function HazardAssessmentsPage() {
   return <DomainListPage spec={{
@@ -981,6 +1022,7 @@ export function HazardAssessmentsPage() {
     statuses: HAZID_STATUSES,
     dateKey: "occurredAt",
     nav: HAZID_NAV,
+    statusLabelOf: hiraStateLabel,
     createLabel: "Penilaian baru",
     createFields: [
       { name: "reference", label: "Referensi", required: true },
@@ -992,6 +1034,9 @@ export function HazardAssessmentsPage() {
 
 /** SA-HSE-0025 Step 2 — aksi review HIRA per status (matrix §2). */
 const HAZID_REVIEW_ACTIONS: Record<string, readonly WorkflowAction[]> = {
+  // SA-0033 P1: Draft belum bisa ditinjau; tombol review tidak ditampilkan
+  // (BE juga menolak 409 invalid_state bila dipaksa).
+  draft: [],
   pending: [
     { to: "approved", label: "Setujui", confirm: "Setujui penilaian ini? Semua penandatangan harus sudah tanda tangan." },
     { to: "rejected", label: "Tolak", notePrompt: "Alasan penolakan (opsional):" },
@@ -1014,7 +1059,15 @@ export function HazardAssessmentDetailPage() {
       <DomainDetailPage
         entity="hazard-assessments" basePath="/hazard-assessments" title="Penilaian bahaya"
         fields={["reference", "jobScope", "occurredAt", "locationOnSite", "reviewStatus", "signingRevision", "locked"]}
-        workflow={{ field: "reviewStatus", actions: HAZID_REVIEW_ACTIONS }}
+        workflow={{
+          field: "reviewStatus",
+          actions: HAZID_REVIEW_ACTIONS,
+          stateOf: (row) => String(row.state ?? row.reviewStatus ?? "pending"),
+          labelOf: hiraStateLabel,
+        }}
+        formatValue={(field, value, row) =>
+          field === "reviewStatus" ? hiraStateLabel(row.state ?? value) : value
+        }
         externalReloadNonce={detailNonce}
       />
       <section className="card space-y-3">

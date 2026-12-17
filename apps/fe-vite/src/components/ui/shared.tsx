@@ -99,11 +99,15 @@ export function StatusFilterSelect({
   options,
   onChange,
   ariaLabel = "Filter status",
+  labelOf,
 }: {
   value: string;
   options: readonly string[];
   onChange: (value: string) => void;
   ariaLabel?: string;
+  // Opsional: label khusus domain (mis. state HIRA). Tanpa ini tetap pakai
+  // `statusLabelId` global seperti sebelumnya.
+  labelOf?: (value: string) => string;
 }) {
   return (
     <label className="inline-flex items-center gap-2 text-sm">
@@ -114,11 +118,13 @@ export function StatusFilterSelect({
         value={value}
         onChange={(event) => onChange(event.target.value)}
       >
-        <option value="all">{statusLabelId("all")}</option>
+        <option value="all">{labelOf ? labelOf("all") : statusLabelId("all")}</option>
         {options
           .filter((option) => option !== "all")
           .map((option) => (
-            <option key={option} value={option}>{statusLabelId(option)}</option>
+            <option key={option} value={option}>
+              {labelOf ? labelOf(option) : statusLabelId(option)}
+            </option>
           ))}
       </select>
     </label>
@@ -174,6 +180,10 @@ const TONE_BY_STATUS: Record<string, string> = {
   wait: "wait",
   in_progress: "wait",
   "in-progress": "wait",
+  // SA-0033 P1 — state HIRA (display).
+  draft: "new",
+  approved: "ok",
+  rejected: "closed",
   pending: "wait",
   pending_verification: "wait",
   invited: "wait",
@@ -258,6 +268,24 @@ export function statusLabelId(value: unknown): string {
   const raw = String(value ?? "");
   const key = raw.trim().toLowerCase().replace(/\s+/g, "_");
   return STATUS_LABEL_ID[key] ?? raw;
+}
+
+/**
+ * SA-HSE-0033 P1 — label state HIRA (DISPLAY ONLY). Tidak mengubah lookup
+ * `statusLabelId` global yang dipakai modul lain. `state` dari BE sudah
+ * turunan tunggal: draft | pending | approved | rejected.
+ */
+export const HIRA_STATE_LABEL_ID: Record<string, string> = {
+  draft: "Draft",
+  pending: "Menunggu tinjauan",
+  approved: "Disetujui",
+  rejected: "Ditolak",
+};
+
+export function hiraStateLabel(value: unknown): string {
+  const raw = String(value ?? "");
+  const key = raw.trim().toLowerCase().replace(/\s+/g, "_");
+  return HIRA_STATE_LABEL_ID[key] ?? statusLabelId(value);
 }
 
 /**

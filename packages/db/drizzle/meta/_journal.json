@@ -750,6 +750,13 @@
       "when": 1795364177108,
       "tag": "0107_drop_account_password",
       "breakpoints": true
+    },
+    {
+      "idx": 107,
+      "version": "7",
+      "when": 1797480000000,
+      "tag": "0108_hazid_draft_state",
+      "breakpoints": true
     }
   ]
 }

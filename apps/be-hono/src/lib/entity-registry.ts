@@ -48,6 +48,11 @@ import {
   isHazidReviewStatus,
 } from "./hazid-workflow";
 import {
+  hazidDisplayState,
+  hazidStatusFilter,
+  withHazidState,
+} from "./hazid-state";
+import {
   CAPA_MANAGED_FIELDS,
   allowedCapaTransitions,
   capaReference,
@@ -304,9 +309,23 @@ export async function listEntityRows(
     // aktif) + `tenantFilter`/`deletedFilter` → tidak membuka jalur lintas
     // tenant. Kolom `state` dipakai entitas yang menyimpan status di sana
     // (mis. reports); tanpa kolom keduanya filter diabaikan (backward compat).
+    // SA-0033 P1: HIRA TIDAK punya kolom `status`/`state` — filter lama
+    // diam-diam diabaikan. Sekarang memakai helper state tunggal yang
+    // menerjemahkan draft/pending/approved/rejected (dan active) ke kolom
+    // asli `review_status`/`in_progress`/`signing_frozen_at`/`locked`.
     if (query.status) {
-      const statusCol = rawColumn(entity.table, "status") ?? rawColumn(entity.table, "state");
-      if (statusCol) filters.push(eq(statusCol, query.status));
+      if (entity.key === "hazard-assessments") {
+        const stateFilter = hazidStatusFilter(query.status, {
+          reviewStatus: rawColumn(entity.table, "reviewStatus"),
+          inProgress: rawColumn(entity.table, "inProgress"),
+          signingFrozenAt: rawColumn(entity.table, "signingFrozenAt"),
+          locked: rawColumn(entity.table, "locked"),
+        });
+        if (stateFilter) filters.push(stateFilter);
+      } else {
+        const statusCol = rawColumn(entity.table, "status") ?? rawColumn(entity.table, "state");
+        if (statusCol) filters.push(eq(statusCol, query.status));
+      }
     }
     const active = filters.filter(Boolean);
     const where = active.length ? and(...active) : undefined;
@@ -316,7 +335,9 @@ export async function listEntityRows(
       tx.select({ c: count() }).from(entity.table).where(where),
     ]);
     return {
-      data: rows.map(safeRow),
+      data: entity.key === "hazard-assessments"
+        ? rows.map((row: unknown) => withHazidState(safeRow(row)))
+        : rows.map(safeRow),
       total: Number(totals[0]?.c ?? 0),
       limit: query.limit,
       offset: query.offset,
@@ -335,7 +356,9 @@ export async function getEntityRow(
   return scopedDb(principal, async (tx: AnyDb) => {
     const where = and(eq(idCol, id), tenantFilter(entity, principal), deletedFilter(entity));
     const [row] = await tx.select().from(entity.table).where(where).limit(1);
-    return row ? safeRow(row) : null;
+    if (!row) return null;
+    // SA-0033 P1: detail admin memakai state yang SAMA dengan list/G1.
+    return entity.key === "hazard-assessments" ? withHazidState(safeRow(row)) : safeRow(row);
   });
 }
 
@@ -558,6 +581,8 @@ export type HazidPatchOutcome =
   | { kind: "not_found" }
   | { kind: "invalid_fields"; fields: string[] }
   | { kind: "locked" }
+  // SA-0033 P1: draft belum boleh ditinjau (harus disubmit dulu di P2).
+  | { kind: "invalid_state"; state: "draft" }
   | {
       kind: "signatures_incomplete";
       reason: "not_frozen" | "no_crew" | "unsigned";
@@ -602,7 +627,8 @@ function isHazidStaleError(err: unknown): boolean {
  * - Review: matrix `reviewStatus`; `→ approved` wajib frozen + crew > 0 +
  *   semua signed (409 `signatures_incomplete` + reason). `from === to` →
  *   no-op tanpa audit. Transisi sah → side-effect server + 1 audit `review`.
- *   Review BOLEH saat `locked` (bukan perubahan isi, D5).
+ *   Review BOLEH saat `locked` (bukan perubahan isi, D5), TETAPI draft
+ *   (SA-0033 P1) ditolak 409 `invalid_state` sampai disubmit/freeze.
  * - Non-review: konten saat `locked` → `locked` (409). `locked` berubah →
  *   `lockedAt`/`lockedByTenantUserId` server + audit `lock`/`unlock`.
  * - Error trigger DB P0001 locked → `locked`; stale → `conflict`.
@@ -651,6 +677,12 @@ export async function patchHazardAssessmentRow(
         const from = String(parent.reviewStatus ?? "pending");
         // No-op idempotent: TANPA audit, TANPA side-effect (matrix `=`).
         if (from === to) return { kind: "ok", row: safeRow(parent) };
+        // SA-0033 P1: Draft = pending + in_progress + belum dibekukan + tidak
+        // terkunci. Draft TIDAK bisa ditinjau (approve/reject) sampai
+        // disubmit/freeze oleh transisi server yang sah.
+        if (hazidDisplayState(parent) === "draft") {
+          return { kind: "invalid_state", state: "draft" };
+        }
 
         if (to === "approved") {
           const sigRows = await tx
@@ -720,7 +752,9 @@ export async function patchHazardAssessmentRow(
       // --- Jalur non-review: hormati `locked`, audit lock/unlock. ---
       const [current] = await tx.select().from(entity.table).where(where).limit(1);
       if (!current) return { kind: "not_found" };
-      const lockAllowedKeys = new Set(["inProgress", "locked", "updatedAt"]);
+      // SA-0033 P1: `inProgress` sudah server-managed (HAZID_MANAGED_FIELDS),
+      // jangan lagi masuk daftar kunci yang diizinkan saat locked.
+      const lockAllowedKeys = new Set(["locked", "updatedAt"]);
       const hasContentBeyondLock = Object.keys(body).some(
         (k) => !lockAllowedKeys.has(k),
       );

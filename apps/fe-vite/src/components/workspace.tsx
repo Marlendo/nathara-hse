@@ -50,6 +50,7 @@ import {
   StatusFilterSelect,
   ToastCard,
   fieldLabelId,
+  hiraStateLabel,
   statusLabelId,
   type DataTableColumn,
 } from "./ui/shared";
@@ -66,7 +67,7 @@ const PER_PAGE = 25;
 const INCIDENT_STATUS_OPTIONS = [
   "all", "reported", "under_investigation", "pending_review", "closed", "reopened",
 ] as const;
-const HIRA_STATUS_OPTIONS = ["all", "pending", "approved", "rejected"] as const;
+const HIRA_STATUS_OPTIONS = ["all", "draft", "pending", "approved", "rejected"] as const;
 const CAPA_STATUS_OPTIONS = [
   "all", "open", "in_progress", "pending_verification", "closed", "cancelled",
 ] as const;
@@ -77,7 +78,7 @@ const INCIDENT_DETAIL_FIELDS = [
   "occurredAt", "location", "Dilaporkan oleh", "locked",
 ] as const;
 const HIRA_DETAIL_FIELDS = [
-  "reference", "jobScope", "occurredAt", "locationOnSite", "reviewStatus",
+  "reference", "jobScope", "occurredAt", "locationOnSite", "reviewStatus", "state",
   "signingRevision", "locked",
 ] as const;
 const CAPA_DETAIL_FIELDS = [
@@ -128,7 +129,10 @@ function formatValue(field: string, value: unknown, row: Row): unknown {
   if (field === "Dilaporkan oleh") return incidentReporterLabel(row);
   if (field === "type") return INCIDENT_TYPES[String(value)] ?? str(value);
   if (field === "severity") return INCIDENT_SEVERITIES[String(value)] ?? str(value);
-  if (field === "status" || field === "reviewStatus") return statusLabelId(value);
+  if (field === "state" || field === "reviewStatus") {
+    return hiraStateLabel(field === "state" ? value : (row.state ?? value));
+  }
+  if (field === "status") return statusLabelId(value);
   if (DATE_FIELDS.has(field)) return formatIncidentDateTime(value);
   return value;
 }
@@ -208,6 +212,7 @@ function MineListCard({
   emptyText,
   actions,
   extraStatusCell,
+  statusLabelOf,
 }: {
   title: string;
   options: readonly string[];
@@ -227,6 +232,7 @@ function MineListCard({
   emptyText: string;
   actions?: React.ReactNode;
   extraStatusCell?: (row: Row) => React.ReactNode;
+  statusLabelOf?: (value: string) => string;
 }) {
   const columns: DataTableColumn[] = [
     { key: "reference", label: "Referensi" },
@@ -245,6 +251,7 @@ function MineListCard({
           value={status}
           options={options}
           ariaLabel={`Filter status · ${title}`}
+          labelOf={statusLabelOf}
           onChange={(value) => {
             onStatusChange(value);
             onPageChange(1);
@@ -273,7 +280,10 @@ function MineListCard({
               </td>
               <td>{str(row[titleKey])}</td>
               <td>
-                <StatusBadge value={row[statusKey] ?? row.status} />
+                <StatusBadge
+                  value={row[statusKey] ?? row.status}
+                  children={statusKey === "state" ? hiraStateLabel(row[statusKey]) : undefined}
+                />
                 {extraStatusCell ? <span className="ml-2">{extraStatusCell(row)}</span> : null}
               </td>
               <td className="muted">{formatIncidentDateTime(row[dateKey] ?? row.createdAt)}</td>
@@ -593,6 +603,7 @@ function HiraSection({ notify, mapped }: { notify: Notify; mapped: boolean }) {
       <MineListCard
         title="Penilaian HIRA saya"
         options={HIRA_STATUS_OPTIONS}
+        statusLabelOf={hiraStateLabel}
         status={status}
         onStatusChange={(value) => { setStatus(value); setDetail(null); }}
         page={page}
@@ -600,7 +611,7 @@ function HiraSection({ notify, mapped }: { notify: Notify; mapped: boolean }) {
         total={total}
         rows={rows}
         titleKey="jobScope"
-        statusKey="reviewStatus"
+        statusKey="state"
         dateKey="occurredAt"
         dateLabel="Terjadi"
         openLabel="Lihat & tanda tangan"
@@ -615,6 +626,9 @@ function HiraSection({ notify, mapped }: { notify: Notify; mapped: boolean }) {
       {detail && (
         <div className="space-y-3">
           <DetailView fields={HIRA_DETAIL_FIELDS} row={detail.assessment} />
+          {detail.assessment.state === "draft" && (
+            <Notice>Draft masih disusun dan belum bisa ditinjau.</Notice>
+          )}
           <section className="card space-y-3">
             <h2 className="text-lg font-semibold">
               Detail penilaian {str(detail.assessment.reference)} (revisi {detail.signingRevision})

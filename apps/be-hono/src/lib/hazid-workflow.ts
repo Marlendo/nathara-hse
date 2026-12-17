@@ -16,6 +16,9 @@ export const MAX_SIGNING_CREW = 250;
 export const HAZID_MANAGED_FIELDS = [
   "signingRevision",
   "signingFrozenAt",
+  // SA-0033 P1 (D33-1=A): Draft = in_progress. Hanya transisi server yang
+  // boleh menulisnya (submit/freeze/revisi); PATCH klien → 400.
+  "inProgress",
   "lockedAt",
   "lockedByTenantUserId",
   "reviewedAt",

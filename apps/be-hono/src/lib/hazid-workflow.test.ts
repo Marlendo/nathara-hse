@@ -76,6 +76,7 @@ describe("hazid-workflow (SA-0025 Step 2)", () => {
     expect([...HAZID_MANAGED_FIELDS]).toEqual([
       "signingRevision",
       "signingFrozenAt",
+      "inProgress", // SA-0033 P1 — Draft hanya lewat transisi server.
       "lockedAt",
       "lockedByTenantUserId",
       "reviewedAt",

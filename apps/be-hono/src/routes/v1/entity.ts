@@ -249,6 +249,13 @@ entityRoutes.patch("/:entity/:id", denyNonHseSession, requirePrincipal, csrfGuar
                 "locked",
                 "Penilaian terkunci. Buka kunci dulu untuk mengubah isi.",
               );
+            case "invalid_state":
+              throw new ApiWriteError(
+                409,
+                "invalid_state",
+                "Draft belum bisa ditinjau. Kirim pengajuan terlebih dahulu.",
+                { state: outcome.state },
+              );
             case "signatures_incomplete":
               throw new ApiWriteError(
                 409,

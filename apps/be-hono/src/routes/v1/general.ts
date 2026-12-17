@@ -23,7 +23,12 @@ import { getAdminDb, withTenantDb } from "../../lib/db";
 import { apiError, apiHeaders } from "../../lib/http";
 import { MINE_SPECS, mineWhere, type MineContext, type MineSpec } from "../../lib/general-scope";
 import { parseEntityQuery, safeRow } from "../../lib/entity-registry";
-import { isHazidReviewStatus } from "../../lib/hazid-workflow";
+import {
+  hazidDisplayState,
+  hazidStatusFilter,
+  isHazidStateFilter,
+  withHazidState,
+} from "../../lib/hazid-state";
 import { incidentReference, isIncidentStatus } from "../../lib/incident-workflow";
 import { reporterViewInTx } from "../../lib/incident-reporter";
 import { ApiWriteError } from "../../lib/idempotency";
@@ -728,6 +733,10 @@ function hiraListItem(
     occurredAt: assessment.occurredAt ?? null,
     locationOnSite: assessment.locationOnSite ?? null,
     reviewStatus: assessment.reviewStatus ?? null,
+    // SA-0033 P1: state turunan tunggal (draft/pending/approved/rejected)
+    // + penanda Draft aslinya untuk FE non-admin.
+    state: hazidDisplayState(assessment),
+    inProgress: Boolean(assessment.inProgress),
     signingRevision: revision,
     signingFrozenAt: assessment.signingFrozenAt ?? null,
     locked: Boolean(assessment.locked),
@@ -754,7 +763,8 @@ generalRoutes.get("/hira", requireGeneralPrincipal, async (c) => {
     if (checked instanceof Response) return checked;
     const ctx = checked;
     const status = c.req.query("status");
-    if (status && !isHazidReviewStatus(status)) {
+    // SA-0033 P1: `draft` adalah state filter (bukan enum review_status).
+    if (status && !isHazidStateFilter(status)) {
       return invalidBody(c, ["status"]);
     }
     // Default 200 mempertahankan kontrak lama; hanya request dengan `limit`
@@ -787,7 +797,15 @@ generalRoutes.get("/hira", requireGeneralPrincipal, async (c) => {
         inArray(assessmentTable.id, assessmentIds),
         isNull(assessmentTable.deletedAt),
       ];
-      if (status) assessmentFilters.push(eq(assessmentTable.reviewStatus, status));
+      if (status) {
+        const stateFilter = hazidStatusFilter(status, {
+          reviewStatus: assessmentTable.reviewStatus,
+          inProgress: assessmentTable.inProgress,
+          signingFrozenAt: assessmentTable.signingFrozenAt,
+          locked: assessmentTable.locked,
+        });
+        if (stateFilter) assessmentFilters.push(stateFilter);
+      }
       const assessments = await db
         .select()
         .from(assessmentTable)
@@ -931,7 +949,8 @@ generalRoutes.get("/hira/:assessmentId", requireGeneralPrincipal, async (c) => {
       return c.json({
         entity: "hazard-assessments",
         data: {
-          assessment: safeRow(assessment),
+          assessment: withHazidState(safeRow(assessment)),
+          state: hazidDisplayState(assessment),
           signingRevision: revision,
           frozen: Boolean(assessment.signingFrozenAt),
           snapshot: round?.snapshot ?? null,

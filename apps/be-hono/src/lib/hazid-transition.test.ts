@@ -68,7 +68,9 @@ function resetAssessment(overrides: Row = {}) {
     reviewedByTenantUserId: null,
     signingRevision: 1,
     signingFrozenAt: null,
-    inProgress: true,
+    // SA-0033 P1: default fixtures = Pending (sudah disubmit). Draft dibuat
+    // eksplisit dengan `inProgress: true` di test khusus Draft.
+    inProgress: false,
     locked: false,
     lockedAt: null,
     lockedByTenantUserId: null,
@@ -685,7 +687,7 @@ describe("HIRA Step 2 SA-0025 — PATCH reviewStatus (mock app.request)", () => 
     expect(state.audits).toHaveLength(0);
   });
 
-  test("locked: konten → 409 locked; inProgress tetap boleh; lock/unlock → lockedAt/lockedBy server + audit; review saat locked → 200", async () => {
+  test("locked: konten → 409 locked; inProgress server-managed → 400; lock/unlock → lockedAt/lockedBy server + audit; review saat locked → 200", async () => {
     resetAssessment({
       locked: true,
       lockedAt: new Date(),
@@ -702,11 +704,13 @@ describe("HIRA Step 2 SA-0025 — PATCH reviewStatus (mock app.request)", () => 
     expect(state.assessment?.jobScope).toBe("Pekerjaan uji");
     expect(state.audits).toHaveLength(0);
 
+    // SA-0033 P1: inProgress bukan lagi field yang bisa di-PATCH klien.
     const inProgress = await req("PATCH", `/v1/hazard-assessments/${ASSESSMENT_ID}`, {
       inProgress: false,
     });
-    expect(inProgress.status).toBe(200);
-    expect(state.assessment?.inProgress).toBe(false);
+    expect(inProgress.status).toBe(400);
+    expect(inProgress.json.error.code).toBe("invalid_request");
+    expect(inProgress.json.error.details.fields).toEqual(["inProgress"]);
     expect(state.audits).toHaveLength(0);
 
     // D5: review boleh saat locked (tanda tangan lengkap).
@@ -735,6 +739,56 @@ describe("HIRA Step 2 SA-0025 — PATCH reviewStatus (mock app.request)", () => 
     expect(state.assessment?.lockedByTenantUserId).toBe(TENANT_USER_ID);
     expect(state.audits).toHaveLength(3);
     expect(state.audits[2]!.action).toBe("lock");
+  });
+
+  test("SA-0033 P1 draft: review ditolak 409 invalid_state (approve/reject), tanpa audit", async () => {
+    resetAssessment({ inProgress: true });
+    seedSignature({ personId: PERSON_1, signedAt: new Date(), signatureAttachmentId: nextUuid() });
+    const approve = await req("PATCH", `/v1/hazard-assessments/${ASSESSMENT_ID}`, {
+      reviewStatus: "approved",
+    });
+    expect(approve.status).toBe(409);
+    expect(approve.json.error.code).toBe("invalid_state");
+    expect(approve.json.error.details).toEqual({ state: "draft" });
+    const reject = await req("PATCH", `/v1/hazard-assessments/${ASSESSMENT_ID}`, {
+      reviewStatus: "rejected",
+      reviewNote: "draft ditolak",
+    });
+    expect(reject.status).toBe(409);
+    expect(reject.json.error.code).toBe("invalid_state");
+    expect(state.assessment?.reviewStatus).toBe("pending");
+    expect(state.audits).toHaveLength(0);
+  });
+
+  test("SA-0033 P1 draft: isi boleh diubah (state tetap draft), submit/freeze di luar P1; signing tidak berubah", async () => {
+    resetAssessment({ inProgress: true });
+    const edit = await req("PATCH", `/v1/hazard-assessments/${ASSESSMENT_ID}`, {
+      jobScope: "Ruang lingkup diedit saat draft",
+    });
+    expect(edit.status).toBe(200);
+    expect(state.assessment?.jobScope).toBe("Ruang lingkup diedit saat draft");
+    expect(state.assessment?.inProgress).toBe(true);
+    expect(state.assessment?.signingRevision).toBe(1);
+    expect(state.assessment?.signingFrozenAt).toBeNull();
+    expect(state.audits).toHaveLength(0);
+  });
+
+  test("SA-0033 P1: frozen/terkunci dengan inProgress=true tetap Pending (review sah), Pending biasa tidak berubah", async () => {
+    resetAssessment({ signingFrozenAt: new Date(), inProgress: true });
+    seedSignature({ personId: PERSON_1, signedAt: new Date(), signatureAttachmentId: nextUuid() });
+    const frozenReview = await req("PATCH", `/v1/hazard-assessments/${ASSESSMENT_ID}`, {
+      reviewStatus: "approved",
+    });
+    expect(frozenReview.status).toBe(200);
+    expect(state.audits).toHaveLength(1);
+
+    resetAssessment({ locked: true, signingFrozenAt: new Date(), inProgress: true });
+    seedSignature({ personId: PERSON_1, signedAt: new Date(), signatureAttachmentId: nextUuid() });
+    const lockedReview = await req("PATCH", `/v1/hazard-assessments/${ASSESSMENT_ID}`, {
+      reviewStatus: "rejected",
+    });
+    expect(lockedReview.status).toBe(200);
+    expect(state.audits).toHaveLength(1);
   });
 
   test("guard: sesi non-HSE → 403 (PATCH + endpoint C), anon → 401 (PATCH + endpoint A), tanpa audit", async () => {

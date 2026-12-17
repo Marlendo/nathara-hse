@@ -23,6 +23,7 @@ import { getAdminDb, withTenantDb } from "../../lib/db";
 import { apiError, apiHeaders } from "../../lib/http";
 import { MINE_SPECS, mineWhere, type MineContext, type MineSpec } from "../../lib/general-scope";
 import { parseEntityQuery, safeRow } from "../../lib/entity-registry";
+import { isHazidReviewStatus } from "../../lib/hazid-workflow";
 import { incidentReference, isIncidentStatus } from "../../lib/incident-workflow";
 import { reporterViewInTx } from "../../lib/incident-reporter";
 import { ApiWriteError } from "../../lib/idempotency";
@@ -740,13 +741,27 @@ function hiraListItem(
   };
 }
 
-/** GET /v1/general/hira — assessment yang roster-nya memuat signature saya. */
+/**
+ * GET /v1/general/hira — assessment yang roster-nya memuat signature saya.
+ * Filter `status` aditif (opsional) = `reviewStatus` HIRA; pagination aditif
+ * `limit`/`offset` (default 200 = perilaku lama). Tanpa param keduanya,
+ * respons tidak berubah. Tenant + kepemilikan roster TIDAK berubah.
+ */
 generalRoutes.get("/hira", requireGeneralPrincipal, async (c) => {
   try {
     const principal = c.get("principal") as GeneralPrincipal;
     const checked = await requireMyContext(c, principal, "hira.read.own");
     if (checked instanceof Response) return checked;
     const ctx = checked;
+    const status = c.req.query("status");
+    if (status && !isHazidReviewStatus(status)) {
+      return invalidBody(c, ["status"]);
+    }
+    // Default 200 mempertahankan kontrak lama; hanya request dengan `limit`
+    // eksplisit yang dipaginasi (FE /workspace memakai 25 per halaman).
+    const query = parseEntityQuery(c.req.query() as Record<string, string>);
+    const limit = c.req.query("limit") ? query.limit : 200;
+    const offset = query.offset;
     if (!ctx.personIds.length) {
       apiHeaders(c, principal);
       return c.json({ entity: "hazard-assessments", data: [], total: 0 });
@@ -767,16 +782,16 @@ generalRoutes.get("/hira", requireGeneralPrincipal, async (c) => {
       return c.json({ entity: "hazard-assessments", data: [], total: 0 });
     }
     return ctxDb(ctx, async (db: any) => {
+      const assessmentFilters: any[] = [
+        eq(assessmentTable.tenantId, ctx.tenantId),
+        inArray(assessmentTable.id, assessmentIds),
+        isNull(assessmentTable.deletedAt),
+      ];
+      if (status) assessmentFilters.push(eq(assessmentTable.reviewStatus, status));
       const assessments = await db
         .select()
         .from(assessmentTable)
-        .where(
-          and(
-            eq(assessmentTable.tenantId, ctx.tenantId),
-            inArray(assessmentTable.id, assessmentIds),
-            isNull(assessmentTable.deletedAt),
-          ),
-        )
+        .where(and(...assessmentFilters))
         .limit(200);
       const data: unknown[] = [];
       for (const assessment of assessments as Array<Record<string, unknown>>) {
@@ -799,7 +814,13 @@ generalRoutes.get("/hira", requireGeneralPrincipal, async (c) => {
         );
       }
       apiHeaders(c, principal);
-      return c.json({ entity: "hazard-assessments", data, total: data.length });
+      return c.json({
+        entity: "hazard-assessments",
+        data: data.slice(offset, offset + limit),
+        total: data.length,
+        limit,
+        offset,
+      });
     });
   } catch (err) {
     return failMine(c, err);
@@ -1031,25 +1052,34 @@ const capaPatchBody = z
   })
   .refine((v) => Object.keys(v).length > 0, { message: "Body kosong" });
 
-function ownCapaWhere(ctx: MyContext, id?: string) {
+function ownCapaWhere(ctx: MyContext, id?: string, status?: string) {
   const filters: any[] = [
     eq(capaTable.tenantId, ctx.tenantId),
     eq(capaTable.ownerTenantUserId, ctx.tenantUserId),
     isNull(capaTable.deletedAt),
   ];
   if (id) filters.push(eq(capaTable.id, id));
+  if (status) filters.push(eq(capaTable.status, status));
   return and(...filters);
 }
 
-/** GET /v1/general/capa — CAPA milik saya sebagai owner. */
+/**
+ * GET /v1/general/capa — CAPA milik saya sebagai owner.
+ * Filter `status` aditif (opsional); tanpa param perilaku lama tidak berubah.
+ * Predikat tenant + owner tetap di `ownCapaWhere` (satu tempat, tidak dilonggarkan).
+ */
 generalRoutes.get("/capa", requireGeneralPrincipal, async (c) => {
   try {
     const principal = c.get("principal") as GeneralPrincipal;
     const checked = await requireMyContext(c, principal, "entity.read.mine");
     if (checked instanceof Response) return checked;
     const ctx = checked;
+    const status = c.req.query("status");
+    if (status && !(CA_STATUSES as readonly string[]).includes(status)) {
+      return invalidBody(c, ["status"]);
+    }
     const query = parseEntityQuery(c.req.query() as Record<string, string>);
-    const filters: any[] = [ownCapaWhere(ctx)];
+    const filters: any[] = [ownCapaWhere(ctx, undefined, status ?? undefined)];
     if (query.q) {
       filters.push(
         or(

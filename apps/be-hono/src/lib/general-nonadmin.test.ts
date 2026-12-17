@@ -231,15 +231,21 @@ function selectRows(table: unknown, where: unknown, selection?: any): Row[] {
     return filtered.map((r) => ({ ...r }));
   }
   if (table === hazidAssessments) {
+    const reviewStatuses = ["pending", "approved", "rejected"];
+    const wantedStatuses = strings.filter((s) => reviewStatuses.includes(s));
     const filtered = state.assessments.filter(
       (a) =>
         !a.deletedAt &&
-        (!uuids.some((u) => u !== TENANT_ID) || uuids.includes(a.id)),
+        uuids.includes(a.tenantId) &&
+        (!uuids.some((u) => u !== TENANT_ID) || uuids.includes(a.id)) &&
+        (wantedStatuses.length === 0 || wantedStatuses.includes(a.reviewStatus)),
     );
     return filtered.map((a) => ({ ...a }));
   }
   if (table === hazidAssessmentSignatures) {
     let rows = [...state.signatures];
+    const tenantId = uuids.find((u) => u === TENANT_ID || u === OTHER_TENANT_ID);
+    if (tenantId) rows = rows.filter((r) => r.tenantId === tenantId);
     const assessmentId = uuids.find((u) => state.assessments.some((a) => a.id === u));
     if (assessmentId) rows = rows.filter((r) => r.assessmentId === assessmentId);
     const sigId = uuids.find((u) => state.signatures.some((s) => s.id === u));
@@ -552,6 +558,26 @@ describe("P1-NA-2 insiden non-admin (D-N1 A, D-N3 B, D-N6 A, D-N7 A, D-N8 A, D-N
     expect(closed.json.data.rootCause).toBe("Rahasia investigasi");
   });
 
+  test("filter status `?status=` menyaring milik sendiri; status asing → 400; admin → 403", async () => {
+    resetAll();
+    // Owner punya 1 insiden under_investigation; yang reported punya OTHER_TU.
+    const under = await req("GET", "/v1/general/incidents?status=under_investigation");
+    expect(under.status).toBe(200);
+    expect(under.json.data).toHaveLength(1);
+    expect(under.json.data[0].id).toBe(INCIDENT_ID);
+
+    const reported = await req("GET", "/v1/general/incidents?status=reported");
+    expect(reported.status).toBe(200);
+    expect(reported.json.data).toHaveLength(0); // TIDAK bocor dari owner lain.
+
+    const invalid = await req("GET", "/v1/general/incidents?status=foo");
+    expect(invalid.status).toBe(400);
+    expect(invalid.json.error.details.issues).toContain("status");
+    expect((await req("GET", "/v1/general/incidents?status=closed", undefined, ADMIN_COOKIE)).status).toBe(403);
+    expect(gucTenants.every((t) => t === TENANT_ID)).toBe(true);
+    expect(gucTenants).not.toContain(OTHER_TENANT_ID);
+  });
+
   test("detail memuat pelapor aditif (nama/email) tanpa supabase_sub/token", async () => {
     resetAll();
     const own = await req("GET", `/v1/general/incidents/${INCIDENT_ID}`);
@@ -704,6 +730,59 @@ describe("P1-NA-3 HIRA crew (D-N1 B, D-N5 B)", () => {
     expect((await req("GET", "/v1/general/hira", undefined, ADMIN_COOKIE)).status).toBe(403);
   });
 
+  test("filter status HIRA (`reviewStatus`) menyaring roster saya; tenant asing tidak ikut", async () => {
+    resetAll();
+    state.assessments[1]!.reviewStatus = "approved";
+    state.signatures.push({
+      id: nextUuid(), tenantId: TENANT_ID, assessmentId: ASSESSMENT2_ID, revision: 1,
+      signatureType: "internal", personId: PERSON_OWNER, externalName: null, signerName: null,
+      signatureAttachmentId: null, signedAt: null, requestExpiresAt: null,
+      createdAt: new Date("2026-01-01T00:00:00.000Z"), updatedAt: new Date("2026-01-01T00:00:00.000Z"),
+    });
+    // Assessment tenant lain + signature atas person saya: tetap tak boleh tampil.
+    const foreignId = nextUuid();
+    state.assessments.push({
+      id: foreignId, tenantId: OTHER_TENANT_ID, reference: "HAZ-ASING", jobScope: "Asing",
+      reviewStatus: "pending", signingRevision: 1, signingFrozenAt: null, locked: false,
+      deletedAt: null, createdAt: new Date("2026-01-01T00:00:00.000Z"),
+    });
+    state.signatures.push({
+      id: nextUuid(), tenantId: OTHER_TENANT_ID, assessmentId: foreignId, revision: 1,
+      signatureType: "internal", personId: PERSON_OWNER, externalName: null, signerName: null,
+      signatureAttachmentId: null, signedAt: null, requestExpiresAt: null,
+      createdAt: new Date("2026-01-01T00:00:00.000Z"), updatedAt: new Date("2026-01-01T00:00:00.000Z"),
+    });
+
+    const pending = await req("GET", "/v1/general/hira?status=pending");
+    expect(pending.status).toBe(200);
+    expect(pending.json.data).toHaveLength(1);
+    expect(pending.json.data[0].id).toBe(ASSESSMENT_ID);
+    expect(pending.json.data[0].reviewStatus).toBe("pending");
+
+    const approved = await req("GET", "/v1/general/hira?status=approved");
+    expect(approved.status).toBe(200);
+    expect(approved.json.data).toHaveLength(1);
+    expect(approved.json.data[0].id).toBe(ASSESSMENT2_ID);
+
+    const all = await req("GET", "/v1/general/hira");
+    expect(all.json.data).toHaveLength(2); // default 200 = perilaku lama.
+    expect(JSON.stringify(all.json)).not.toContain("HAZ-ASING");
+
+    // Pagination aditif (FE /workspace: 25/halaman) tidak mengubah default.
+    const page2 = await req("GET", "/v1/general/hira?limit=1&offset=1");
+    expect(page2.status).toBe(200);
+    expect(page2.json.data).toHaveLength(1);
+    expect(page2.json.data[0].id).toBe(ASSESSMENT2_ID);
+    expect(page2.json.total).toBe(2);
+
+    const invalid = await req("GET", "/v1/general/hira?status=foo");
+    expect(invalid.status).toBe(400);
+    expect(invalid.json.error.details.issues).toContain("status");
+    expect((await req("GET", "/v1/general/hira?status=pending", undefined, ADMIN_COOKIE)).status).toBe(403);
+    expect(gucTenants.every((t) => t === TENANT_ID)).toBe(true);
+    expect(gucTenants).not.toContain(OTHER_TENANT_ID);
+  });
+
   test("tanda tangan milik sendiri → 200; milik orang lain → 404; ink invalid → 400", async () => {
     resetAll();
     const mine = state.signatures[0]!;
@@ -751,6 +830,39 @@ describe("P1-NA-4 CAPA owner (D-N4 A)", () => {
     expect(submit.status).toBe(200);
     expect(submit.json.data.status).toBe("pending_verification");
     expect(submit.json.data.verificationNotes).toBe("Siap diperiksa");
+  });
+
+  test("filter status CAPA menyaring owner saya; tenant asing tidak ikut; status asing → 400", async () => {
+    resetAll();
+    state.capas[0]!.status = "in_progress";
+    // CAPA tenant lain dengan owner id sama tetap tak boleh tampil.
+    state.capas.push({
+      id: nextUuid(), tenantId: OTHER_TENANT_ID, reference: "CA-ASING", title: "CAPA asing",
+      description: null, severity: "low", status: "open", ownerTenantUserId: OWNER_TU,
+      verificationRequired: false, verificationNotes: null, verifiedByTenantUserId: null,
+      verifiedAt: null, closedAt: null, actionTaken: null, dueOn: null,
+      createdAt: new Date("2026-01-01T00:00:00.000Z"), deletedAt: null,
+    });
+
+    const progress = await req("GET", "/v1/general/capa?status=in_progress");
+    expect(progress.status).toBe(200);
+    expect(progress.json.data).toHaveLength(1);
+    expect(progress.json.data[0].id).toBe(CAPA_ID);
+
+    const open = await req("GET", "/v1/general/capa?status=open");
+    expect(open.status).toBe(200);
+    expect(open.json.data).toHaveLength(0); // milik owner lain + tenant asing.
+    expect(JSON.stringify(open.json)).not.toContain("CA-ASING");
+
+    const all = await req("GET", "/v1/general/capa");
+    expect(all.json.data).toHaveLength(1);
+
+    const invalid = await req("GET", "/v1/general/capa?status=foo");
+    expect(invalid.status).toBe(400);
+    expect(invalid.json.error.details.issues).toContain("status");
+    expect((await req("GET", "/v1/general/capa?status=open", undefined, ADMIN_COOKIE)).status).toBe(403);
+    expect(gucTenants.every((t) => t === TENANT_ID)).toBe(true);
+    expect(gucTenants).not.toContain(OTHER_TENANT_ID);
   });
 
   test("close/cancel/reopen → 403; lompat status → 409; server-managed → 400; CAPA orang lain → 404; admin → 403", async () => {

@@ -10,7 +10,15 @@
  * anggota dari halaman Organisasi; login tidak pernah membuat mapping.
  * Banner bila belum ditambahkan admin (`unmapped`) atau baris nonaktif
  * (`inactive`) — tanpa tombol hubungkan dan tanpa saran masuk ulang.
- * NOL dependency baru; NOL inline style (className pola batch2-b22).
+ *
+ * Parity KOMPONEN & LAYOUT dengan modul admin (batch2-b22 + ui/shared):
+ * PageHeader, FilterBar + StatusFilterSelect (state lokal, default "Semua",
+ * TANPA URL), DataTable, Pagination, EmptyState/Notice, ToastCard, detail
+ * card `DetailField` + `formatValue` (pola `DomainDetailPage`), dan
+ * `IncidentFormModal` shared. Data tetap milik user sendiri (G1) dan aksi
+ * dibatasi peran: edit/batal insiden selama `reported`, tanda tangan HIRA
+ * milik sendiri, transisi CAPA owner — TANPA aksi admin (approve/reject/
+ * verify/close). NOL dependency baru; NOL inline style.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
@@ -28,45 +36,62 @@ import {
   type IncidentFormValues,
 } from "./incident-form";
 import { SignaturePad } from "./signature-pad";
-import { ButtonGroup, EmptyState, FormField, PageHeader, ToastCard } from "./ui/shared";
+import {
+  ButtonGroup,
+  DataTable,
+  DetailField,
+  EmptyState,
+  FilterBar,
+  FormField,
+  Notice,
+  PageHeader,
+  Pagination,
+  StatusBadge,
+  StatusFilterSelect,
+  ToastCard,
+  fieldLabelId,
+  statusLabelId,
+  type DataTableColumn,
+} from "./ui/shared";
 
 type Row = Record<string, any>;
 type Toast = { kind: "success" | "error"; text: string } | null;
 type Notify = (kind: "success" | "error", text: string) => void;
+type MinePath = "incidents" | "hira" | "capa";
 
 const EMPTY = "—";
+const PER_PAGE = 25;
 
-/* ------------------------------ label ID ---------------------------------- */
-// `INCIDENT_TYPES` / `INCIDENT_SEVERITIES` / validasi / body ada di
-// `incident-form.tsx` — satu sumber untuk admin (/incidents) dan sini.
-const INCIDENT_STATUSES: Record<string, string> = {
-  reported: "Dilaporkan",
-  under_investigation: "Dalam investigasi",
-  pending_review: "Menunggu review",
-  closed: "Ditutup",
-  reopened: "Dibuka kembali",
-};
-const CAPA_STATUSES: Record<string, string> = {
-  open: "Terbuka",
-  in_progress: "Dikerjakan",
-  pending_verification: "Menunggu verifikasi",
-  closed: "Ditutup",
-  cancelled: "Dibatalkan",
-};
+/** Opsi status SAMA dengan modul admin (batch2-b22); `all` = "Semua". */
+const INCIDENT_STATUS_OPTIONS = [
+  "all", "reported", "under_investigation", "pending_review", "closed", "reopened",
+] as const;
+const HIRA_STATUS_OPTIONS = ["all", "pending", "approved", "rejected"] as const;
+const CAPA_STATUS_OPTIONS = [
+  "all", "open", "in_progress", "pending_verification", "closed", "cancelled",
+] as const;
+
+/** Field detail SAMA dengan halaman detail admin (batch2-b22). */
+const INCIDENT_DETAIL_FIELDS = [
+  "reference", "type", "severity", "status", "title", "description",
+  "occurredAt", "location", "Dilaporkan oleh", "locked",
+] as const;
+const HIRA_DETAIL_FIELDS = [
+  "reference", "jobScope", "occurredAt", "locationOnSite", "reviewStatus",
+  "signingRevision", "locked",
+] as const;
+const CAPA_DETAIL_FIELDS = [
+  "reference", "title", "description", "severity", "status", "source",
+  "assignedOn", "dueOn", "rootCause", "actionTaken", "verificationRequired",
+  "verifiedAt", "verificationNotes", "closedAt", "locked",
+] as const;
+const DATE_FIELDS = new Set([
+  "occurredAt", "assignedOn", "dueOn", "verifiedAt", "closedAt",
+]);
 
 function str(value: unknown): string {
   if (value === null || value === undefined || value === "") return EMPTY;
   return String(value);
-}
-
-function dateLabel(value: unknown): string {
-  if (!value) return EMPTY;
-  const date = new Date(String(value));
-  if (Number.isNaN(date.getTime())) return String(value);
-  return new Intl.DateTimeFormat("id-ID", {
-    dateStyle: "medium",
-    timeStyle: "short",
-  }).format(date);
 }
 
 /** Pesan error BE yang aman ditampil: message + issues/fields bila ada. */
@@ -95,29 +120,197 @@ function toLocalInput(value: unknown): string {
   return local.toISOString().slice(0, 16);
 }
 
-function Field({
-  label,
-  children,
+/**
+ * Display-only: enum/ISO mentah → label Indonesia. Kunci lookup tetap
+ * `row[field]` asli, sama seperti `formatValue` di `DomainDetailPage`.
+ */
+function formatValue(field: string, value: unknown, row: Row): unknown {
+  if (field === "Dilaporkan oleh") return incidentReporterLabel(row);
+  if (field === "type") return INCIDENT_TYPES[String(value)] ?? str(value);
+  if (field === "severity") return INCIDENT_SEVERITIES[String(value)] ?? str(value);
+  if (field === "status" || field === "reviewStatus") return statusLabelId(value);
+  if (DATE_FIELDS.has(field)) return formatIncidentDateTime(value);
+  return value;
+}
+
+/** Card detail pola `DomainDetailPage` (batch2-b22): grid `DetailField`. */
+function DetailView({ fields, row }: { fields: readonly string[]; row: Row }) {
+  return (
+    <section className="card grid gap-3 md:grid-cols-3">
+      {fields.map((field) => (
+        <DetailField
+          key={field}
+          label={field === "Dilaporkan oleh" ? field : fieldLabelId(field)}
+          value={formatValue(field, row[field], row)}
+        />
+      ))}
+    </section>
+  );
+}
+
+/** Daftar G1 milik-sendiri dengan pagination lokal (TANPA URL/history). */
+function useMineList<T>(
+  path: MinePath,
+  status: string,
+  page: number,
+  enabled: boolean,
+  notify: Notify,
+  fallback: string,
+) {
+  const [rows, setRows] = useState<T[] | null>(null);
+  const [total, setTotal] = useState(0);
+  const [nonce, setNonce] = useState(0);
+  const reload = useCallback(() => setNonce((n) => n + 1), []);
+  useEffect(() => {
+    if (!enabled) return;
+    let alive = true;
+    const search = new URLSearchParams({
+      limit: String(PER_PAGE),
+      offset: String((page - 1) * PER_PAGE),
+    });
+    // `all` tidak dikirim → endpoint memakai perilama lama (backward compatible).
+    if (status !== "all") search.set("status", status);
+    void apiFetch<{ data?: T[]; total?: number }>(`/general/${path}?${search.toString()}`).then((result) => {
+      if (!alive) return;
+      if (!result.ok) {
+        notify("error", errorText(result, fallback));
+        setRows([]);
+        setTotal(0);
+        return;
+      }
+      setRows(result.data?.data ?? []);
+      setTotal(Number(result.data?.total ?? 0));
+    });
+    return () => {
+      alive = false;
+    };
+  }, [path, status, page, enabled, nonce, notify, fallback]);
+  return { rows, total, reload };
+}
+
+/** Kartu daftar + filter + tabel + empty state + pagination (pola admin). */
+function MineListCard({
+  title,
+  options,
+  status,
+  onStatusChange,
+  page,
+  onPageChange,
+  total,
+  rows,
+  titleKey,
+  statusKey = "status",
+  dateKey,
+  dateLabel,
+  openLabel,
+  onOpen,
+  mapped,
+  emptyText,
+  actions,
+  extraStatusCell,
 }: {
-  label: string;
-  children: React.ReactNode;
+  title: string;
+  options: readonly string[];
+  status: string;
+  onStatusChange: (value: string) => void;
+  page: number;
+  onPageChange: (value: number) => void;
+  total: number;
+  rows: Row[] | null;
+  titleKey: string;
+  statusKey?: string;
+  dateKey: string;
+  dateLabel: string;
+  openLabel: string;
+  onOpen: (id: string) => void;
+  mapped: boolean;
+  emptyText: string;
+  actions?: React.ReactNode;
+  extraStatusCell?: (row: Row) => React.ReactNode;
 }) {
-  return <FormField label={label}>{children}</FormField>;
+  const columns: DataTableColumn[] = [
+    { key: "reference", label: "Referensi" },
+    { key: "title", label: "Judul" },
+    { key: "status", label: "Status" },
+    { key: "date", label: dateLabel },
+  ];
+  return (
+    <section className="card space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="font-semibold">{title}</h2>
+        {actions}
+      </div>
+      <FilterBar ariaLabel={`Filter daftar ${title}`}>
+        <StatusFilterSelect
+          value={status}
+          options={options}
+          ariaLabel={`Filter status · ${title}`}
+          onChange={(value) => {
+            onStatusChange(value);
+            onPageChange(1);
+          }}
+        />
+      </FilterBar>
+      {!mapped ? (
+        <EmptyState>Belum terhubung ke organisasi HSE.</EmptyState>
+      ) : rows === null ? (
+        <Notice>Memuat…</Notice>
+      ) : rows.length === 0 ? (
+        <EmptyState>{emptyText}</EmptyState>
+      ) : (
+        <DataTable columns={columns}>
+          {rows.map((row) => (
+            <tr key={String(row.id)}>
+              <td>
+                <button
+                  type="button"
+                  className="text-teal-700 underline dark:text-teal-300"
+                  aria-label={`${openLabel} ${str(row.reference ?? row.id)}`}
+                  onClick={() => onOpen(String(row.id))}
+                >
+                  {str(row.reference ?? row.id)}
+                </button>
+              </td>
+              <td>{str(row[titleKey])}</td>
+              <td>
+                <StatusBadge value={row[statusKey] ?? row.status} />
+                {extraStatusCell ? <span className="ml-2">{extraStatusCell(row)}</span> : null}
+              </td>
+              <td className="muted">{formatIncidentDateTime(row[dateKey] ?? row.createdAt)}</td>
+            </tr>
+          ))}
+        </DataTable>
+      )}
+      <Pagination
+        pageLabel={`Halaman ${page} · ${total}`}
+        prevDisabled={page <= 1}
+        nextDisabled={page * PER_PAGE >= total}
+        onPrev={() => onPageChange(page - 1)}
+        onNext={() => onPageChange(page + 1)}
+      />
+    </section>
+  );
 }
 
 const inputClass = "w-full rounded-md border px-3 py-2";
 
+function Field({ label, children }: { label: string; children: React.ReactNode }) {
+  return <FormField label={label}>{children}</FormField>;
+}
+
 /* ------------------------------- Insiden ---------------------------------- */
 function IncidentSection({ notify, mapped }: { notify: Notify; mapped: boolean }) {
+  const [status, setStatus] = useState("all");
+  const [page, setPage] = useState(1);
+  const { rows, total, reload } = useMineList<Row>(
+    "incidents", status, page, mapped, notify, "Gagal memuat daftar insiden saya.",
+  );
+
   const [form, setForm] = useState<IncidentFormValues>(emptyIncidentForm);
   const [saving, setSaving] = useState(false);
-
-  // Modal "Lapor insiden baru" — state + tombol pemicu (pola hse-modal
-  // admin-org). Shell + field ada di incident-form.tsx (sama dengan admin).
   const [reportOpen, setReportOpen] = useState(false);
   const reportTriggerRef = useRef<HTMLButtonElement>(null);
 
-  const [rows, setRows] = useState<Row[] | null>(null);
   const [detail, setDetail] = useState<Row | null>(null);
   const [editTitle, setEditTitle] = useState("");
   const [editLocation, setEditLocation] = useState("");
@@ -137,20 +330,6 @@ function IncidentSection({ notify, mapped }: { notify: Notify; mapped: boolean }
     setReportOpen(false);
     setForm(emptyIncidentForm());
   }, [saving]);
-
-  const reload = useCallback(async () => {
-    const result = await apiFetch<{ data?: Row[] }>("/general/incidents?limit=50");
-    if (!result.ok) {
-      notify("error", errorText(result, "Gagal memuat daftar insiden saya."));
-      setRows([]);
-      return;
-    }
-    setRows(result.data?.data ?? []);
-  }, [notify]);
-
-  useEffect(() => {
-    if (mapped) void reload();
-  }, [mapped, reload]);
 
   async function openDetail(id: string) {
     const result = await apiFetch<{ data?: Row }>(`/general/incidents/${id}`);
@@ -191,6 +370,7 @@ function IncidentSection({ notify, mapped }: { notify: Notify; mapped: boolean }
     notify("success", "Laporan insiden berhasil dibuat.");
     setForm(emptyIncidentForm());
     setReportOpen(false);
+    setPage(1);
     void reload();
   }
 
@@ -241,9 +421,24 @@ function IncidentSection({ notify, mapped }: { notify: Notify; mapped: boolean }
 
   return (
     <div className="space-y-4">
-      <section className="card space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="font-semibold">Insiden saya</h2>
+      <MineListCard
+        title="Insiden saya"
+        options={INCIDENT_STATUS_OPTIONS}
+        status={status}
+        onStatusChange={(value) => { setStatus(value); setDetail(null); }}
+        page={page}
+        onPageChange={(value) => { setPage(value); setDetail(null); }}
+        total={total}
+        rows={rows}
+        titleKey="title"
+        statusKey="status"
+        dateKey="occurredAt"
+        dateLabel="Terjadi"
+        openLabel="Lihat detail"
+        onOpen={(id) => void openDetail(id)}
+        mapped={mapped}
+        emptyText="Belum ada laporan. Klik “Lapor insiden” untuk melapor."
+        actions={(
           <button
             ref={reportTriggerRef}
             type="button"
@@ -253,91 +448,65 @@ function IncidentSection({ notify, mapped }: { notify: Notify; mapped: boolean }
           >
             Lapor insiden
           </button>
-        </div>
-        {!mapped || rows === null ? (
-          <EmptyState>{mapped ? "Memuat…" : "Belum terhubung ke organisasi HSE."}</EmptyState>
-        ) : rows.length === 0 ? (
-          <EmptyState>Belum ada laporan. Klik &quot;Lapor insiden&quot; untuk melapor.</EmptyState>
-        ) : (
-          <ul className="divide-y">
-            {rows.map((row) => (
-              <li key={String(row.id)} className="flex flex-wrap items-center gap-3 py-2">
-                <span className="font-medium">{str(row.reference)}</span>
-                <span>{str(row.title)}</span>
-                <span className="muted">{INCIDENT_STATUSES[String(row.status)] ?? str(row.status)}</span>
-                <span className="muted">{dateLabel(row.occurredAt)}</span>
-                <button type="button" className="btn" onClick={() => void openDetail(String(row.id))}>
-                  Lihat detail
-                </button>
-              </li>
-            ))}
-          </ul>
         )}
-      </section>
+      />
 
       {detail && (
-        <section className="card space-y-3">
-          <h2 className="font-semibold">Detail laporan {str(detail.reference)}</h2>
-          <dl className="grid gap-2 text-sm sm:grid-cols-2">
-            <div><dt className="font-medium">Judul</dt><dd>{str(detail.title)}</dd></div>
-            <div><dt className="font-medium">Status</dt><dd>{INCIDENT_STATUSES[String(detail.status)] ?? str(detail.status)}</dd></div>
-            <div><dt className="font-medium">Jenis</dt><dd>{INCIDENT_TYPES[String(detail.type)] ?? str(detail.type)}</dd></div>
-            <div><dt className="font-medium">Tingkat keparahan</dt><dd>{INCIDENT_SEVERITIES[String(detail.severity)] ?? str(detail.severity)}</dd></div>
-            <div><dt className="font-medium">Waktu kejadian</dt><dd>{formatIncidentDateTime(detail.occurredAt)}</dd></div>
-            <div><dt className="font-medium">Lokasi</dt><dd>{str(detail.location)}</dd></div>
-            <div><dt className="font-medium">Dilaporkan oleh</dt><dd>{incidentReporterLabel(detail)}</dd></div>
-          </dl>
-          {detail.description ? <p className="text-sm">{str(detail.description)}</p> : null}
-          {String(detail.status) === "closed" && detail.rootCause ? (
-            <p className="text-sm"><span className="font-medium">Penyebab akar: </span>{str(detail.rootCause)}</p>
-          ) : (
-            <p className="muted text-sm">Hasil investigasi ditampilkan setelah laporan selesai.</p>
-          )}
+        <div className="space-y-3">
+          <DetailView fields={INCIDENT_DETAIL_FIELDS} row={detail} />
+          <section className="card space-y-3">
+            <h2 className="text-lg font-semibold">Detail laporan {str(detail.reference)}</h2>
+            {String(detail.status) === "closed" && detail.rootCause ? (
+              <p className="text-sm"><span className="font-medium">Penyebab akar: </span>{str(detail.rootCause)}</p>
+            ) : (
+              <p className="muted text-sm">Hasil investigasi ditampilkan setelah laporan selesai.</p>
+            )}
 
-          {String(detail.status) === "reported" && (
-            <div className="space-y-3 border-t pt-3">
-              <h3 className="font-semibold">Ubah laporan</h3>
-              <Field label="Judul *">
-                <input className={inputClass} value={editTitle} maxLength={240}
-                  onChange={(e) => setEditTitle(e.target.value)} />
-              </Field>
-              <Field label="Jenis insiden">
-                <select className={inputClass} value={editType} onChange={(e) => setEditType(e.target.value)}>
-                  {Object.entries(INCIDENT_TYPES).map(([value, label]) => (
-                    <option key={value} value={value}>{label}</option>
-                  ))}
-                </select>
-              </Field>
-              <Field label="Tingkat keparahan">
-                <select className={inputClass} value={editSeverity} onChange={(e) => setEditSeverity(e.target.value)}>
-                  {Object.entries(INCIDENT_SEVERITIES).map(([value, label]) => (
-                    <option key={value} value={value}>{label}</option>
-                  ))}
-                </select>
-              </Field>
-              <Field label="Waktu kejadian">
-                <input className={inputClass} type="datetime-local" value={editOccurredAt}
-                  onChange={(e) => setEditOccurredAt(e.target.value)} />
-              </Field>
-              <Field label="Lokasi">
-                <input className={inputClass} value={editLocation} maxLength={500}
-                  onChange={(e) => setEditLocation(e.target.value)} />
-              </Field>
-              <Field label="Deskripsi">
-                <textarea className={inputClass} rows={3} maxLength={5000} value={editDescription}
-                  onChange={(e) => setEditDescription(e.target.value)} />
-              </Field>
-              <ButtonGroup>
-                <button type="button" className="btn" disabled={busy} onClick={() => void saveEdit()}>
-                  Simpan perubahan
-                </button>
-                <button type="button" className="btn" disabled={busy} onClick={() => void cancelReport()}>
-                  Batalkan laporan
-                </button>
-              </ButtonGroup>
-            </div>
-          )}
-        </section>
+            {String(detail.status) === "reported" && (
+              <div className="space-y-3 border-t pt-3">
+                <h3 className="font-semibold">Ubah laporan</h3>
+                <Field label="Judul *">
+                  <input className={inputClass} value={editTitle} maxLength={240}
+                    onChange={(e) => setEditTitle(e.target.value)} />
+                </Field>
+                <Field label="Jenis insiden">
+                  <select className={inputClass} value={editType} onChange={(e) => setEditType(e.target.value)}>
+                    {Object.entries(INCIDENT_TYPES).map(([value, label]) => (
+                      <option key={value} value={value}>{label}</option>
+                    ))}
+                  </select>
+                </Field>
+                <Field label="Tingkat keparahan">
+                  <select className={inputClass} value={editSeverity} onChange={(e) => setEditSeverity(e.target.value)}>
+                    {Object.entries(INCIDENT_SEVERITIES).map(([value, label]) => (
+                      <option key={value} value={value}>{label}</option>
+                    ))}
+                  </select>
+                </Field>
+                <Field label="Waktu kejadian">
+                  <input className={inputClass} type="datetime-local" value={editOccurredAt}
+                    onChange={(e) => setEditOccurredAt(e.target.value)} />
+                </Field>
+                <Field label="Lokasi">
+                  <input className={inputClass} value={editLocation} maxLength={500}
+                    onChange={(e) => setEditLocation(e.target.value)} />
+                </Field>
+                <Field label="Deskripsi">
+                  <textarea className={inputClass} rows={3} maxLength={5000} value={editDescription}
+                    onChange={(e) => setEditDescription(e.target.value)} />
+                </Field>
+                <ButtonGroup>
+                  <button type="button" className="btn" disabled={busy} onClick={() => void saveEdit()}>
+                    Simpan perubahan
+                  </button>
+                  <button type="button" className="btn" disabled={busy} onClick={() => void cancelReport()}>
+                    Batalkan laporan
+                  </button>
+                </ButtonGroup>
+              </div>
+            )}
+          </section>
+        </div>
       )}
 
       <IncidentFormModal
@@ -372,25 +541,15 @@ type HiraDetail = {
 };
 
 function HiraSection({ notify, mapped }: { notify: Notify; mapped: boolean }) {
-  const [rows, setRows] = useState<Row[] | null>(null);
+  const [status, setStatus] = useState("all");
+  const [page, setPage] = useState(1);
+  const { rows, total, reload } = useMineList<Row>(
+    "hira", status, page, mapped, notify, "Gagal memuat daftar penilaian HIRA saya.",
+  );
   const [detail, setDetail] = useState<HiraDetail | null>(null);
   const [signing, setSigning] = useState(false);
   const [saving, setSaving] = useState(false);
   const [signError, setSignError] = useState<string | null>(null);
-
-  const reload = useCallback(async () => {
-    const result = await apiFetch<{ data?: Row[] }>("/general/hira");
-    if (!result.ok) {
-      notify("error", errorText(result, "Gagal memuat daftar penilaian HIRA saya."));
-      setRows([]);
-      return;
-    }
-    setRows(result.data?.data ?? []);
-  }, [notify]);
-
-  useEffect(() => {
-    if (mapped) void reload();
-  }, [mapped, reload]);
 
   async function openDetail(id: string) {
     const result = await apiFetch<{ data?: HiraDetail }>(`/general/hira/${id}`);
@@ -431,133 +590,124 @@ function HiraSection({ notify, mapped }: { notify: Notify; mapped: boolean }) {
 
   return (
     <div className="space-y-4">
-      <section className="card space-y-3">
-        <h2 className="font-semibold">Penilaian HIRA yang menunggu tanda tangan saya</h2>
-        {!mapped || rows === null ? (
-          <EmptyState>{mapped ? "Memuat…" : "Belum terhubung ke organisasi HSE."}</EmptyState>
-        ) : rows.length === 0 ? (
-          <EmptyState>Tidak ada penilaian HIRA yang menunggu tanda tangan Anda.</EmptyState>
-        ) : (
-          <ul className="divide-y">
-            {rows.map((row) => (
-              <li key={String(row.id)} className="flex flex-wrap items-center gap-3 py-2">
-                <span className="font-medium">{str(row.reference)}</span>
-                <span>{str(row.jobScope)}</span>
-                <span className="muted">
-                  {row.mySignature?.signedAt ? "Sudah ditandatangani" : "Belum ditandatangani"}
-                </span>
-                <span className="muted">
-                  {Number(row.signed ?? 0)}/{Number(row.crewTotal ?? 0)} tanda tangan
-                </span>
-                <button type="button" className="btn" onClick={() => void openDetail(String(row.id))}>
-                  Lihat &amp; tanda tangan
-                </button>
-              </li>
-            ))}
-          </ul>
+      <MineListCard
+        title="Penilaian HIRA saya"
+        options={HIRA_STATUS_OPTIONS}
+        status={status}
+        onStatusChange={(value) => { setStatus(value); setDetail(null); }}
+        page={page}
+        onPageChange={(value) => { setPage(value); setDetail(null); }}
+        total={total}
+        rows={rows}
+        titleKey="jobScope"
+        statusKey="reviewStatus"
+        dateKey="occurredAt"
+        dateLabel="Terjadi"
+        openLabel="Lihat & tanda tangan"
+        onOpen={(id) => void openDetail(id)}
+        mapped={mapped}
+        emptyText="Tidak ada penilaian HIRA yang menunggu tanda tangan Anda."
+        extraStatusCell={(row) => (
+          <StatusBadge value={row.mySignature?.signedAt ? "signed" : "pending"} />
         )}
-      </section>
+      />
 
       {detail && (
-        <section className="card space-y-3">
-          <h2 className="font-semibold">
-            Detail penilaian {str(detail.assessment.reference)} (revisi {detail.signingRevision})
-          </h2>
-          <dl className="grid gap-2 text-sm sm:grid-cols-2">
-            <div><dt className="font-medium">Ruang lingkup pekerjaan</dt><dd>{str(detail.assessment.jobScope)}</dd></div>
-            <div><dt className="font-medium">Tanggal penilaian</dt><dd>{dateLabel(detail.assessment.occurredAt)}</dd></div>
-            <div><dt className="font-medium">Lokasi</dt><dd>{str(detail.assessment.locationOnSite)}</dd></div>
-            <div><dt className="font-medium">Pengumpulan tanda tangan</dt>
-              <dd>{detail.frozen ? "Sudah dimulai" : "Belum dimulai"}</dd></div>
-          </dl>
+        <div className="space-y-3">
+          <DetailView fields={HIRA_DETAIL_FIELDS} row={detail.assessment} />
+          <section className="card space-y-3">
+            <h2 className="text-lg font-semibold">
+              Detail penilaian {str(detail.assessment.reference)} (revisi {detail.signingRevision})
+            </h2>
 
-          <div className="space-y-2 border-t pt-3">
-            <h3 className="font-semibold">Isi penilaian (baca sebelum menandatangani)</h3>
-            {detail.hazards.length > 0 && (
-              <div>
-                <p className="font-medium text-sm">Bahaya &amp; pengendalian</p>
-                <ul className="list-disc pl-5 text-sm">
-                  {detail.hazards.map((h, i) => (
-                    <li key={String(h.id ?? i)}>
-                      {str(h.name ?? h.hazardName)}
-                      {h.standardControls ? ` — ${str(h.standardControls)}` : ""}
-                      {h.specificControls ? ` — ${str(h.specificControls)}` : ""}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-            {detail.tasks.length > 0 && (
-              <div>
-                <p className="font-medium text-sm">Tugas pekerjaan</p>
-                <ul className="list-disc pl-5 text-sm">
-                  {detail.tasks.map((t, i) => (
-                    <li key={String(t.id ?? i)}>
-                      {str(t.description)}
-                      {t.controls ? ` — ${str(t.controls)}` : ""}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-            {detail.ppe.length > 0 && (
-              <div>
-                <p className="font-medium text-sm">Alat pelindung diri</p>
-                <ul className="list-disc pl-5 text-sm">
-                  {detail.ppe.map((p, i) => (
-                    <li key={String(p.id ?? i)}>{str(p.name)}{p.answer ? ` — jawaban: ${str(p.answer)}` : ""}</li>
-                  ))}
-                </ul>
-              </div>
-            )}
-            {detail.questions.length > 0 && (
-              <div>
-                <p className="font-medium text-sm">Pertanyaan penilaian</p>
-                <ul className="list-disc pl-5 text-sm">
-                  {detail.questions.map((q, i) => (
-                    <li key={String(q.id ?? i)}>{str(q.question)}{q.answer ? ` — jawaban: ${str(q.answer)}` : ""}</li>
-                  ))}
-                </ul>
-              </div>
-            )}
-            {detail.hazards.length === 0 && detail.tasks.length === 0 && detail.ppe.length === 0 &&
-              detail.questions.length === 0 && detail.snapshot ? (
-              <pre className="overflow-x-auto text-xs">{JSON.stringify(detail.snapshot, null, 2).slice(0, 4000)}</pre>
-            ) : null}
-            {detail.hazards.length === 0 && detail.tasks.length === 0 && detail.ppe.length === 0 &&
-              detail.questions.length === 0 && !detail.snapshot && (
-              <p className="muted text-sm">Isi penilaian belum tersedia untuk ditampilkan.</p>
-            )}
-          </div>
+            <div className="space-y-2 border-t pt-3">
+              <h3 className="font-semibold">Isi penilaian (baca sebelum menandatangani)</h3>
+              {detail.hazards.length > 0 && (
+                <div>
+                  <p className="font-medium text-sm">Bahaya &amp; pengendalian</p>
+                  <ul className="list-disc pl-5 text-sm">
+                    {detail.hazards.map((h, i) => (
+                      <li key={String(h.id ?? i)}>
+                        {str(h.name ?? h.hazardName)}
+                        {h.standardControls ? ` — ${str(h.standardControls)}` : ""}
+                        {h.specificControls ? ` — ${str(h.specificControls)}` : ""}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {detail.tasks.length > 0 && (
+                <div>
+                  <p className="font-medium text-sm">Tugas pekerjaan</p>
+                  <ul className="list-disc pl-5 text-sm">
+                    {detail.tasks.map((t, i) => (
+                      <li key={String(t.id ?? i)}>
+                        {str(t.description)}
+                        {t.controls ? ` — ${str(t.controls)}` : ""}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {detail.ppe.length > 0 && (
+                <div>
+                  <p className="font-medium text-sm">Alat pelindung diri</p>
+                  <ul className="list-disc pl-5 text-sm">
+                    {detail.ppe.map((p, i) => (
+                      <li key={String(p.id ?? i)}>{str(p.name)}{p.answer ? ` — jawaban: ${str(p.answer)}` : ""}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {detail.questions.length > 0 && (
+                <div>
+                  <p className="font-medium text-sm">Pertanyaan penilaian</p>
+                  <ul className="list-disc pl-5 text-sm">
+                    {detail.questions.map((q, i) => (
+                      <li key={String(q.id ?? i)}>{str(q.question)}{q.answer ? ` — jawaban: ${str(q.answer)}` : ""}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {detail.hazards.length === 0 && detail.tasks.length === 0 && detail.ppe.length === 0 &&
+                detail.questions.length === 0 && detail.snapshot ? (
+                <pre className="overflow-x-auto text-xs">{JSON.stringify(detail.snapshot, null, 2).slice(0, 4000)}</pre>
+              ) : null}
+              {detail.hazards.length === 0 && detail.tasks.length === 0 && detail.ppe.length === 0 &&
+                detail.questions.length === 0 && !detail.snapshot && (
+                <p className="muted text-sm">Isi penilaian belum tersedia untuk ditampilkan.</p>
+              )}
+            </div>
 
-          <div className="space-y-2 border-t pt-3">
-            <h3 className="font-semibold">
-              Roster tanda tangan ({detail.signed}/{detail.crewTotal} selesai)
-            </h3>
-            <ul className="divide-y text-sm">
-              {detail.roster.map((entry) => (
-                <li key={entry.id} className="flex flex-wrap items-center gap-3 py-2">
-                  <span className="font-medium">{entry.name}</span>
-                  {entry.isMine && <span className="muted">(Anda)</span>}
-                  <span className="muted">
-                    {entry.signedAt ? `Sudah — ${dateLabel(entry.signedAt)}` : "Belum"}
-                  </span>
-                </li>
-              ))}
-            </ul>
-            {detail.mySignature.signedAt ? (
-              <p className="text-sm font-medium text-teal-700 dark:text-teal-300">
-                Anda sudah menandatangani revisi ini.
-              </p>
-            ) : canSign ? (
-              <button type="button" className="btn" onClick={() => { setSignError(null); setSigning(true); }}>
-                Tanda tangan sekarang
-              </button>
-            ) : (
-              <p className="muted text-sm">Tanda tangan dibuka setelah admin memulai pengumpulan tanda tangan.</p>
-            )}
-          </div>
-        </section>
+            <div className="space-y-2 border-t pt-3">
+              <h3 className="font-semibold">
+                Roster tanda tangan ({detail.signed}/{detail.crewTotal} selesai)
+              </h3>
+              <ul className="divide-y text-sm">
+                {detail.roster.map((entry) => (
+                  <li key={entry.id} className="flex flex-wrap items-center gap-3 py-2">
+                    <span className="font-medium">{entry.name}</span>
+                    {entry.isMine && <span className="muted">(Anda)</span>}
+                    <span className="muted">
+                      {entry.signedAt ? `Sudah — ${formatIncidentDateTime(entry.signedAt)}` : "Belum"}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              {detail.mySignature.signedAt ? (
+                <p className="text-sm font-medium text-teal-700 dark:text-teal-300">
+                  Anda sudah menandatangani revisi ini.
+                </p>
+              ) : canSign ? (
+                <button type="button" className="btn" onClick={() => { setSignError(null); setSigning(true); }}>
+                  Tanda tangan sekarang
+                </button>
+              ) : (
+                <p className="muted text-sm">Tanda tangan dibuka setelah admin memulai pengumpulan tanda tangan.</p>
+              )}
+            </div>
+          </section>
+        </div>
       )}
 
       {signing && detail && (
@@ -575,25 +725,15 @@ function HiraSection({ notify, mapped }: { notify: Notify; mapped: boolean }) {
 
 /* --------------------------------- CAPA ----------------------------------- */
 function CapaSection({ notify, mapped }: { notify: Notify; mapped: boolean }) {
-  const [rows, setRows] = useState<Row[] | null>(null);
+  const [status, setStatus] = useState("all");
+  const [page, setPage] = useState(1);
+  const { rows, total, reload } = useMineList<Row>(
+    "capa", status, page, mapped, notify, "Gagal memuat daftar tindakan korektif saya.",
+  );
   const [detail, setDetail] = useState<Row | null>(null);
   const [actionTaken, setActionTaken] = useState("");
   const [verificationNotes, setVerificationNotes] = useState("");
   const [busy, setBusy] = useState(false);
-
-  const reload = useCallback(async () => {
-    const result = await apiFetch<{ data?: Row[] }>("/general/capa?limit=50");
-    if (!result.ok) {
-      notify("error", errorText(result, "Gagal memuat daftar tindakan korektif saya."));
-      setRows([]);
-      return;
-    }
-    setRows(result.data?.data ?? []);
-  }, [notify]);
-
-  useEffect(() => {
-    if (mapped) void reload();
-  }, [mapped, reload]);
 
   async function openDetail(id: string) {
     const result = await apiFetch<{ data?: Row }>(`/general/capa/${id}`);
@@ -629,100 +769,86 @@ function CapaSection({ notify, mapped }: { notify: Notify; mapped: boolean }) {
     void reload();
   }
 
-  const status = detail ? String(detail.status) : "";
+  const statusValue = detail ? String(detail.status) : "";
 
   return (
     <div className="space-y-4">
-      <section className="card space-y-3">
-        <h2 className="font-semibold">Tindakan korektif saya</h2>
-        {!mapped || rows === null ? (
-          <EmptyState>{mapped ? "Memuat…" : "Belum terhubung ke organisasi HSE."}</EmptyState>
-        ) : rows.length === 0 ? (
-          <EmptyState>Tidak ada tindakan korektif yang ditugaskan kepada Anda.</EmptyState>
-        ) : (
-          <ul className="divide-y">
-            {rows.map((row) => (
-              <li key={String(row.id)} className="flex flex-wrap items-center gap-3 py-2">
-                <span className="font-medium">{str(row.reference)}</span>
-                <span>{str(row.title)}</span>
-                <span className="muted">{CAPA_STATUSES[String(row.status)] ?? str(row.status)}</span>
-                {row.dueOn ? <span className="muted">Jatuh tempo {str(row.dueOn)}</span> : null}
-                <button type="button" className="btn" onClick={() => void openDetail(String(row.id))}>
-                  Lihat detail
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+      <MineListCard
+        title="Tindakan korektif saya"
+        options={CAPA_STATUS_OPTIONS}
+        status={status}
+        onStatusChange={(value) => { setStatus(value); setDetail(null); }}
+        page={page}
+        onPageChange={(value) => { setPage(value); setDetail(null); }}
+        total={total}
+        rows={rows}
+        titleKey="title"
+        statusKey="status"
+        dateKey="createdAt"
+        dateLabel="Dibuat"
+        openLabel="Lihat detail"
+        onOpen={(id) => void openDetail(id)}
+        mapped={mapped}
+        emptyText="Tidak ada tindakan korektif yang ditugaskan kepada Anda."
+      />
 
       {detail && (
-        <section className="card space-y-3">
-          <h2 className="font-semibold">Detail {str(detail.reference)}</h2>
-          <dl className="grid gap-2 text-sm sm:grid-cols-2">
-            <div><dt className="font-medium">Judul</dt><dd>{str(detail.title)}</dd></div>
-            <div><dt className="font-medium">Status</dt><dd>{CAPA_STATUSES[status] ?? str(detail.status)}</dd></div>
-            <div><dt className="font-medium">Tingkat keparahan</dt><dd>{INCIDENT_SEVERITIES[String(detail.severity)] ?? str(detail.severity)}</dd></div>
-            <div><dt className="font-medium">Jatuh tempo</dt><dd>{str(detail.dueOn)}</dd></div>
-          </dl>
-          {detail.description ? <p className="text-sm">{str(detail.description)}</p> : null}
-          {detail.rootCause ? (
-            <p className="text-sm"><span className="font-medium">Penyebab akar: </span>{str(detail.rootCause)}</p>
-          ) : null}
-          {detail.verificationNotes ? (
-            <p className="text-sm"><span className="font-medium">Catatan verifikasi: </span>{str(detail.verificationNotes)}</p>
-          ) : null}
+        <div className="space-y-3">
+          <DetailView fields={CAPA_DETAIL_FIELDS} row={detail} />
+          <section className="card space-y-3">
+            <h2 className="text-lg font-semibold">Detail {str(detail.reference)}</h2>
 
-          {status === "open" && (
-            <div className="border-t pt-3">
-              <button type="button" className="btn" disabled={busy}
-                onClick={() => void patch({ status: "in_progress" }, "Tindakan korektif mulai dikerjakan.")}>
-                Mulai kerjakan
-              </button>
-            </div>
-          )}
-
-          {status === "in_progress" && (
-            <div className="space-y-3 border-t pt-3">
-              <Field label="Tindakan yang dilakukan">
-                <textarea className={inputClass} rows={4} maxLength={5000} value={actionTaken}
-                  onChange={(e) => setActionTaken(e.target.value)}
-                  placeholder="Tuliskan perbaikan yang sudah/sedang dilakukan" />
-              </Field>
-              <Field label="Catatan untuk pemeriksa (saat kirim verifikasi)">
-                <textarea className={inputClass} rows={3} maxLength={5000} value={verificationNotes}
-                  onChange={(e) => setVerificationNotes(e.target.value)}
-                  placeholder="Opsional — ringkasan bukti/perbaikan untuk pemeriksa" />
-              </Field>
-              <ButtonGroup>
+            {statusValue === "open" && (
+              <div className="border-t pt-3">
                 <button type="button" className="btn" disabled={busy}
-                  onClick={() => void patch({ actionTaken: actionTaken.trim() || null }, "Progres tersimpan.")}>
-                  Simpan progres
+                  onClick={() => void patch({ status: "in_progress" }, "Tindakan korektif mulai dikerjakan.")}>
+                  Mulai kerjakan
                 </button>
-                <button type="button" className="btn" disabled={busy}
-                  onClick={() => void patch(
-                    {
-                      status: "pending_verification",
-                      actionTaken: actionTaken.trim() || null,
-                      verificationNotes: verificationNotes.trim() || null,
-                    },
-                    "Dikirim untuk verifikasi admin/HSE.",
-                  )}>
-                  Kirim verifikasi
-                </button>
-              </ButtonGroup>
-            </div>
-          )}
+              </div>
+            )}
 
-          {status === "pending_verification" && (
-            <p className="muted border-t pt-3 text-sm">
-              Menunggu verifikasi admin/HSE. Anda tidak bisa mengubah tindakan ini selama proses verifikasi.
-            </p>
-          )}
-          {(status === "closed" || status === "cancelled") && (
-            <p className="muted border-t pt-3 text-sm">Tindakan korektif ini sudah selesai.</p>
-          )}
-        </section>
+            {statusValue === "in_progress" && (
+              <div className="space-y-3 border-t pt-3">
+                <Field label="Tindakan yang dilakukan">
+                  <textarea className={inputClass} rows={4} maxLength={5000} value={actionTaken}
+                    onChange={(e) => setActionTaken(e.target.value)}
+                    placeholder="Tuliskan perbaikan yang sudah/sedang dilakukan" />
+                </Field>
+                <Field label="Catatan untuk pemeriksa (saat kirim verifikasi)">
+                  <textarea className={inputClass} rows={3} maxLength={5000} value={verificationNotes}
+                    onChange={(e) => setVerificationNotes(e.target.value)}
+                    placeholder="Opsional — ringkasan bukti/perbaikan untuk pemeriksa" />
+                </Field>
+                <ButtonGroup>
+                  <button type="button" className="btn" disabled={busy}
+                    onClick={() => void patch({ actionTaken: actionTaken.trim() || null }, "Progres tersimpan.")}>
+                    Simpan progres
+                  </button>
+                  <button type="button" className="btn" disabled={busy}
+                    onClick={() => void patch(
+                      {
+                        status: "pending_verification",
+                        actionTaken: actionTaken.trim() || null,
+                        verificationNotes: verificationNotes.trim() || null,
+                      },
+                      "Dikirim untuk verifikasi admin/HSE.",
+                    )}>
+                    Kirim verifikasi
+                  </button>
+                </ButtonGroup>
+              </div>
+            )}
+
+            {statusValue === "pending_verification" && (
+              <p className="muted border-t pt-3 text-sm">
+                Menunggu verifikasi admin/HSE. Anda tidak bisa mengubah tindakan ini selama proses verifikasi.
+              </p>
+            )}
+            {(statusValue === "closed" || statusValue === "cancelled") && (
+              <p className="muted border-t pt-3 text-sm">Tindakan korektif ini sudah selesai.</p>
+            )}
+          </section>
+        </div>
       )}
     </div>
   );
@@ -753,10 +879,8 @@ export function WorkspacePage() {
         setMappingStatus(
           typeof result.data?.status === "string" ? result.data.status : null,
         );
-      } else if (result.status === 403) {
-        // Admin/HSE (403 D-N12) atau mapping nonaktif — banner di bawah.
-        setMapped(false);
       } else {
+        // Admin/HSE (403 D-N12) atau mapping nonaktif — banner di bawah.
         setMapped(false);
       }
     });

@@ -322,7 +322,6 @@ export function EmployeesPage() {
                 { key: "tenant", label: "Organisasi" },
                 { key: "joined", label: "Bergabung" },
                 { key: "firstSeen", label: "Pertama masuk" },
-                { key: "action", label: "Aksi" },
               ]}
             >
               {rows.map((employee) => {
@@ -337,13 +336,6 @@ export function EmployeesPage() {
                     <td>{str(employee.membership?.tenantName)}</td>
                     <td>{dateLabel(employee.membership?.joinedAt)}</td>
                     <td>{dateLabel(employee.firstSeenAt)}</td>
-                    <td>
-                      <a
-                        href={`/admin/organization?userId=${encodeURIComponent(employee.userId)}`}
-                      >
-                        Lihat di Organisasi
-                      </a>
-                    </td>
                   </tr>
                 );
               })}
@@ -475,7 +467,6 @@ export function OrganizationPage() {
   const [candidatesError, setCandidatesError] = useState<string | null>(null);
   const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
   const [addStatus, setAddStatus] = useState("active");
-  const preselectRef = useRef<string | null>(null);
 
   const tenant: Tenant | null = tenants && tenants.length > 0 ? tenants[0]! : null;
 
@@ -540,44 +531,37 @@ export function OrganizationPage() {
    * Muat semua karyawan untuk dropdown tambah anggota dari endpoint yang
    * sudah ada (`GET /v1/admin/employees`, batas 100/halaman — ikuti
    * `total` sampai habis). Dipanggil saat form/modal dibuka, bukan saat
-   * halaman dimuat. `preselectUserId` untuk tautan "Lihat di Organisasi".
+   * halaman dimuat.
    */
-  const loadCandidates = useCallback(
-    async (preselectUserId?: string | null) => {
-      setCandidates(null);
-      setCandidatesError(null);
-      const all: Employee[] = [];
-      const pageSize = 100;
-      let offset = 0;
-      for (;;) {
-        const params = new URLSearchParams({
-          limit: String(pageSize),
-          offset: String(offset),
-        });
-        if (tenant?.id) params.set("tenantId", tenant.id);
-        const result = await apiFetch<EmployeeList>(`/admin/employees?${params.toString()}`);
-        if (redirectByStatus(result.status)) return;
-        if (!result.ok) {
-          const text = errorText(result, "Gagal memuat daftar karyawan.");
-          setCandidatesError(text);
-          notify("error", text);
-          setCandidates([]);
-          return;
-        }
-        const page = result.data?.data ?? [];
-        all.push(...page);
-        const total = result.data?.total ?? all.length;
-        if (page.length === 0 || all.length >= total) break;
-        offset += pageSize;
+  const loadCandidates = useCallback(async () => {
+    setCandidates(null);
+    setCandidatesError(null);
+    const all: Employee[] = [];
+    const pageSize = 100;
+    let offset = 0;
+    for (;;) {
+      const params = new URLSearchParams({
+        limit: String(pageSize),
+        offset: String(offset),
+      });
+      if (tenant?.id) params.set("tenantId", tenant.id);
+      const result = await apiFetch<EmployeeList>(`/admin/employees?${params.toString()}`);
+      if (redirectByStatus(result.status)) return;
+      if (!result.ok) {
+        const text = errorText(result, "Gagal memuat daftar karyawan.");
+        setCandidatesError(text);
+        notify("error", text);
+        setCandidates([]);
+        return;
       }
-      setCandidates(all);
-      if (preselectUserId) {
-        const found = all.find((row) => row.userId === preselectUserId);
-        setSelectedUserId(found ? found.userId : null);
-      }
-    },
-    [notify, tenant?.id],
-  );
+      const page = result.data?.data ?? [];
+      all.push(...page);
+      const total = result.data?.total ?? all.length;
+      if (page.length === 0 || all.length >= total) break;
+      offset += pageSize;
+    }
+    setCandidates(all);
+  }, [notify, tenant?.id]);
 
   const closeAddModal = useCallback(() => {
     if (busy) return;
@@ -647,8 +631,8 @@ export function OrganizationPage() {
       document.body.classList.remove("hse-modal-open");
       (addTriggerRef.current ?? previouslyFocused)?.focus?.();
     };
-    // tenant?.id: jalur ?userId= membuka modal sebelum tenant termuat;
-    // efek jalan lagi saat dialog benar-benar ter-render.
+    // tenant?.id: efek jalan lagi saat dialog benar-benar ter-render
+    // setelah data organisasi termuat.
   }, [addOpen, tenant?.id]);
 
   const closeEditModal = useCallback(() => {
@@ -717,16 +701,6 @@ export function OrganizationPage() {
       (editTriggerRef.current ?? previouslyFocused)?.focus?.();
     };
   }, [editOpen]);
-
-  // Tautan "Lihat di Organisasi" dari Karyawan: buka modal dengan user terpilih.
-  useEffect(() => {
-    const param = new URLSearchParams(window.location.search).get("userId");
-    if (!param || preselectRef.current === param) return;
-    preselectRef.current = param;
-    setAddOpen(true);
-    void loadCandidates(param);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   async function submitCreate(event: React.FormEvent) {
     event.preventDefault();

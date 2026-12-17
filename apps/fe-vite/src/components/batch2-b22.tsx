@@ -26,6 +26,7 @@ import { HseCreateModal } from "./hse-create-modal";
 import { HazardLibraryPage } from "./hazard-library";
 import { HazardSetTaskLibraryPage } from "./hazard-set-task-library";
 import { AssessmentTypeLibraryPage } from "./assessment-type-library";
+import { RiskMatrixEditorPage } from "./risk-matrix-editor";
 import { HseSubNavTabs as SubNav } from "./hse-module-tabs";
 import { ButtonGroup, DataTable, DetailField, EmptyState, FilterBar, Notice as SharedNotice, PageHeader, Pagination as SharedPagination, StatusBadge as SharedStatusBadge, StatusFilterSelect, fieldLabelId, hiraStateLabel, statusLabelId } from "./ui/shared";
 
@@ -1175,11 +1176,14 @@ export function HazardAssessmentTypeNewPage() {
   );
 }
 export function HazardRiskMatrixPage() {
-  return <ModulePage
-    title="Matriks risiko"
-    description="Skala keparahan × kemungkinan, pita, dan warna yang digunakan untuk menilai setiap penilaian bahaya."
-    back="/hazard-assessments" nav={HAZID_NAV}
-  />;
+  return (
+    <RiskMatrixEditorPage
+      title="Matriks risiko"
+      description="Skala keparahan × kemungkinan dan band yang digunakan untuk menilai setiap penilaian bahaya."
+      back="/hazard-assessments"
+      nav={HAZID_NAV}
+    />
+  );
 }
 
 /* --------------------------------- exports -------------------------------- */

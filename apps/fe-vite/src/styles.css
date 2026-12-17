@@ -847,6 +847,60 @@ p { line-height: 1.6; }
 @media (prefers-reduced-motion: reduce) {
   .hse-risk-fill { transition: none; }
 }
+
+/* SA-HSE-0033 P8 — editor matriks risiko 5×5 (CSS statis, NOL inline style). */
+.hse-matrix-legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 13px; }
+.hse-matrix-legend-item { display: inline-flex; align-items: center; gap: 6px; }
+.hse-matrix-dot { width: 12px; height: 12px; border-radius: 3px; }
+.hse-matrix-dot[data-band="low"] { background: #22c55e; }
+.hse-matrix-dot[data-band="medium"] { background: #eab308; }
+.hse-matrix-dot[data-band="high"] { background: #dc2626; }
+.hse-matrix-grid {
+  display: grid;
+  grid-template-columns: minmax(11ch, 14ch) repeat(5, minmax(0, 1fr));
+  gap: 8px;
+  align-items: stretch;
+}
+.hse-matrix-corner,
+.hse-matrix-head,
+.hse-matrix-rowhead {
+  display: flex;
+  align-items: center;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--hse-ink-3);
+  overflow-wrap: anywhere;
+}
+.hse-matrix-corner { justify-content: center; }
+.hse-matrix-head { justify-content: center; text-align: center; }
+.hse-matrix-rowhead { justify-content: flex-start; }
+.hse-matrix-cell {
+  display: grid;
+  gap: 2px;
+  justify-items: center;
+  align-content: center;
+  min-height: 66px;
+  padding: 8px 4px;
+  border: 1px solid var(--hse-line);
+  border-radius: 8px;
+  background: var(--hse-panel);
+  color: var(--hse-ink);
+  font: inherit;
+  cursor: pointer;
+}
+.hse-matrix-cell:disabled { cursor: default; opacity: 0.7; }
+.hse-matrix-cell:hover:not(:disabled) { filter: brightness(0.97); }
+.hse-matrix-cell:focus-visible { outline: 3px solid var(--hse-brand); outline-offset: 2px; }
+.hse-matrix-cell[data-band="low"] { background: #dcfce7; border-color: #22c55e; color: #14532d; }
+.hse-matrix-cell[data-band="medium"] { background: #fef9c3; border-color: #eab308; color: #713f12; }
+.hse-matrix-cell[data-band="high"] { background: #fee2e2; border-color: #dc2626; color: #7f1d1d; }
+.hse-matrix-score { font-weight: 700; font-variant-numeric: tabular-nums; }
+.hse-matrix-band { font-size: 12px; }
+@media (max-width: 620px) {
+  .hse-matrix-grid { grid-template-columns: minmax(8ch, 10ch) repeat(5, minmax(0, 1fr)); gap: 4px; }
+  .hse-matrix-cell { min-height: 52px; padding: 4px 2px; }
+  .hse-matrix-band { font-size: 10px; }
+}
 .hse-solid-btn {
   display: inline-flex;
   align-items: center;

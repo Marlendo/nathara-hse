@@ -1,5 +1,6 @@
 /**
- * SA-HSE-0033 P5/P6/P7 — resource master data HIRA E1 + E2 + E3:
+ * SA-HSE-0033 P5/P6/P7/P8 — resource master data HIRA E1 + E2 + E3 + E4:
+ *   /v1/hazid-libraries/risk-matrix   GET · PATCH (P8, `tenants.riskMatrix` JSON)
  *   /v1/hazid-libraries/hazard-types  GET/POST · GET/PATCH/DELETE /:id
  *   /v1/hazid-libraries/hazards       GET/POST · GET/PATCH/DELETE /:id
  *   /v1/hazid-libraries/hazard-sets   GET/POST · GET/PATCH/DELETE /:id
@@ -12,6 +13,8 @@
  * `requirePrincipal` (anon → 401) → `csrfGuard` (mutasi) → permission.
  * Baca = `hazid.read.all`; tulis = `hazid.library.manage` (D33-12 = C,
  * TIDAK memakai `hazid.update` yang adalah permission record HIRA).
+ * Pengecualian P8: matriks risiko ditulis admin/HSE memakai permission
+ * `admin.settings.manage` yang SUDAH ada (D33-18 = A, NOL permission baru).
  *
  * Semua query di `withTenantDb(tenantId)` dengan tenant dari sesi/prinsipal;
  * id tenant lain → 404. Body strict (server-managed field ditolak 400).
@@ -35,6 +38,7 @@ import {
   hazidHazardTypes,
   hazidLocationTasks,
   hazidTasks,
+  tenants,
 } from "@beaconhs/db/schema";
 import { auditReject } from "../../lib/audit";
 import { withTenantDb } from "../../lib/db";
@@ -82,6 +86,7 @@ import {
   libraryIdParam,
   memberAddBody,
   memberParam,
+  riskMatrixBody,
   taskCreateBody,
   taskListQuery,
   taskPatchBody,
@@ -108,6 +113,7 @@ const assessmentTypesTable: any = hazidAssessmentTypes;
 const assessmentsTable: any = hazidAssessments;
 const assessmentTasksTable: any = hazidAssessmentTasks;
 const locationTasksTable: any = hazidLocationTasks;
+const tenantsTable: any = tenants;
 
 export const hazidLibrariesRoutes = new Hono<PrincipalEnv>();
 
@@ -1656,6 +1662,76 @@ hazidLibrariesRoutes.delete(
     } catch {
       auditReject("hazid-library-delete-assessment-type", { status: 500 });
       return apiError(c, 500, "internal", "Gagal menghapus jenis penilaian.");
+    }
+  },
+);
+
+/* ------------------------------- risk matrix (P8) -------------------------- */
+
+/**
+ * E4 — matriks risiko = `tenants.riskMatrix` JSON per tenant, BUKAN tabel.
+ * Baca `hazid.read.all`; tulis `admin.settings.manage` (D33-18 = A).
+ * Satu baris audit per PATCH, field names only (tanpa PII/isi matriks).
+ * Tidak ada cache: P4 risk-summary membaca kolom yang sama tiap request.
+ */
+hazidLibrariesRoutes.get(
+  "/risk-matrix",
+  denyNonHseSession,
+  requirePrincipal,
+  async (c) => {
+    try {
+      const ctx = await context(c);
+      if (ctx instanceof Response) return ctx;
+      const denied = permissionDenied(c, ctx.principal, "hazid.read.all");
+      if (denied) return denied;
+
+      const data = await withTenantDb(ctx.tenantId, async (tx: any) => {
+        const [row] = await tx
+          .select({ riskMatrix: tenantsTable.riskMatrix })
+          .from(tenantsTable)
+          .where(eq(tenantsTable.id, ctx.tenantId))
+          .limit(1);
+        return row?.riskMatrix ?? null;
+      });
+      return send(c, ctx.principal, { data, configured: data != null });
+    } catch {
+      auditReject("hazid-library-get-risk-matrix", { status: 500 });
+      return apiError(c, 500, "internal", "Gagal memuat matriks risiko.");
+    }
+  },
+);
+
+hazidLibrariesRoutes.patch(
+  "/risk-matrix",
+  denyNonHseSession,
+  requirePrincipal,
+  csrfGuard,
+  async (c) => {
+    try {
+      const ctx = await context(c);
+      if (ctx instanceof Response) return ctx;
+      // D33-18 = A: permission SUDAH ada di katalog, tidak ada permission baru.
+      const denied = permissionDenied(c, ctx.principal, "admin.settings.manage");
+      if (denied) return denied;
+      const body = riskMatrixBody.safeParse(await c.req.json().catch(() => null));
+      if (!body.success) return invalid(c, issuesOf(body.error));
+
+      const updated = await withTenantDb(ctx.tenantId, async (tx: any) => {
+        const [row] = await tx
+          .update(tenantsTable)
+          .set({ riskMatrix: body.data, updatedAt: new Date() })
+          .where(eq(tenantsTable.id, ctx.tenantId))
+          .returning({ riskMatrix: tenantsTable.riskMatrix });
+        await auditMutation(tx, ctx, "tenant_risk_matrix", ctx.tenantId, "update", [
+          "axes",
+          "cells",
+        ]);
+        return row?.riskMatrix ?? body.data;
+      });
+      return send(c, ctx.principal, { data: updated, configured: true, updated: true });
+    } catch {
+      auditReject("hazid-library-patch-risk-matrix", { status: 500 });
+      return apiError(c, 500, "internal", "Gagal menyimpan matriks risiko.");
     }
   },
 );

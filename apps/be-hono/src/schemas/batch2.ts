@@ -591,3 +591,10 @@ export const signatureSignBody = z.strictObject({
   ink: z.string().min(1).max(4_000_000),
   reviewed: z.literal(true),
 });
+
+/* --------------------------- SA-HSE-0033 P4 (risk summary) ----------------- */
+/** `basis=foo` / `active=iya` ditolak 400 (D-N2); default mengikuti D33-10. */
+export const riskSummaryQuery = z.object({
+  basis: z.enum(["post", "pre"]).default("post"),
+  active: z.enum(["0", "1"]).default("1"),
+});

@@ -518,6 +518,46 @@ export function Pagination({
   );
 }
 
+/* ----------------------------- SA-HSE-0033 P4 ----------------------------- */
+
+export type RiskBandView = { key: "low" | "medium" | "high"; label: string; count: number };
+
+/**
+ * Grafik batang sebaran risiko — CSS murni (NOL chart/CDN/SVG/inline style).
+ *
+ * Lebar batang dibagi 11 kelas diskrit (`data-step` 0..10 ≈ 10%) supaya
+ * stylesheet tetap statis. Angka pasti (jumlah + persentase) tetap dibaca
+ * sebagai teks, dan track dekoratif `aria-hidden` — pembaca layar mendapat
+ * label + jumlah + persentase, bukan sekadar warna.
+ */
+export function RiskBars({
+  bands,
+  total,
+}: {
+  bands: readonly RiskBandView[];
+  total: number;
+}) {
+  return (
+    <div className="hse-risk-bars" role="group" aria-label="Sebaran tingkat risiko">
+      {bands.map((band) => {
+        const pct = total > 0 ? Math.round((band.count / total) * 100) : 0;
+        const step = Math.min(10, Math.max(0, Math.round(pct / 10)));
+        return (
+          <div className="hse-risk-row" key={band.key}>
+            <span className="hse-risk-label">{band.label}</span>
+            <div className="hse-risk-track" aria-hidden="true">
+              <div className="hse-risk-fill" data-band={band.key} data-step={step} />
+            </div>
+            <span className="hse-risk-value">
+              {band.count} · {pct}%
+            </span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 /* --------------------------- Empty / Notice / Toast ---------------------- */
 
 export function EmptyState({ children }: { children: ReactNode }) {

@@ -794,6 +794,59 @@ p { line-height: 1.6; }
   line-height: 1.5;
   color: var(--hse-ink-3);
 }
+
+/* SA-HSE-0033 P4 — grafik sebaran risiko: div + CSS, NOL chart/CDN/SVG.
+ * Lebar memakai 11 kelas diskrit (data-step 0..10 ≈ 10%) agar stylesheet
+ * tetap statis (NOL inline style). Angka pasti tampil sebagai teks. */
+.hse-risk-card {
+  display: grid;
+  gap: 14px;
+  padding: 20px;
+  border: 1px solid var(--hse-line);
+  border-radius: 12px;
+  background: var(--hse-panel);
+}
+.hse-risk-bars { display: grid; gap: 12px; }
+.hse-risk-row {
+  display: grid;
+  grid-template-columns: 7ch minmax(0, 1fr) 9ch;
+  align-items: center;
+  gap: 12px;
+  font-size: 13.5px;
+  color: var(--hse-ink);
+}
+.hse-risk-label { font-weight: 600; }
+.hse-risk-value { text-align: right; font-variant-numeric: tabular-nums; color: var(--hse-ink-3); }
+.hse-risk-track {
+  height: 12px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--hse-brand-t);
+}
+.hse-risk-fill {
+  --risk-step: 0;
+  width: calc(var(--risk-step) * 10%);
+  height: 100%;
+  border-radius: inherit;
+  transition: width 180ms ease;
+}
+.hse-risk-fill[data-band="high"] { background: #dc2626; }
+.hse-risk-fill[data-band="medium"] { background: #eab308; }
+.hse-risk-fill[data-band="low"] { background: #22c55e; }
+.hse-risk-fill[data-step="0"] { --risk-step: 0; }
+.hse-risk-fill[data-step="1"] { --risk-step: 1; }
+.hse-risk-fill[data-step="2"] { --risk-step: 2; }
+.hse-risk-fill[data-step="3"] { --risk-step: 3; }
+.hse-risk-fill[data-step="4"] { --risk-step: 4; }
+.hse-risk-fill[data-step="5"] { --risk-step: 5; }
+.hse-risk-fill[data-step="6"] { --risk-step: 6; }
+.hse-risk-fill[data-step="7"] { --risk-step: 7; }
+.hse-risk-fill[data-step="8"] { --risk-step: 8; }
+.hse-risk-fill[data-step="9"] { --risk-step: 9; }
+.hse-risk-fill[data-step="10"] { --risk-step: 10; }
+@media (prefers-reduced-motion: reduce) {
+  .hse-risk-fill { transition: none; }
+}
 .hse-solid-btn {
   display: inline-flex;
   align-items: center;

@@ -46,6 +46,25 @@ export async function globalSearch(q: string): Promise<ApiResult<SearchResponse>
   return apiFetch<SearchResponse>(`/search?q=${encodeURIComponent(q)}`);
 }
 
+/* --------------------- SA-HSE-0033 P4 — sebaran risiko HIRA ---------------- */
+export type RiskBandKey = "low" | "medium" | "high";
+
+export type RiskSummary = {
+  basis: "pre" | "post";
+  activeOnly: boolean;
+  total: number;
+  rated: number;
+  unrated: number;
+  bands: Array<{ key: RiskBandKey; label: string; color: string; count: number }>;
+  matrixConfigured: boolean;
+  source: "matrix" | "threshold";
+};
+
+/** A1 admin/HSE (BE yang menjaga guard); default basis post + HIRA aktif. */
+export async function fetchRiskSummary(): Promise<ApiResult<RiskSummary>> {
+  return apiFetch<RiskSummary>("/hazard-assessments/risk-summary?basis=post&active=1");
+}
+
 /** SA-HSE-0016 — G1: `?scope=mine` dipaksa, BE memfilter tenant + pemilik. */
 export async function listMineEntity<T = Record<string, unknown>>(
   entity: string,

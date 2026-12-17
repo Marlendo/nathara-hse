@@ -8,13 +8,17 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { fetchGeneralMe } from "../lib/auth";
 import { useIsAdmin } from "../lib/use-is-admin";
 import {
+  fetchRiskSummary,
   generalSearch,
   globalSearch,
   listEntity,
   listMineEntity,
+  type RiskSummary,
   type SearchGroup,
   type SearchResponse,
 } from "../lib/data";
+// SA-HSE-0033 P4 — komponen shared CSS-only, NOL dependency chart.
+import { RiskBars } from "./ui/shared";
 
 const EMPTY = "—";
 
@@ -60,6 +64,33 @@ function useEntityTotal(entity: string, mine: boolean): number | null {
     };
   }, [entity, mine]);
   return total;
+}
+
+/**
+ * SA-HSE-0033 P4 — state satu per-seksi (loading/empty/error). Fetch HANYA
+ * untuk admin/HSE; non-admin tidak memanggil endpoint A1 sama sekali.
+ */
+function useRiskSummary(enabled: boolean) {
+  const [nonce, setNonce] = useState(0);
+  const [data, setData] = useState<RiskSummary | null>(null);
+  const [loading, setLoading] = useState(enabled);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (!enabled) return;
+    let active = true;
+    setLoading(true);
+    setFailed(false);
+    void fetchRiskSummary().then((res) => {
+      if (!active) return;
+      setLoading(false);
+      setFailed(!res.ok || !res.data);
+      setData(res.data);
+    });
+    return () => {
+      active = false;
+    };
+  }, [enabled, nonce]);
+  return { data, loading, failed, reload: () => setNonce((n) => n + 1) };
 }
 
 function CountCard({
@@ -725,6 +756,8 @@ export function DashboardPage() {
   const name = useName();
   const isAdmin = useIsAdmin();
   const admin = isAdmin === true;
+  // SA-HSE-0033 P4 — hook dipanggil tanpa syarat; fetch hanya saat admin.
+  const risk = useRiskSummary(admin);
   const role: DashRole = admin ? "admin" : "mine";
   const data = useDashData(admin ? ADMIN_ENTITIES : MINE_ENTITIES, !admin);
   const reload = data.reload;
@@ -785,6 +818,36 @@ export function DashboardPage() {
                   <HseKpiCard key={kpi.label} {...kpi} />
                 ))}
               </div>
+            </HseNotice>
+          </HseSection>
+
+          {/* SA-HSE-0033 P4 — sebaran skor risiko HIRA aktif (post-control). */}
+          <HseSection id="hse-risiko" eyebrow="HIRA" title="Sebaran risiko HIRA">
+            <HseNotice
+              loading={risk.loading}
+              failed={risk.failed}
+              errorText="Sebaran risiko tidak tersedia. Coba muat ulang."
+              reload={risk.reload}
+            >
+              {!risk.data || risk.data.rated === 0 ? (
+                <HseEmpty
+                  title="Belum ada penilaian risiko."
+                  body="Skor risiko dari HIRA aktif akan tampil di sini setelah penilaian diisi."
+                  cta="Buka HIRA"
+                  href="/hazard-assessments"
+                />
+              ) : (
+                <div className="hse-risk-card">
+                  <p className="hse-muted">
+                    Risiko setelah kontrol · {risk.data.activeOnly ? "HIRA aktif" : "Semua HIRA"} ·
+                    Band: {risk.data.source === "matrix" ? "matriks tenant" : "ambang baku"}
+                  </p>
+                  <RiskBars bands={risk.data.bands} total={risk.data.rated} />
+                  <p className="hse-muted">
+                    {risk.data.rated} bahaya dinilai · {risk.data.unrated} belum dinilai · {risk.data.total} total.
+                  </p>
+                </div>
+              )}
             </HseNotice>
           </HseSection>
 

@@ -24,6 +24,7 @@ import { apiError, apiHeaders } from "../../lib/http";
 import { MINE_SPECS, mineWhere, type MineContext, type MineSpec } from "../../lib/general-scope";
 import { parseEntityQuery, safeRow } from "../../lib/entity-registry";
 import { incidentReference, isIncidentStatus } from "../../lib/incident-workflow";
+import { reporterViewInTx } from "../../lib/incident-reporter";
 import { ApiWriteError } from "../../lib/idempotency";
 import {
   csrfGuard,
@@ -573,8 +574,12 @@ generalRoutes.get("/incidents/:id", requireGeneralPrincipal, async (c) => {
         .where(ownIncidentWhere(ctx, id))
         .limit(1);
       if (!row) return notFoundMine(c);
+      const projected = projectIncident(row);
+      // Field aditif read-only: nama/email pelapor di-resolve di tx yang SAMA
+      // (GUC tenant dari mapping sesi). Tidak menambah endpoint/perubahan RLS.
+      const reporter = await reporterViewInTx(db, ctx.tenantId, projected.reportedByTenantUserId);
       apiHeaders(c, principal);
-      return c.json({ entity: "incidents", data: projectIncident(row) });
+      return c.json({ entity: "incidents", data: { ...projected, ...reporter } });
     });
   } catch (err) {
     return failMine(c, err);

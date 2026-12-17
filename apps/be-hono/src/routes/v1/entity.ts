@@ -26,6 +26,7 @@ import {
 } from "../../lib/entity-registry";
 import { capaCreateIssues } from "../../lib/capa-workflow";
 import { isIncidentStatus } from "../../lib/incident-workflow";
+import { attachIncidentReporter } from "../../lib/incident-reporter";
 import { ApiWriteError, runIdempotentMutation } from "../../lib/idempotency";
 import { apiError, apiHeaders } from "../../lib/http";
 import { denyNonHseSession } from "../../middlewares/guard";
@@ -154,8 +155,14 @@ entityRoutes.get("/:entity/:id", denyNonHseSession, requirePrincipal, async (c) 
     if (g.error) return g.error;
     const record = await getEntityRow(entity, g.principal, params.data.id);
     if (!record) return apiError(c, 404, "not_found", `No ${params.data.entity} with id ${params.data.id}`);
+    // Field aditif read-only HANYA pada detail insiden (nama/email pelapor).
+    // Entity lain, list, POST/PATCH, guard, dan RLS tidak berubah.
+    const data =
+      params.data.entity === "incidents"
+        ? await attachIncidentReporter(g.principal, record)
+        : record;
     apiHeaders(c, g.principal);
-    return c.json({ entity: params.data.entity, data: record });
+    return c.json({ entity: params.data.entity, data });
   } catch (err) {
     return fail(c, err);
   }

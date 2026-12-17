@@ -21,8 +21,10 @@ import {
   INCIDENT_TYPES,
   IncidentFormModal,
   emptyIncidentForm,
+  formatIncidentDateTime,
   incidentFormBody,
   incidentFormIssue,
+  incidentReporterLabel,
   type IncidentFormValues,
 } from "./incident-form";
 import { SignaturePad } from "./signature-pad";
@@ -281,8 +283,9 @@ function IncidentSection({ notify, mapped }: { notify: Notify; mapped: boolean }
             <div><dt className="font-medium">Status</dt><dd>{INCIDENT_STATUSES[String(detail.status)] ?? str(detail.status)}</dd></div>
             <div><dt className="font-medium">Jenis</dt><dd>{INCIDENT_TYPES[String(detail.type)] ?? str(detail.type)}</dd></div>
             <div><dt className="font-medium">Tingkat keparahan</dt><dd>{INCIDENT_SEVERITIES[String(detail.severity)] ?? str(detail.severity)}</dd></div>
-            <div><dt className="font-medium">Waktu kejadian</dt><dd>{dateLabel(detail.occurredAt)}</dd></div>
+            <div><dt className="font-medium">Waktu kejadian</dt><dd>{formatIncidentDateTime(detail.occurredAt)}</dd></div>
             <div><dt className="font-medium">Lokasi</dt><dd>{str(detail.location)}</dd></div>
+            <div><dt className="font-medium">Dilaporkan oleh</dt><dd>{incidentReporterLabel(detail)}</dd></div>
           </dl>
           {detail.description ? <p className="text-sm">{str(detail.description)}</p> : null}
           {String(detail.status) === "closed" && detail.rootCause ? (

@@ -36,6 +36,39 @@ export const INCIDENT_SEVERITIES: Record<string, string> = {
   no_injury: "Tidak ada cedera",
 };
 
+/**
+ * Tampilan tanggal/waktu insiden (display-only): ISO mentah → locale Indonesia.
+ * Nilai asli tetap dipakai untuk query/body; `Asia/Jakarta` membuat hasil
+ * determinan (01:59Z → "17 Des 2026, 08.59").
+ */
+export function formatIncidentDateTime(value: unknown): string {
+  if (value === null || value === undefined || value === "") return "—";
+  const date = value instanceof Date ? value : new Date(String(value));
+  if (Number.isNaN(date.getTime())) return String(value);
+  return new Intl.DateTimeFormat("id-ID", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: "Asia/Jakarta",
+  }).format(date);
+}
+
+/**
+ * Label card "Dilaporkan oleh". Fallback diputus di FE: tanpa
+ * `reportedByTenantUserId` (dibuat admin A1) → "Admin HSE"; id ada tetapi
+ * nama/email tak bisa di-resolve → "Tidak tercatat".
+ */
+export function incidentReporterLabel(row: Record<string, unknown>): string {
+  const name = typeof row.reportedByName === "string" ? row.reportedByName.trim() : "";
+  const email = typeof row.reportedByEmail === "string" ? row.reportedByEmail.trim() : "";
+  if (name && email) return `${name} — ${email}`;
+  if (name || email) return name || email;
+  const id = row.reportedByTenantUserId;
+  return id === null || id === undefined || id === "" ? "Admin HSE" : "Tidak tercatat";
+}
+
 export const INCIDENT_TITLE_MAX = 240;
 const DESCRIPTION_MAX = 5000;
 const LOCATION_MAX = 500;

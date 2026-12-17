@@ -11,10 +11,14 @@ import { apiFetch } from "../lib/api";
 import { listEntity, type EntityPage } from "../lib/data";
 import { DetailExport, ListExport } from "./batch2-b26";
 import {
+  INCIDENT_SEVERITIES,
+  INCIDENT_TYPES,
   IncidentFormModal,
   emptyIncidentForm,
+  formatIncidentDateTime,
   incidentFormBody,
   incidentFormIssue,
+  incidentReporterLabel,
   type IncidentFormValues,
 } from "./incident-form";
 import { SignaturePad } from "./signature-pad";
@@ -419,6 +423,8 @@ function DomainDetailPage({
   workflow,
   externalReloadNonce,
   extraActions,
+  formatValue,
+  extraSections,
 }: {
   entity: string;
   basePath: string;
@@ -431,6 +437,9 @@ function DomainDetailPage({
   };
   externalReloadNonce?: number;
   extraActions?: (row: Row) => ReactNode;
+  // Display-only: lookup/query tetap memakai `row[field]` asli.
+  formatValue?: (field: string, value: unknown, row: Row) => unknown;
+  extraSections?: (row: Row) => ReactNode;
 }) {
   const params = useParams({ strict: false }) as { id?: string };
   const id = params.id ?? "";
@@ -498,8 +507,15 @@ function DomainDetailPage({
       ) : (
         <>
           <section className="card grid gap-3 md:grid-cols-3">
-            {fields.map((field) => <Field key={field} label={fieldLabelId(field)} value={row[field]} />)}
+            {fields.map((field) => (
+              <Field
+                key={field}
+                label={fieldLabelId(field)}
+                value={formatValue ? formatValue(field, row[field], row) : row[field]}
+              />
+            ))}
           </section>
+          {extraSections?.(row)}
           {workflow && (
             <section className="card space-y-3">
               <h2 className="text-lg font-semibold">Alur kerja · {statusLabelId(row[workflow.field])}</h2>
@@ -894,11 +910,29 @@ const INCIDENT_ACTIONS: Record<string, readonly WorkflowAction[]> = {
   reopened: [{ to: "under_investigation", label: "Mulai investigasi lagi" }],
 };
 
+/**
+ * Hanya tampilan: enum/ISO mentah → label Indonesia. Kunci lookup tetap nilai
+ * asli DB (type/severity/status/occurredAt tidak diubah di query maupun body).
+ */
+const INCIDENT_DETAIL_LABELS: Record<string, (value: unknown) => unknown> = {
+  type: (value) => INCIDENT_TYPES[String(value)] ?? str(value),
+  severity: (value) => INCIDENT_SEVERITIES[String(value)] ?? str(value),
+  status: (value) => statusLabelId(value),
+  occurredAt: (value) => formatIncidentDateTime(value),
+};
+
 export function IncidentDetailPage() {
   return <DomainDetailPage
     entity="incidents" basePath="/incidents" title="Insiden"
     fields={["reference", "type", "severity", "status", "title", "description", "occurredAt", "location", "rootCause", "locked"]}
     workflow={{ field: "status", actions: INCIDENT_ACTIONS }}
+    formatValue={(field, value) => INCIDENT_DETAIL_LABELS[field]?.(value) ?? value}
+    extraSections={(row) => (
+      <section className="card space-y-1">
+        <h2 className="text-lg font-semibold">Dilaporkan oleh</h2>
+        <p className="text-sm">{incidentReporterLabel(row)}</p>
+      </section>
+    )}
     extraActions={(row) => (
       <Link
         to="/corrective-actions" search={{ incident_id: String(row.id) } as never}

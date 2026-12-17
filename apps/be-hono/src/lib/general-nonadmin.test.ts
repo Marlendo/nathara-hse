@@ -88,7 +88,7 @@ function nextUuid(): string {
 function resetAll() {
   gucTenants.length = 0;
   state.tenantUsers = [
-    { id: OWNER_TU, tenantId: TENANT_ID, userId: OWNER_USER, status: "active", removedAt: null },
+    { id: OWNER_TU, tenantId: TENANT_ID, userId: OWNER_USER, status: "active", removedAt: null, displayName: "Budi Pelapor" },
     { id: OTHER_TU, tenantId: TENANT_ID, userId: OTHER_USER, status: "active", removedAt: null },
     { id: nextUuid(), tenantId: TENANT_ID, userId: ADMIN_USER, status: "active", removedAt: null },
   ];
@@ -192,7 +192,15 @@ function selectRows(table: unknown, where: unknown, selection?: any): Row[] {
 
   if (table === tenantUsers) {
     return state.tenantUsers
-      .filter((r) => strings.length === 0 || strings.includes(r.userId))
+      // `strings` = lookup by user_id (mapping sesi); `uuids` = resolver pelapor
+      // oleh (tenant_id, id) di scopedDb. Keduanya predikat eksplisit.
+      .filter(
+        (r) =>
+          strings.length === 0 ||
+          strings.includes(r.userId) ||
+          uuids.includes(String(r.id)) ||
+          uuids.includes(String(r.tenantId)),
+      )
       .map((r) => ({ ...r }));
   }
   if (table === people) {
@@ -268,6 +276,8 @@ function makeQuery(selection?: any) {
       return q;
     },
     leftJoin: () => q,
+    // Resolver pelapor memakai innerJoin tenant_users -> user (scopedDb).
+    innerJoin: () => q,
     orderBy: () => q,
     limit: (n?: number) => {
       limitN = n;
@@ -540,6 +550,17 @@ describe("P1-NA-2 insiden non-admin (D-N1 A, D-N3 B, D-N6 A, D-N7 A, D-N8 A, D-N
     state.incidents[0]!.status = "closed";
     const closed = await req("GET", `/v1/general/incidents/${INCIDENT_ID}`);
     expect(closed.json.data.rootCause).toBe("Rahasia investigasi");
+  });
+
+  test("detail memuat pelapor aditif (nama/email) tanpa supabase_sub/token", async () => {
+    resetAll();
+    const own = await req("GET", `/v1/general/incidents/${INCIDENT_ID}`);
+    expect(own.status).toBe(200);
+    expect(own.json.data.reportedByName).toBe("Budi Pelapor");
+    // Guard: field sensitif TIDAK pernah ikut terkirim ke klien.
+    expect(own.json.data.supabaseSub).toBeUndefined();
+    expect(own.json.data.supabase_sub).toBeUndefined();
+    expect(JSON.stringify(own.json.data)).not.toContain("sub-");
   });
 
   test("PATCH edit selama reported → 200; setelah investigasi → 409; orang lain → 404; server-managed → 400", async () => {

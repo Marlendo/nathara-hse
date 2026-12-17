@@ -481,6 +481,11 @@ describe("§55a A1 — RLS /v1/:entity dengan FORCE RLS hse_app", () => {
     const own = await req("GET", `/v1/incidents/${INC1}`, { cookie: ADMIN_COOKIE });
     expect(own.status).toBe(200);
     expect(own.json.data.reference).toBe("INC-2026-11159EA4");
+    // Field aditif pelapor: insiden tanpa reportedByTenantUserId → null
+    // (FE menampilkan "Admin HSE"), tanpa field sensitif apa pun.
+    expect(own.json.data.reportedByName).toBeNull();
+    expect(own.json.data.reportedByEmail).toBeNull();
+    expect(own.json.data.supabaseSub).toBeUndefined();
 
     const list = await req("GET", "/v1/incidents", { cookie: ADMIN_COOKIE });
     expect(list.json.data.map((row: any) => row.id)).not.toContain(INC3);

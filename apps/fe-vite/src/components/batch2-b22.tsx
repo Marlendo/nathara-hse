@@ -25,6 +25,7 @@ import { SignaturePad } from "./signature-pad";
 import { HseCreateModal } from "./hse-create-modal";
 import { HazardLibraryPage } from "./hazard-library";
 import { HazardSetTaskLibraryPage } from "./hazard-set-task-library";
+import { AssessmentTypeLibraryPage } from "./assessment-type-library";
 import { HseSubNavTabs as SubNav } from "./hse-module-tabs";
 import { ButtonGroup, DataTable, DetailField, EmptyState, FilterBar, Notice as SharedNotice, PageHeader, Pagination as SharedPagination, StatusBadge as SharedStatusBadge, StatusFilterSelect, fieldLabelId, hiraStateLabel, statusLabelId } from "./ui/shared";
 
@@ -1140,14 +1141,38 @@ export function HazardAssessmentTasksPage() {
   );
 }
 export function HazardAssessmentTypesPage() {
-  return <ModulePage title="Jenis penilaian" description="Jenis-jenis penilaian yang tersedia." back="/hazard-assessments" nav={HAZID_NAV} />;
+  return (
+    <AssessmentTypeLibraryPage
+      title="Jenis penilaian"
+      description="Kelola jenis penilaian beserta alur, bagian APD, pertanyaan, dan penilaian risikonya."
+      back="/hazard-assessments"
+      nav={HAZID_NAV}
+    />
+  );
 }
 export function HazardAssessmentTypeDetailPage() {
   const params = useParams({ strict: false }) as { id?: string };
-  return <ModulePage title="Jenis penilaian" description={`Detail jenis penilaian ${str(params.id)}.`} back="/hazard-assessments/types" nav={HAZID_NAV} />;
+  return (
+    <AssessmentTypeLibraryPage
+      mode="detail"
+      id={str(params.id)}
+      title="Jenis penilaian"
+      description="Ubah atau hapus jenis penilaian yang dipilih."
+      back="/hazard-assessments/types"
+      nav={HAZID_NAV}
+    />
+  );
 }
 export function HazardAssessmentTypeNewPage() {
-  return <ModulePage title="Jenis penilaian baru" description="Buat jenis penilaian baru dari halaman Kelola." back="/hazard-assessments/types" nav={HAZID_NAV} />;
+  return (
+    <AssessmentTypeLibraryPage
+      mode="new"
+      title="Jenis penilaian baru"
+      description="Buat jenis penilaian baru."
+      back="/hazard-assessments/types"
+      nav={HAZID_NAV}
+    />
+  );
 }
 export function HazardRiskMatrixPage() {
   return <ModulePage

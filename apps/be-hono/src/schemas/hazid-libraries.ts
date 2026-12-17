@@ -1,7 +1,7 @@
 /**
- * SA-HSE-0033 P5/P6 — zod edge untuk resource master data HIRA E1 + E2
- * (`hazard-types`, `hazards`, `hazard-sets`, `tasks`, `members`) di
- * `/v1/hazid-libraries`.
+ * SA-HSE-0033 P5/P6/P7 — zod edge untuk resource master data HIRA E1 + E2 + E3
+ * (`hazard-types`, `hazards`, `hazard-sets`, `tasks`, `assessment-types`,
+ * `members`) di `/v1/hazid-libraries`.
  *
  * Body MUTlak `strictObject`: field server-managed (`tenantId`, `id`,
  * `createdAt`, `updatedAt`, `deletedAt`) ditolak 400 bila dikirim klien.
@@ -141,6 +141,48 @@ export const taskPatchBody = z
 export const taskListQuery = z.object({
   q: z.string().trim().max(200).default(""),
   hazardId: uuid.optional(),
+  limit: z.coerce.number().int().min(1).max(200).default(50),
+  offset: z.coerce.number().int().min(0).default(0),
+});
+
+/* ---------------------------- assessment types ----------------------------- */
+
+/**
+ * SA-HSE-0033 P7 (E3) — jenis penilaian. Enum `style` SUDAH ada di DB
+ * (`hazid_assessment_style`), NOL perubahan enum. `availableToGroupIds`
+ * (legacy) sengaja tidak diekspos: nilainya tetap `[]` dari server sampai
+ * ada keputusan terpisah (D33-16 = fase lanjutan).
+ */
+export const assessmentTypeStyle = z.enum(["task_based", "hazard_based"]);
+const assessmentFlag = z.boolean();
+
+export const assessmentTypeCreateBody = z.strictObject({
+  name: name(200),
+  description: nullableText(5000),
+  style: assessmentTypeStyle.optional(),
+  hasPPE: assessmentFlag.optional(),
+  hasQuestions: assessmentFlag.optional(),
+  hasRiskRatings: assessmentFlag.optional(),
+  defaultHazardSetId: uuid.nullish(),
+});
+
+export const assessmentTypePatchBody = z
+  .strictObject({
+    name: name(200).optional(),
+    description: nullableText(5000),
+    style: assessmentTypeStyle.optional(),
+    hasPPE: assessmentFlag.optional(),
+    hasQuestions: assessmentFlag.optional(),
+    hasRiskRatings: assessmentFlag.optional(),
+    defaultHazardSetId: uuid.nullish(),
+  })
+  .refine((value) => Object.keys(value).length > 0, {
+    message: "Minimal satu field harus dikirim",
+  });
+
+export const assessmentTypeListQuery = z.object({
+  q: z.string().trim().max(200).default(""),
+  style: assessmentTypeStyle.optional(),
   limit: z.coerce.number().int().min(1).max(200).default(50),
   offset: z.coerce.number().int().min(0).default(0),
 });

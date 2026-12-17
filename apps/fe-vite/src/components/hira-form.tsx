@@ -5,7 +5,8 @@
  * opsional. `reference`/owner/state selalu server — FE tidak pernah mengirim.
  * NOL dependency baru, NOL inline style; shell a11y `hse-modal-*` identik.
  */
-import { useEffect, useId, useRef, type FormEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { apiFetch } from "../lib/api";
 import { FormField } from "./ui/shared";
 
 export const HIRA_JOB_SCOPE_MAX = 5000;
@@ -68,6 +69,26 @@ export function HiraFormFields({
   onChange: (name: keyof HiraFormValues, value: string) => void;
   disabled?: boolean;
 }) {
+  // SA-0033 P7/P2b — daftar ringkas `/general/hira/types` (non-admin,
+  // tenant-scoped). Tanpa opsi (mis. endpoint gagal) field tetap menerima
+  // UUID manual seperti perilaku P2, sehingga tidak ada regresi.
+  const [typeOptions, setTypeOptions] = useState<Array<{ id: string; name: string }>>([]);
+  useEffect(() => {
+    let active = true;
+    void apiFetch<{ data?: Array<{ id: string; name: string }> }>("/general/hira/types").then(
+      (result) => {
+        if (!active || !result.ok || !Array.isArray(result.data?.data)) return;
+        setTypeOptions(
+          result.data.data.filter(
+            (item) => item && typeof item.id === "string" && typeof item.name === "string",
+          ),
+        );
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, []);
   return (
     <div className="space-y-3">
       <FormField label="Lingkup pekerjaan *">
@@ -86,10 +107,21 @@ export function HiraFormFields({
           onChange={(e) => onChange("locationOnSite", e.target.value)} />
       </FormField>
       <FormField label="Jenis penilaian"
-        hint="Kosongkan bila belum tersedia; admin HSE dapat menentukannya kemudian.">
-        <input className={inputClass} value={values.assessmentTypeId}
-          disabled={disabled} placeholder="Opsional — ID jenis penilaian (UUID)"
-          onChange={(e) => onChange("assessmentTypeId", e.target.value)} />
+        hint="Opsional. Kosongkan bila belum tersedia; admin HSE dapat menentukannya kemudian.">
+        {typeOptions.length > 0 ? (
+          <select className={inputClass} value={values.assessmentTypeId}
+            disabled={disabled}
+            onChange={(e) => onChange("assessmentTypeId", e.target.value)}>
+            <option value="">Tanpa jenis penilaian</option>
+            {typeOptions.map((type) => (
+              <option key={type.id} value={type.id}>{type.name}</option>
+            ))}
+          </select>
+        ) : (
+          <input className={inputClass} value={values.assessmentTypeId}
+            disabled={disabled} placeholder="Opsional — ID jenis penilaian (UUID)"
+            onChange={(e) => onChange("assessmentTypeId", e.target.value)} />
+        )}
       </FormField>
     </div>
   );

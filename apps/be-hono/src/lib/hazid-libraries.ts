@@ -1,5 +1,5 @@
 /**
- * SA-HSE-0033 P5/P6 — helper MURNI untuk master data HIRA E1 + E2.
+ * SA-HSE-0033 P5/P6/P7 — helper MURNI untuk master data HIRA E1 + E2 + E3.
  *
  * Tidak ada DB/HTTP di file ini: pemetaan baris → response, filter lokal,
  * deteksi dependensi (D33-13 = A, blok 409), dan diff anggota kumpulan.
@@ -8,13 +8,19 @@
  * NOL PII: serializer hanya mengirim field master data. Audit tidak pernah
  * menerima nama/email/actor di `metadata` (lihat `auditFields`).
  */
-export type LibraryKind = "hazard-types" | "hazards" | "hazard-sets" | "tasks";
+export type LibraryKind =
+  | "hazard-types"
+  | "hazards"
+  | "hazard-sets"
+  | "tasks"
+  | "assessment-types";
 export type LibraryRow = Record<string, any>;
 
 export type ListOptions = {
   q?: string;
   typeId?: string | null;
   hazardId?: string | null;
+  style?: string | null;
   limit: number;
   offset: number;
 };
@@ -107,6 +113,27 @@ export function serializeTask(row: LibraryRow): LibraryRow {
   };
 }
 
+/**
+ * SA-0033 P7 — response jenis penilaian. Flag diserialkan sebagai boolean;
+ * `availableToGroupIds` sengaja tidak diekspos (legacy, belum dikelola).
+ */
+export function serializeAssessmentType(row: LibraryRow): LibraryRow {
+  const flag = (value: unknown, fallback = true) =>
+    value == null ? fallback : Boolean(value);
+  return {
+    id: String(row.id),
+    name: String(row.name),
+    description: text(row.description),
+    style: text(row.style) ?? "task_based",
+    hasPPE: flag(row.hasPPE),
+    hasQuestions: flag(row.hasQuestions),
+    hasRiskRatings: flag(row.hasRiskRatings),
+    defaultHazardSetId: text(row.defaultHazardSetId),
+    createdAt: isoDate(row.createdAt),
+    updatedAt: isoDate(row.updatedAt),
+  };
+}
+
 /** Ringkasan anggota untuk panel pilihan bahaya (tanpa field lain). */
 export function serializeMember(row: LibraryRow): LibraryRow {
   return { id: String(row.id), name: String(row.name) };
@@ -119,6 +146,7 @@ function searchable(row: LibraryRow, kind: LibraryKind): string {
     kind === "hazards" ? row.standardControls : null,
     kind === "hazards" ? row.risks : null,
     kind === "tasks" ? row.controls : null,
+    kind === "assessment-types" ? row.style : null,
   ];
   return parts.filter((part) => part != null).join(" ").toLocaleLowerCase();
 }
@@ -138,6 +166,7 @@ export function listRows(
     if ((kind === "hazards" || kind === "tasks") && row.deletedAt != null) return false;
     if (options.typeId && row.hazardTypeId !== options.typeId) return false;
     if (options.hazardId && !memberIds(row).includes(options.hazardId)) return false;
+    if (options.style && row.style !== options.style) return false;
     if (needle && !searchable(row, kind).includes(needle)) return false;
     return true;
   });
@@ -150,6 +179,7 @@ export function listRows(
     hazards: serializeHazard,
     "hazard-sets": serializeHazardSet,
     tasks: serializeTask,
+    "assessment-types": serializeAssessmentType,
   }[kind];
   return {
     data: filtered.slice(options.offset, options.offset + options.limit).map(serialize),
@@ -189,6 +219,11 @@ export function taskInUseMessage(hits: { assessments: number; locations: number 
   if (hits.assessments > 0) parts.push(`${hits.assessments} penilaian bahaya`);
   if (hits.locations > 0) parts.push(`${hits.locations} tugas lokasi`);
   return `Tugas tidak dapat dihapus karena masih dipakai oleh ${parts.join(" dan ")}.`;
+}
+
+/** Pesan 409 P7: jenis penilaian masih dipakai assessment (D33-13 = A). */
+export function assessmentTypeInUseMessage(count: number): string {
+  return `Jenis penilaian tidak dapat dihapus karena masih dipakai oleh ${count} penilaian bahaya.`;
 }
 
 /** Metadata audit = daftar nama field saja; TIDAK ada nilai/email/nama. */

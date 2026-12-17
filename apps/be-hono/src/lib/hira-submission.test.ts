@@ -323,6 +323,20 @@ function randomUuidLike(): string {
   return "01234567-89ab-4cde-8fab-0123456789ab";
 }
 
+describe("SA-0033 P7/P2b — opsi jenis penilaian untuk form non-admin", () => {
+  test("GET /v1/general/hira/types: hanya tenant sendiri, urut nama; anon 401, admin 403", async () => {
+    resetAll();
+    const res = await req("GET", "/v1/general/hira/types", undefined, OWNER_COOKIE);
+    expect(res.status).toBe(200);
+    expect(res.json.data.map((row: Row) => row.name)).toEqual(["HAZID rutin"]);
+    expect(res.json.data.map((row: Row) => row.id)).not.toContain(TYPE_OTHER_ID);
+    expect((await req("GET", "/v1/general/hira/types", undefined, null)).status).toBe(401);
+    expect((await req("GET", "/v1/general/hira/types", undefined, ADMIN_COOKIE)).status).toBe(403);
+    expect((await req("GET", "/v1/general/hira/types", undefined, INACTIVE_COOKIE)).status).toBe(403);
+    expect(state.audits).toHaveLength(0);
+  });
+});
+
 describe("SA-0033 P2 — create draft (A-P1..P3, A-N1..N6, A-N12)", () => {
   test("A-P1: pengaju mapped membuat draft; server isi ref/owner/state; submitter masuk roster", async () => {
     resetAll();

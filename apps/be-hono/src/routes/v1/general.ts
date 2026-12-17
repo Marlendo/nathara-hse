@@ -872,6 +872,37 @@ function rosterName(row: Record<string, unknown>, peopleById: Map<string, any>):
 }
 
 /**
+ * SA-HSE-0033 P7/P2b — daftar ringkas jenis penilaian untuk form pengajuan
+ * non-admin. Read-only, tenant-scoped, TANPA permission master data
+ * (`hazid.read.all` tidak dipakai). Tetap lewat guard G1 + mapping aktif.
+ */
+generalRoutes.get("/hira/types", requireGeneralPrincipal, async (c) => {
+  try {
+    const principal = c.get("principal") as GeneralPrincipal;
+    const checked = await requireMyContext(c, principal, "hira.submit.own");
+    if (checked instanceof Response) return checked;
+    const ctx = checked;
+    const rows = (await ctxDb(ctx, (tx: any) =>
+      tx
+        .select({ id: assessmentTypesTable.id, name: assessmentTypesTable.name })
+        .from(assessmentTypesTable)
+        .where(
+          and(
+            eq(assessmentTypesTable.tenantId, ctx.tenantId),
+            isNull(assessmentTypesTable.deletedAt),
+          ),
+        ),
+    )) as Array<{ id: string; name: string }>;
+    rows.sort((a, b) => String(a.name).localeCompare(String(b.name)));
+    apiHeaders(c, principal);
+    return c.json({ data: rows.slice(0, 200) });
+  } catch {
+    auditReject("general-hira-types", { status: 500 });
+    return apiError(c, 500, "internal", "Gagal memuat jenis penilaian.");
+  }
+});
+
+/**
  * GET /v1/general/hira/:assessmentId — header + konten revisi read-only
  * (D-N5 B) + roster minimal. Boleh submitter ATAU crew; selain itu 404.
  * SA-0033 P2 (D33-3 A): submitter tanpa `people` tetap bisa melihat

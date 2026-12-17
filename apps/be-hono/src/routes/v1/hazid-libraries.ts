@@ -1,11 +1,12 @@
 /**
- * SA-HSE-0033 P5/P6 — resource master data HIRA E1 + E2:
+ * SA-HSE-0033 P5/P6/P7 — resource master data HIRA E1 + E2 + E3:
  *   /v1/hazid-libraries/hazard-types  GET/POST · GET/PATCH/DELETE /:id
  *   /v1/hazid-libraries/hazards       GET/POST · GET/PATCH/DELETE /:id
  *   /v1/hazid-libraries/hazard-sets   GET/POST · GET/PATCH/DELETE /:id
  *                                     GET/POST /:id/members · DELETE /:id/members/:hazardId
  *   /v1/hazid-libraries/tasks         GET/POST · GET/PATCH/DELETE /:id
  *                                     GET/POST /:id/members · DELETE /:id/members/:hazardId
+ *   /v1/hazid-libraries/assessment-types GET/POST · GET/PATCH/DELETE /:id
  *
  * Guard kanonis A1: `denyNonHseSession` (non-HSE → 403 jelas) →
  * `requirePrincipal` (anon → 401) → `csrfGuard` (mutasi) → permission.
@@ -26,6 +27,7 @@ import { and, eq, isNull } from "drizzle-orm";
 import {
   attachments,
   auditLog,
+  hazidAssessments,
   hazidAssessmentTasks,
   hazidAssessmentTypes,
   hazidHazardSets,
@@ -38,11 +40,13 @@ import { auditReject } from "../../lib/audit";
 import { withTenantDb } from "../../lib/db";
 import { apiError, apiHeaders } from "../../lib/http";
 import {
+  assessmentTypeInUseMessage,
   auditFields,
   dependencyHits,
   inUseMessage,
   listRows,
   memberIds,
+  serializeAssessmentType,
   serializeHazard,
   serializeHazardSet,
   serializeHazardType,
@@ -63,6 +67,9 @@ import {
 } from "../../lib/principal";
 import { denyNonHseSession } from "../../middlewares/guard";
 import {
+  assessmentTypeCreateBody,
+  assessmentTypeListQuery,
+  assessmentTypePatchBody,
   hazardCreateBody,
   hazardListQuery,
   hazardPatchBody,
@@ -98,6 +105,7 @@ const tasksTable: any = hazidTasks;
 const attachmentsTable: any = attachments;
 const auditTable: any = auditLog;
 const assessmentTypesTable: any = hazidAssessmentTypes;
+const assessmentsTable: any = hazidAssessments;
 const assessmentTasksTable: any = hazidAssessmentTasks;
 const locationTasksTable: any = hazidLocationTasks;
 
@@ -140,6 +148,7 @@ const NOT_FOUND_MESSAGE: Record<LibraryKind, string> = {
   hazards: "Bahaya tidak ditemukan.",
   "hazard-sets": "Kumpulan bahaya tidak ditemukan.",
   tasks: "Tugas tidak ditemukan.",
+  "assessment-types": "Jenis penilaian tidak ditemukan.",
 };
 
 function notFound(c: C, kind: LibraryKind): Response {
@@ -313,6 +322,60 @@ async function taskUseCount(
     .from(locationTasksTable)
     .where(and(eq(locationTasksTable.tenantId, tenantId), eq(locationTasksTable.taskId, id)));
   return { assessments: assessments.length, locations: locations.length };
+}
+
+/* ---------------------------- assessment types ----------------------------- */
+
+async function findAssessmentType(
+  tx: any,
+  tenantId: string,
+  id: string,
+): Promise<LibraryRow | null> {
+  const [row] = await tx
+    .select()
+    .from(assessmentTypesTable)
+    .where(and(eq(assessmentTypesTable.tenantId, tenantId), eq(assessmentTypesTable.id, id)))
+    .limit(1);
+  // Soft delete selalu dianggap tidak ada (cross-tenant & terhapus → 404).
+  return row && row.deletedAt == null ? row : null;
+}
+
+/** `default_hazard_set_id` wajib milik tenant (tanpa FK lintas-tenant). */
+async function validateAssessmentTypeRefs(
+  tx: any,
+  tenantId: string,
+  body: LibraryRow,
+): Promise<string | null> {
+  if (body.defaultHazardSetId) {
+    const [set] = await tx
+      .select({ id: setsTable.id })
+      .from(setsTable)
+      .where(
+        and(eq(setsTable.tenantId, tenantId), eq(setsTable.id, body.defaultHazardSetId)),
+      )
+      .limit(1);
+    if (!set) return "Kumpulan bahaya tidak ditemukan di tenant ini.";
+  }
+  return null;
+}
+
+/** D33-13 = A: jenis penilaian dipakai assessment aktif → blok 409. */
+async function assessmentTypeUseCount(
+  tx: any,
+  tenantId: string,
+  id: string,
+): Promise<number> {
+  const rows = await tx
+    .select({ id: assessmentsTable.id })
+    .from(assessmentsTable)
+    .where(
+      and(
+        eq(assessmentsTable.tenantId, tenantId),
+        eq(assessmentsTable.assessmentTypeId, id),
+        isNull(assessmentsTable.deletedAt),
+      ),
+    );
+  return rows.length;
 }
 
 type MemberKind = "hazard-sets" | "tasks";
@@ -1330,3 +1393,269 @@ hazidLibrariesRoutes.delete(
 );
 
 registerMemberRoutes("tasks", "/tasks");
+
+/* ---------------------------- assessment types ----------------------------- */
+
+hazidLibrariesRoutes.get(
+  "/assessment-types",
+  denyNonHseSession,
+  requirePrincipal,
+  async (c) => {
+    try {
+      const ctx = await context(c);
+      if (ctx instanceof Response) return ctx;
+      const denied = permissionDenied(c, ctx.principal, "hazid.read.all");
+      if (denied) return denied;
+      const query = assessmentTypeListQuery.safeParse(c.req.query());
+      if (!query.success) return invalid(c, issuesOf(query.error));
+
+      const result = await withTenantDb(ctx.tenantId, async (tx: any) => {
+        const rows = await tx
+          .select()
+          .from(assessmentTypesTable)
+          .where(eq(assessmentTypesTable.tenantId, ctx.tenantId));
+        return listRows(rows as LibraryRow[], query.data, "assessment-types");
+      });
+      return send(c, ctx.principal, result);
+    } catch {
+      auditReject("hazid-library-list-assessment-types", { status: 500 });
+      return apiError(c, 500, "internal", "Gagal memuat jenis penilaian.");
+    }
+  },
+);
+
+hazidLibrariesRoutes.post(
+  "/assessment-types",
+  denyNonHseSession,
+  requirePrincipal,
+  csrfGuard,
+  async (c) => {
+    try {
+      const ctx = await context(c);
+      if (ctx instanceof Response) return ctx;
+      const denied = permissionDenied(c, ctx.principal, "hazid.library.manage");
+      if (denied) return denied;
+      const body = assessmentTypeCreateBody.safeParse(await c.req.json().catch(() => null));
+      if (!body.success) return invalid(c, issuesOf(body.error));
+
+      const result = await withTenantDb(ctx.tenantId, async (tx: any) => {
+        const refError = await validateAssessmentTypeRefs(tx, ctx.tenantId, body.data);
+        if (refError) {
+          return {
+            status: 400 as const,
+            body: { error: { code: "invalid_reference", message: refError } },
+          };
+        }
+        const [duplicate] = await tx
+          .select({ id: assessmentTypesTable.id })
+          .from(assessmentTypesTable)
+          .where(
+            and(
+              eq(assessmentTypesTable.tenantId, ctx.tenantId),
+              eq(assessmentTypesTable.name, body.data.name),
+            ),
+          )
+          .limit(1);
+        if (duplicate) {
+          return {
+            status: 409 as const,
+            body: {
+              error: {
+                code: "duplicate_name",
+                message: "Jenis penilaian dengan nama ini sudah ada.",
+              },
+            },
+          };
+        }
+        const [row] = await tx
+          .insert(assessmentTypesTable)
+          .values({
+            id: randomUUID(),
+            tenantId: ctx.tenantId,
+            name: body.data.name,
+            description: body.data.description ?? null,
+            style: body.data.style ?? "task_based",
+            hasPPE: body.data.hasPPE ?? true,
+            hasQuestions: body.data.hasQuestions ?? true,
+            hasRiskRatings: body.data.hasRiskRatings ?? true,
+            defaultHazardSetId: body.data.defaultHazardSetId ?? null,
+            availableToGroupIds: [],
+            deletedAt: null,
+            createdAt: new Date(),
+            updatedAt: new Date(),
+          })
+          .returning();
+        await auditMutation(
+          tx,
+          ctx,
+          "hazid_assessment_type",
+          row.id,
+          "create",
+          auditFields(body.data),
+        );
+        return { status: 201 as const, body: { data: serializeAssessmentType(row) } };
+      });
+      return send(c, ctx.principal, result.body, result.status);
+    } catch {
+      auditReject("hazid-library-create-assessment-type", { status: 500 });
+      return apiError(c, 500, "internal", "Gagal membuat jenis penilaian.");
+    }
+  },
+);
+
+hazidLibrariesRoutes.get(
+  "/assessment-types/:id",
+  denyNonHseSession,
+  requirePrincipal,
+  async (c) => {
+    try {
+      const ctx = await context(c);
+      if (ctx instanceof Response) return ctx;
+      const denied = permissionDenied(c, ctx.principal, "hazid.read.all");
+      if (denied) return denied;
+      const param = libraryIdParam.safeParse(c.req.param());
+      if (!param.success) return invalid(c, issuesOf(param.error));
+
+      const row = await withTenantDb(ctx.tenantId, (tx: any) =>
+        findAssessmentType(tx, ctx.tenantId, param.data.id),
+      );
+      if (!row) return notFound(c, "assessment-types");
+      return send(c, ctx.principal, { data: serializeAssessmentType(row) });
+    } catch {
+      auditReject("hazid-library-get-assessment-type", { status: 500 });
+      return apiError(c, 500, "internal", "Gagal memuat jenis penilaian.");
+    }
+  },
+);
+
+hazidLibrariesRoutes.patch(
+  "/assessment-types/:id",
+  denyNonHseSession,
+  requirePrincipal,
+  csrfGuard,
+  async (c) => {
+    try {
+      const ctx = await context(c);
+      if (ctx instanceof Response) return ctx;
+      const denied = permissionDenied(c, ctx.principal, "hazid.library.manage");
+      if (denied) return denied;
+      const param = libraryIdParam.safeParse(c.req.param());
+      if (!param.success) return invalid(c, issuesOf(param.error));
+      const body = assessmentTypePatchBody.safeParse(await c.req.json().catch(() => null));
+      if (!body.success) return invalid(c, issuesOf(body.error));
+
+      const result = await withTenantDb(ctx.tenantId, async (tx: any) => {
+        const current = await findAssessmentType(tx, ctx.tenantId, param.data.id);
+        if (!current) return { status: 404 as const, body: null };
+        const refError = await validateAssessmentTypeRefs(tx, ctx.tenantId, body.data);
+        if (refError) {
+          return {
+            status: 400 as const,
+            body: { error: { code: "invalid_reference", message: refError } },
+          };
+        }
+        if (body.data.name && body.data.name !== current.name) {
+          const [duplicate] = await tx
+            .select({ id: assessmentTypesTable.id })
+            .from(assessmentTypesTable)
+            .where(
+              and(
+                eq(assessmentTypesTable.tenantId, ctx.tenantId),
+                eq(assessmentTypesTable.name, body.data.name),
+              ),
+            )
+            .limit(1);
+          if (duplicate) {
+            return {
+              status: 409 as const,
+              body: {
+                error: {
+                  code: "duplicate_name",
+                  message: "Jenis penilaian dengan nama ini sudah ada.",
+                },
+              },
+            };
+          }
+        }
+        const fields = auditFields(body.data);
+        const [row] = await tx
+          .update(assessmentTypesTable)
+          .set({ ...body.data, updatedAt: new Date() })
+          .where(
+            and(
+              eq(assessmentTypesTable.tenantId, ctx.tenantId),
+              eq(assessmentTypesTable.id, param.data.id),
+              isNull(assessmentTypesTable.deletedAt),
+            ),
+          )
+          .returning();
+        await auditMutation(
+          tx,
+          ctx,
+          "hazid_assessment_type",
+          param.data.id,
+          "update",
+          fields,
+        );
+        return { status: 200 as const, body: { data: serializeAssessmentType(row) } };
+      });
+      if (result.status === 404) return notFound(c, "assessment-types");
+      return send(c, ctx.principal, result.body, result.status);
+    } catch {
+      auditReject("hazid-library-patch-assessment-type", { status: 500 });
+      return apiError(c, 500, "internal", "Gagal mengubah jenis penilaian.");
+    }
+  },
+);
+
+hazidLibrariesRoutes.delete(
+  "/assessment-types/:id",
+  denyNonHseSession,
+  requirePrincipal,
+  csrfGuard,
+  async (c) => {
+    try {
+      const ctx = await context(c);
+      if (ctx instanceof Response) return ctx;
+      const denied = permissionDenied(c, ctx.principal, "hazid.library.manage");
+      if (denied) return denied;
+      const param = libraryIdParam.safeParse(c.req.param());
+      if (!param.success) return invalid(c, issuesOf(param.error));
+
+      const result = await withTenantDb(ctx.tenantId, async (tx: any) => {
+        const current = await findAssessmentType(tx, ctx.tenantId, param.data.id);
+        if (!current) return { status: 404 as const, body: null };
+        // D33-13 = A: blok 409 bila masih dipakai assessment aktif.
+        const used = await assessmentTypeUseCount(tx, ctx.tenantId, param.data.id);
+        if (used > 0) {
+          return {
+            status: 409 as const,
+            body: {
+              error: {
+                code: "assessment_type_in_use",
+                message: assessmentTypeInUseMessage(used),
+              },
+            },
+          };
+        }
+        await tx
+          .update(assessmentTypesTable)
+          .set({ deletedAt: new Date(), updatedAt: new Date() })
+          .where(
+            and(
+              eq(assessmentTypesTable.tenantId, ctx.tenantId),
+              eq(assessmentTypesTable.id, param.data.id),
+              isNull(assessmentTypesTable.deletedAt),
+            ),
+          );
+        await auditMutation(tx, ctx, "hazid_assessment_type", param.data.id, "delete", []);
+        return { status: 200 as const, body: { data: { id: param.data.id, deleted: true } } };
+      });
+      if (result.status === 404) return notFound(c, "assessment-types");
+      return send(c, ctx.principal, result.body, result.status);
+    } catch {
+      auditReject("hazid-library-delete-assessment-type", { status: 500 });
+      return apiError(c, 500, "internal", "Gagal menghapus jenis penilaian.");
+    }
+  },
+);

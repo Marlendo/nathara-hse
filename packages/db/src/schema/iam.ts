@@ -201,6 +201,10 @@ export const PERMISSION_CATALOGUE = [
   // Edit only assessments you started (pair with read.all for "view all, edit own").
   'hazid.update.own',
   'hazid.review',
+  // SA-HSE-0033 P5 — tulis pustaka master HIRA (jenis/bahaya/kumpulan/tugas).
+  // Sengaja TERPROSES dari `hazid.update` (record assessment) dan hanya
+  // di-grant ke safety_manager/tenant_admin (D33-12 = C).
+  'hazid.library.manage',
   // Training
   'training.read.all',
   'training.read.self',
@@ -419,6 +423,7 @@ export const BUILTIN_ROLES: Record<
       'hazid.create',
       'hazid.update',
       'hazid.review',
+      'hazid.library.manage',
       'training.read.all',
       'training.course.manage',
       'training.class.manage',

@@ -40,6 +40,8 @@ import { equipmentLabelRoutes } from "./routes/v1/equipment-labels";
 import { hazardSignatureRoutes } from "./routes/v1/hazard-signatures";
 // SA-HSE-0033 P4 — agregat sebaran risiko (A1, sebelum `/:entity`).
 import { hazidRiskRoutes } from "./routes/v1/hazid-risk";
+// SA-HSE-0033 P5 — master data HIRA E1 (STATIS SEBELUM generik `/:entity`).
+import { hazidLibrariesRoutes } from "./routes/v1/hazid-libraries";
 import { metaRoutes } from "./routes/v1/meta";
 import { moduleRoutes } from "./routes/v1/modules";
 import { pickerRoutes } from "./routes/v1/picker";
@@ -94,6 +96,8 @@ app.route("/v1/internal/domain-events", domainEventRoutes); // POST "/:id"
 app.route("/v1/hazard-assessments", hazardSignatureRoutes); // GET "/:id/signatures"
 // SA-HSE-0033 P4 — STATIS SEBELUM generik: GET "/risk-summary".
 app.route("/v1/hazard-assessments", hazidRiskRoutes);
+// SA-HSE-0033 P5 — STATIS SEBELUM generik: /v1/hazid-libraries/*.
+app.route("/v1/hazid-libraries", hazidLibrariesRoutes);
 // B2-3 — STATIS SEBELUM generik: GET /v1/equipment/qr/labels (read JSON, non-PDF).
 app.route("/v1/equipment/qr", equipmentLabelRoutes); // GET "/labels"
 // B2-5 — STATIS SEBELUM generik: master + versi/download (R2 via BE).

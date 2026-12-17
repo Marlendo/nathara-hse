@@ -23,6 +23,7 @@ import {
 } from "./incident-form";
 import { SignaturePad } from "./signature-pad";
 import { HseCreateModal } from "./hse-create-modal";
+import { HazardLibraryPage } from "./hazard-library";
 import { HseSubNavTabs as SubNav } from "./hse-module-tabs";
 import { ButtonGroup, DataTable, DetailField, EmptyState, FilterBar, Notice as SharedNotice, PageHeader, Pagination as SharedPagination, StatusBadge as SharedStatusBadge, StatusFilterSelect, fieldLabelId, hiraStateLabel, statusLabelId } from "./ui/shared";
 
@@ -1093,13 +1094,29 @@ export function HazardAssessmentManagePage() {
   return <ModulePage title="Administrasi bahaya" description="Pengelolaan modul penilaian bahaya tersedia di halaman admin Nathara HSE." back="/hazard-assessments" nav={HAZID_NAV} />;
 }
 export function HazardAssessmentHazardsPage() {
-  return <ModulePage title="Bahaya" description="Pustaka bahaya yang dipakai saat menyusun penilaian." back="/hazard-assessments" nav={HAZID_NAV} />;
+  return (
+    <HazardLibraryPage
+      kind="hazards"
+      title="Bahaya"
+      description="Kelola pustaka bahaya yang dipakai saat menyusun penilaian."
+      back="/hazard-assessments"
+      nav={HAZID_NAV}
+    />
+  );
 }
 export function HazardAssessmentHazardSetsPage() {
   return <ModulePage title="Kumpulan bahaya" description="Kumpulan bahaya yang dikelola per jenis pekerjaan." back="/hazard-assessments" nav={HAZID_NAV} />;
 }
 export function HazardAssessmentHazardTypesPage() {
-  return <ModulePage title="Jenis bahaya" description="Klasifikasi bahaya pada pustaka bahaya." back="/hazard-assessments" nav={HAZID_NAV} />;
+  return (
+    <HazardLibraryPage
+      kind="hazard-types"
+      title="Jenis bahaya"
+      description="Kelola klasifikasi bahaya pada pustaka bahaya."
+      back="/hazard-assessments"
+      nav={HAZID_NAV}
+    />
+  );
 }
 export function HazardAssessmentTasksPage() {
   return <ModulePage title="Tugas" description="Daftar tugas pekerjaan dalam penilaian." back="/hazard-assessments" nav={HAZID_NAV} />;

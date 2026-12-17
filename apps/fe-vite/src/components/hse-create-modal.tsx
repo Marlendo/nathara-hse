@@ -16,7 +16,21 @@
  */
 import { useEffect, useId, useRef, type FormEvent } from "react";
 
-export type CreateField = { name: string; label: string; required?: boolean; type?: string };
+/**
+ * `type` tetap string (backward-compatible dengan semua pemanggil lama).
+ * SA-HSE-0033 P5 menambah dua bentuk khusus:
+ *  - `textarea` → deskripsi/teks panjang;
+ *  - `select`   → pilihan dari `options` (mis. jenis bahaya).
+ * Field lain (text, datetime-local, …) tetap dirender sebagai `<input>`.
+ */
+export type CreateField = {
+  name: string;
+  label: string;
+  required?: boolean;
+  type?: string;
+  options?: readonly { value: string; label: string }[];
+  placeholder?: string;
+};
 
 type HseCreateModalProps = {
   title: string;
@@ -64,7 +78,13 @@ export function HseCreateModal({
 
     // Fokus awal: input pertama, fallback elemen fokus pertama (tombol X).
     const items = focusableItems();
-    const initial = items.find((el) => el instanceof HTMLInputElement) ?? items[0];
+    const initial =
+      items.find(
+        (el) =>
+          el instanceof HTMLInputElement ||
+          el instanceof HTMLTextAreaElement ||
+          el instanceof HTMLSelectElement,
+      ) ?? items[0];
     initial?.focus();
 
     function handleKeyDown(event: KeyboardEvent) {
@@ -128,18 +148,35 @@ export function HseCreateModal({
         <form className="hse-modal-form" onSubmit={onSubmit}>
           <div className="hse-modal-body">
             <div className="hse-modal-grid">
-              {fields.map((field) => (
-                <label key={field.name} className="hse-modal-field">
-                  <span>{field.label}</span>
-                  <input
-                    className="hse-modal-input"
-                    type={field.type ?? "text"}
-                    required={field.required}
-                    value={values[field.name] ?? ""}
-                    onChange={(event) => onChange(field.name, event.target.value)}
-                  />
-                </label>
-              ))}
+              {fields.map((field) => {
+                const value = values[field.name] ?? "";
+                const common = {
+                  className: "hse-modal-input",
+                  required: field.required,
+                  value,
+                  placeholder: field.placeholder,
+                  onChange: (event: { target: { value: string } }) =>
+                    onChange(field.name, event.target.value),
+                };
+                return (
+                  <label key={field.name} className="hse-modal-field">
+                    <span>{field.label}</span>
+                    {field.type === "textarea" ? (
+                      <textarea {...common} rows={3} />
+                    ) : field.type === "select" ? (
+                      <select {...common}>
+                        {(field.options ?? []).map((option) => (
+                          <option key={option.value} value={option.value}>
+                            {option.label}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <input {...common} type={field.type ?? "text"} />
+                    )}
+                  </label>
+                );
+              })}
             </div>
           </div>
           <footer className="hse-modal-footer">

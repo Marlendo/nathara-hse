@@ -64,11 +64,7 @@ import {
   HazardOwnSignaturePage,
   HazardRiskMatrixPage,
   HazardSignedVersionPage,
-  IncidentClassificationsPage,
   IncidentDetailPage,
-  IncidentFlowsPage,
-  IncidentHoursPage,
-  IncidentInjuryTypesPage,
   IncidentManagePage,
   IncidentsPage,
 } from "./components/batch2-b22";
@@ -443,13 +439,9 @@ const employeesRoute = createRoute({
   component: EmployeesPage,
 });
 
-/* ---------------- B2-2 — incidents (7 rute, URL identik) ---------------- */
+/* ---------------- B2-2 — incidents (3 rute, URL identik) ---------------- */
 const incidentsRoute = createRoute({ getParentRoute: () => appLayout, path: "/incidents", component: IncidentsPage });
 const incidentDetailRoute = createRoute({ getParentRoute: () => appLayout, path: "/incidents/$id", component: IncidentDetailPage });
-const incidentClassificationsRoute = createRoute({ getParentRoute: () => appLayout, path: "/incidents/classifications", component: IncidentClassificationsPage });
-const incidentInjuryTypesRoute = createRoute({ getParentRoute: () => appLayout, path: "/incidents/injury-types", component: IncidentInjuryTypesPage });
-const incidentHoursRoute = createRoute({ getParentRoute: () => appLayout, path: "/incidents/hours", component: IncidentHoursPage });
-const incidentFlowsRoute = createRoute({ getParentRoute: () => appLayout, path: "/incidents/flows", component: IncidentFlowsPage });
 const incidentManageRoute = createRoute({ getParentRoute: () => appLayout, path: "/incidents/manage", component: IncidentManagePage });
 
 /* ---------------- B2-2 — corrective-actions (10 rute) ---------------- */
@@ -731,13 +723,9 @@ const routeTree = rootRoute.addChildren([
     // SA-HSE-0029 — Organisasi + Karyawan (akun SSO) (2)
     organizationRoute,
     employeesRoute,
-    // B2-2 — incidents (7)
+    // B2-2 — incidents (3)
     incidentsRoute,
     incidentDetailRoute,
-    incidentClassificationsRoute,
-    incidentInjuryTypesRoute,
-    incidentHoursRoute,
-    incidentFlowsRoute,
     incidentManageRoute,
     // B2-2 — corrective-actions (10)
     correctiveActionsRoute,

@@ -862,11 +862,6 @@ function SignedVersionPage() {
 /* ================================ INCIDENTS =============================== */
 const INCIDENT_NAV = [
   { label: "Insiden", href: "/incidents" },
-  { label: "Klasifikasi", href: "/incidents/classifications" },
-  { label: "Jenis cedera", href: "/incidents/injury-types" },
-  { label: "Jam", href: "/incidents/hours" },
-  { label: "Alur", href: "/incidents/flows" },
-  { label: "Kelola", href: "/incidents/manage" },
 ];
 const INCIDENT_STATUSES = ["all", "reported", "under_investigation", "pending_review", "closed", "reopened"] as const;
 
@@ -928,18 +923,6 @@ export function IncidentDetailPage() {
   />;
 }
 
-export function IncidentClassificationsPage() {
-  return <ModulePage title="Klasifikasi insiden" description="Daftar klasifikasi insiden yang dipakai saat pelaporan." back="/incidents" nav={INCIDENT_NAV} />;
-}
-export function IncidentInjuryTypesPage() {
-  return <ModulePage title="Jenis cedera" description="Daftar jenis cedera untuk pelaporan insiden." back="/incidents" nav={INCIDENT_NAV} />;
-}
-export function IncidentHoursPage() {
-  return <ModulePage title="Jam insiden" description="Rekap jam insiden menurut shift dan periode." back="/incidents" nav={INCIDENT_NAV} />;
-}
-export function IncidentFlowsPage() {
-  return <ModulePage title="Otomasi insiden" description="Alur otomasi insiden. Konfigurasi alur dikelola di modul admin." back="/incidents" nav={INCIDENT_NAV} />;
-}
 export function IncidentManagePage() {
   return <ModulePage title="Administrasi insiden" description="Pengelolaan modul insiden tersedia di halaman admin Nathara HSE." back="/incidents" nav={INCIDENT_NAV} />;
 }

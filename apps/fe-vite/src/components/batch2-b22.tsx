@@ -936,7 +936,7 @@ export function CorrectiveActionsPage() {
     basePath: "/corrective-actions",
     statuses: CA_STATUSES,
     dateKey: "createdAt",
-    nav: CA_NAV,
+    // Tanpa sub-nav: halaman CAPA langsung judul + aksi + filter + tabel.
     createLabel: "Tindakan korektif baru",
     createFields: [
       { name: "title", label: "Judul", required: true },

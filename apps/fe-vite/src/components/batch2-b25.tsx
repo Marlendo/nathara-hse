@@ -180,7 +180,8 @@ type ListSpec = {
   basePath: string;
   statuses?: readonly string[];
   columns: Column[];
-  nav: { label: string; href: string }[];
+  // Opsional: halaman tanpa sub-nav (mis. /documents) tidak merender bar nav modul.
+  nav?: { label: string; href: string }[];
   createLabel?: string;
   createFields?: { name: string; label: string; required?: boolean; type?: string }[];
   defaults?: Record<string, unknown>;
@@ -228,7 +229,7 @@ function DomainListPage({ spec }: { spec: ListSpec }) {
           </button>
         ) : undefined}
       />
-      <SubNav items={spec.nav} />
+      {spec.nav && <SubNav items={spec.nav} />}
       <ListExport basePath={spec.basePath} />
       {createOpen && (
         <HseCreateModal
@@ -416,7 +417,7 @@ const DOC_COLUMNS: Column[] = [
   { key: "nextReviewOn", label: "Tinjauan berikutnya" },
 ];
 
-function docListSpec(basePath = "/documents", title = "Dokumen"): ListSpec {
+function docListSpec(basePath = "/documents", title = "Dokumen", withNav = true): ListSpec {
   return {
     title,
     description: "Dokumen terkendali Nathara HSE — siklus hidup draft, tinjau, terbit, arsip.",
@@ -424,7 +425,7 @@ function docListSpec(basePath = "/documents", title = "Dokumen"): ListSpec {
     basePath,
     statuses: DOC_STATUSES,
     columns: DOC_COLUMNS,
-    nav: DOC_NAV,
+    ...(withNav ? { nav: DOC_NAV } : {}),
     createLabel: "Dokumen baru",
     createFields: [
       { name: "title", label: "Judul", required: true },
@@ -435,7 +436,8 @@ function docListSpec(basePath = "/documents", title = "Dokumen"): ListSpec {
   };
 }
 
-export function DocumentsPage() { return <DomainListPage spec={docListSpec()} />; }
+// Tanpa sub-nav: halaman dokumen langsung judul + aksi + filter + tabel.
+export function DocumentsPage() { return <DomainListPage spec={docListSpec("/documents", "Dokumen", false)} />; }
 export function DocumentManagePage() { return <DomainListPage spec={docListSpec("/documents/manage", "Administrasi dokumen")} />; }
 
 export function DocumentDetailPage() {

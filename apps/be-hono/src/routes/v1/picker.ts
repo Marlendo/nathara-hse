@@ -24,7 +24,7 @@ const orgUnits: any = orgUnitsSchema;
 const people: any = peopleSchema;
 const ppeTypes: any = ppeTypesSchema;
 const trainingCourses: any = trainingCoursesSchema;
-import { getDb } from "../../lib/db";
+import { getDb, withTenantDb } from "../../lib/db";
 import { apiHeaders } from "../../lib/http";
 import { requirePrincipal, tenantIdFor, type PrincipalEnv } from "../../lib/principal";
 import { pickerQuery } from "../../schemas/v1";
@@ -57,7 +57,12 @@ pickerRoutes.get("/", requirePrincipal, async (c) => {
   const { lookup, query, selected } = parsed.data;
   const term = `%${query}%`;
   const tenantId = await tenantIdFor(principal);
-  const db: any = getDb();
+  // SA-HSE §55a A1 — fail-closed bila tenant sesi tak ter-map; TANPA query
+  // `getDb()` polos yang tanpa GUC (FORCE RLS ⇒ 0 baris / hasil bocor).
+  if (!tenantId) {
+    apiHeaders(c, principal);
+    return c.json({ options: [] as Option[], hasMore: false });
+  }
   const match = (table: PgTable, names: string[]) => {
     if (!query) return undefined;
     const parts = names.map((name) => col(table, name)).filter(Boolean).map((v) => ilike(v, term));
@@ -71,51 +76,55 @@ pickerRoutes.get("/", requirePrincipal, async (c) => {
 
   let result: { options: Option[]; hasMore: boolean } = { options: [], hasMore: false };
   try {
-    if (lookup === "incident-classifications" || lookup === "hazard-classifications") {
-      const t = incidentClassifications as unknown as PgTable;
-      const where = and(isNull(col(t, "deletedAt")), eq(col(t, "isActive"), 1), match(t, ["name", "code"]));
-      const rows = await db.select().from(t).where(where).orderBy(...orderFirst(t), asc(col(t, "name"))).limit(LIMIT + 1);
-      result = bound(rows.map((r: any) => option(String(r.id), String(r.name), r.code ? String(r.code) : undefined)));
-    } else if (lookup.includes("location") || lookup.includes("sites") || lookup.endsWith("-units")) {
-      const t = orgUnits as unknown as PgTable;
-      const rows = await db
-        .select()
-        .from(t)
-        .where(and(isNull(col(t, "deletedAt")), match(t, ["name", "code"])))
-        .orderBy(...orderFirst(t), asc(col(t, "name")))
-        .limit(LIMIT + 1);
-      result = bound(rows.map((r: any) => option(String(r.id), String(r.name), r.code ? String(r.code) : undefined)));
-    } else if (lookup === "incident-departments" || lookup === "equipment-edit-departments") {
-      const t = departments as unknown as PgTable;
-      const rows = await db.select().from(t).where(match(t, ["name"])).orderBy(asc(col(t, "name"))).limit(LIMIT + 1);
-      result = bound(rows.map((r: any) => option(String(r.id), String(r.name))));
-    } else if (lookup === "ppe-types" || lookup === "report-ppe-types") {
-      const t = ppeTypes as unknown as PgTable;
-      const rows = await db.select().from(t).where(match(t, ["name", "category"])).orderBy(asc(col(t, "name"))).limit(LIMIT + 1);
-      result = bound(rows.map((r: any) => option(String(r.id), String(r.name), r.category ? String(r.category) : undefined)));
-    } else if (lookup === "training-courses" || lookup === "training-course-options") {
-      const t = trainingCourses as unknown as PgTable;
-      const rows = await db.select().from(t).where(match(t, ["name", "code"])).orderBy(asc(col(t, "name"))).limit(LIMIT + 1);
-      result = bound(rows.map((r: any) => option(String(r.id), String(r.name), r.code ? String(r.code) : undefined)));
-    } else if (lookup.includes("people") || lookup.includes("supervisors") || lookup.includes("owners")) {
-      const t = people as unknown as PgTable;
-      const rows = await db
-        .select()
-        .from(t)
-        .where(and(isNull(col(t, "deletedAt")), tenantId ? eq(col(t, "tenantId"), tenantId) : undefined, match(t, ["firstName", "lastName", "employeeNo", "email"])))
-        .orderBy(...orderFirst(t), asc(col(t, "firstName")))
-        .limit(LIMIT + 1);
-      result = bound(rows.map((r: any) => option(String(r.id), `${r.firstName ?? ""} ${r.lastName ?? ""}`.trim(), r.email ? String(r.email) : undefined)));
-    } else if (lookup.includes("equipment")) {
-      const t = equipmentItems as unknown as PgTable;
-      const rows = await db
-        .select()
-        .from(t)
-        .where(and(isNull(col(t, "deletedAt")), tenantId ? eq(col(t, "tenantId"), tenantId) : undefined, match(t, ["assetTag", "name"])))
-        .orderBy(...orderFirst(t), asc(col(t, "assetTag")))
-        .limit(LIMIT + 1);
-      result = bound(rows.map((r: any) => option(String(r.id), `${r.assetTag ?? ""} · ${r.name ?? ""}`.trim())));
-    }
+    // SA-HSE §55a A1 — seluruh lookup di transaksi yang SAMA dengan GUC
+    // `app.tenant_id` dari sesi (`set_config(..., true)` transaction-local).
+    await withTenantDb(tenantId, async (db: any) => {
+      if (lookup === "incident-classifications" || lookup === "hazard-classifications") {
+        const t = incidentClassifications as unknown as PgTable;
+        const where = and(isNull(col(t, "deletedAt")), eq(col(t, "isActive"), 1), match(t, ["name", "code"]));
+        const rows = await db.select().from(t).where(where).orderBy(...orderFirst(t), asc(col(t, "name"))).limit(LIMIT + 1);
+        result = bound(rows.map((r: any) => option(String(r.id), String(r.name), r.code ? String(r.code) : undefined)));
+      } else if (lookup.includes("location") || lookup.includes("sites") || lookup.endsWith("-units")) {
+        const t = orgUnits as unknown as PgTable;
+        const rows = await db
+          .select()
+          .from(t)
+          .where(and(isNull(col(t, "deletedAt")), match(t, ["name", "code"])))
+          .orderBy(...orderFirst(t), asc(col(t, "name")))
+          .limit(LIMIT + 1);
+        result = bound(rows.map((r: any) => option(String(r.id), String(r.name), r.code ? String(r.code) : undefined)));
+      } else if (lookup === "incident-departments" || lookup === "equipment-edit-departments") {
+        const t = departments as unknown as PgTable;
+        const rows = await db.select().from(t).where(match(t, ["name"])).orderBy(asc(col(t, "name"))).limit(LIMIT + 1);
+        result = bound(rows.map((r: any) => option(String(r.id), String(r.name))));
+      } else if (lookup === "ppe-types" || lookup === "report-ppe-types") {
+        const t = ppeTypes as unknown as PgTable;
+        const rows = await db.select().from(t).where(match(t, ["name", "category"])).orderBy(asc(col(t, "name"))).limit(LIMIT + 1);
+        result = bound(rows.map((r: any) => option(String(r.id), String(r.name), r.category ? String(r.category) : undefined)));
+      } else if (lookup === "training-courses" || lookup === "training-course-options") {
+        const t = trainingCourses as unknown as PgTable;
+        const rows = await db.select().from(t).where(match(t, ["name", "code"])).orderBy(asc(col(t, "name"))).limit(LIMIT + 1);
+        result = bound(rows.map((r: any) => option(String(r.id), String(r.name), r.code ? String(r.code) : undefined)));
+      } else if (lookup.includes("people") || lookup.includes("supervisors") || lookup.includes("owners")) {
+        const t = people as unknown as PgTable;
+        const rows = await db
+          .select()
+          .from(t)
+          .where(and(isNull(col(t, "deletedAt")), tenantId ? eq(col(t, "tenantId"), tenantId) : undefined, match(t, ["firstName", "lastName", "employeeNo", "email"])))
+          .orderBy(...orderFirst(t), asc(col(t, "firstName")))
+          .limit(LIMIT + 1);
+        result = bound(rows.map((r: any) => option(String(r.id), `${r.firstName ?? ""} ${r.lastName ?? ""}`.trim(), r.email ? String(r.email) : undefined)));
+      } else if (lookup.includes("equipment")) {
+        const t = equipmentItems as unknown as PgTable;
+        const rows = await db
+          .select()
+          .from(t)
+          .where(and(isNull(col(t, "deletedAt")), tenantId ? eq(col(t, "tenantId"), tenantId) : undefined, match(t, ["assetTag", "name"])))
+          .orderBy(...orderFirst(t), asc(col(t, "assetTag")))
+          .limit(LIMIT + 1);
+        result = bound(rows.map((r: any) => option(String(r.id), `${r.assetTag ?? ""} · ${r.name ?? ""}`.trim())));
+      }
+    }, getDb());
   } catch {
     result = { options: [], hasMore: false };
   }

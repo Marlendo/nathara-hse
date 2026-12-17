@@ -20,7 +20,7 @@ const equipmentItems: any = equipmentItemsSchema;
 const hazidAssessments: any = hazidAssessmentsSchema;
 const incidents: any = incidentsSchema;
 const people: any = peopleSchema;
-import { getDb } from "../../lib/db";
+import { getDb, withTenantDb } from "../../lib/db";
 import { apiError, apiHeaders } from "../../lib/http";
 // SA-HSE-0016 — `/v1/search` global TETAP A1 (non-HSE → 403 jelas + audit).
 import { denyNonHseSession } from "../../middlewares/guard";
@@ -40,6 +40,7 @@ function col(table: PgTable, name: string): any {
 }
 
 async function runGroup(
+  tx: any,
   tenantId: string,
   table: PgTable,
   fields: string[],
@@ -53,11 +54,12 @@ async function runGroup(
     .filter(Boolean)
     .map((value) => ilike(value, `%${q}%`));
   if (terms.length === 0) return null;
+  // Predikat eksplisit tetap (defense-in-depth); GUC di `tx` adalah jalur
+  // utama saat role hse_app memakai FORCE RLS (SA-HSE §55a A1).
   const where = and(eq(col(table, "tenantId"), tenantId), or(...terms));
-  const db: any = getDb();
   const [rows, totals] = await Promise.all([
-    db.select().from(table).where(where).limit(PER_GROUP_LIMIT),
-    db.select({ c: count() }).from(table).where(where),
+    tx.select().from(table).where(where).limit(PER_GROUP_LIMIT),
+    tx.select({ c: count() }).from(table).where(where),
   ]);
   return {
     type: "" as GroupType,
@@ -140,19 +142,27 @@ searchRoutes.get("/", denyNonHseSession, requirePrincipal, async (c) => {
         href: (id) => `/hazard-assessments/${id}`,
       },
     ];
-    const groups = await Promise.all(
-      specs.map(async (spec) => {
-        const group = await runGroup(
-          tenantId,
-          spec.table,
-          spec.fields,
-          q,
-          spec.label,
-          spec.sublabel,
-          spec.href,
-        );
-        return group ? { ...group, type: spec.type } : null;
-      }),
+    // SA-HSE §55a A1 — semua group search jalan di SATU transaksi dengan
+    // `app.tenant_id` dari sesi; fail-closed bila tenant tak ter-resolve.
+    const groups = await withTenantDb(
+      tenantId,
+      (tx: any) =>
+        Promise.all(
+          specs.map(async (spec) => {
+            const group = await runGroup(
+              tx,
+              tenantId,
+              spec.table,
+              spec.fields,
+              q,
+              spec.label,
+              spec.sublabel,
+              spec.href,
+            );
+            return group ? { ...group, type: spec.type } : null;
+          }),
+        ),
+      getDb(),
     );
     apiHeaders(c, principal);
     return c.json({ q, groups: groups.filter(Boolean) as Group[] });

@@ -71,7 +71,12 @@ function selectRows(table: unknown, where: unknown): Row[] {
   if (table === tenantUsers) {
     const params = paramsOf(where);
     // tenantId + userId sesi admin uji → baris tenantUser tetap.
-    return params.includes(ADMIN_USER_ID) ? [{ id: TENANT_USER_ID }] : [];
+    // SA-HSE §55a A1 — `tenantId` WAJIB ikut: `tenantIdFor` sekarang dipakai
+    // `scopedDb` untuk membuka transaksi GUC; fake tanpa `tenantId` membuat
+    // sesi dianggap tak bermapping (fail-closed 403).
+    return params.includes(ADMIN_USER_ID)
+      ? [{ id: TENANT_USER_ID, tenantId: TENANT_ID, userId: ADMIN_USER_ID }]
+      : [];
   }
   return [];
 }

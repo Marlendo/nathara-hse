@@ -35,6 +35,9 @@ import {
   trainingRecords,
 } from "@beaconhs/db/schema";
 import { getDb, withTenantDb } from "./db";
+// SA-HSE §55a A1 — penolakan 403 jelas untuk write bila tenant tidak resolve.
+// `ApiWriteError` sudah dikenal `fail()` di route entity (bukan 500 samar).
+import { ApiWriteError } from "./idempotency";
 import {
   allowedIncidentTransitions,
   incidentReference,
@@ -51,6 +54,7 @@ import {
   capaReference,
   checkCapaClose,
   isCapaStatus,
+  type CapaStatus,
 } from "./capa-workflow";
 import { hasPermission, tenantIdFor, type Principal } from "./principal";
 
@@ -208,6 +212,52 @@ export function safeRow(row: unknown): Record<string, unknown> {
   return out;
 }
 
+/* ---------------- SA-HSE §55a A1 — scope RLS satu transaksi ---------------- */
+
+type ScopeMode = "read" | "write";
+
+/**
+ * Satu-satunya jalur query data bisnis di registry ini.
+ *
+ * - `tenantId` SELALU berasal dari prinsipal sesi/mapping (bukan body/query
+ *   klien). `tenantIdFor` memakai `getAdminDb()` + predikat user sesi.
+ * - `null` → fail-closed, TANPA query sama sekali:
+ *     · READ  → `null` (panggil balik tidak dijalankan) → list kosong / detail null.
+ *     · WRITE → `ApiWriteError(403)` jelas. DILARANG jatuh ke `insert(db)` /
+ *       `update(db)` polos yang tanpa GUC (FORCE RLS ⇒ 0 baris / 500).
+ * - tenant ada → `withTenantDb` men-set `app.tenant_id` via `set_config(..,true)`
+ *   di transaksi yang SAMA dengan seluruh query di `fn` (termasuk CAS update
+ *   + `audit_log` insert) → GUC tidak bocor ke request lain.
+ */
+function scopedDb<T>(
+  principal: Principal,
+  fn: (tx: AnyDb) => Promise<T>,
+  mode: "write",
+): Promise<T>;
+function scopedDb<T>(
+  principal: Principal,
+  fn: (tx: AnyDb) => Promise<T>,
+  mode?: "read",
+): Promise<T | null>;
+async function scopedDb<T>(
+  principal: Principal,
+  fn: (tx: AnyDb) => Promise<T>,
+  mode: ScopeMode = "read",
+): Promise<T | null> {
+  const tenantId = await tenantIdFor(principal);
+  if (!tenantId) {
+    if (mode === "write") {
+      throw new ApiWriteError(
+        403,
+        "forbidden",
+        "Kontext tenant sesi tidak ditemukan; operasi ditolak.",
+      );
+    }
+    return null;
+  }
+  return withTenantDb(tenantId, fn, getDb());
+}
+
 export type EntityQuery = {
   limit: number;
   offset: number;
@@ -237,27 +287,36 @@ export async function listEntityRows(
   principal: Principal,
   query: EntityQuery,
 ): Promise<{ data: Record<string, unknown>[]; total: number; limit: number; offset: number }> {
-  const db: AnyDb = getDb();
-  const filters: any[] = [tenantFilter(entity, principal), deletedFilter(entity)];
-  if (query.q) {
-    const parts = entity.searchColumns
-      .map((name) => rawColumn(entity.table, name))
-      .filter(Boolean)
-      .map((col) => ilike(col, `%${query.q}%`));
-    if (parts.length > 0) filters.push(or(...parts));
-  }
-  const active = filters.filter(Boolean);
-  const where = active.length ? and(...active) : undefined;
-  const [rows, totals] = await Promise.all([
-    db.select().from(entity.table).where(where).limit(query.limit).offset(query.offset),
-    db.select({ c: count() }).from(entity.table).where(where),
-  ]);
-  return {
-    data: rows.map(safeRow),
-    total: Number(totals[0]?.c ?? 0),
+  const empty = {
+    data: [] as Record<string, unknown>[],
+    total: 0,
     limit: query.limit,
     offset: query.offset,
   };
+  const scoped = await scopedDb(principal, async (tx: AnyDb) => {
+    const filters: any[] = [tenantFilter(entity, principal), deletedFilter(entity)];
+    if (query.q) {
+      const parts = entity.searchColumns
+        .map((name) => rawColumn(entity.table, name))
+        .filter(Boolean)
+        .map((col) => ilike(col, `%${query.q}%`));
+      if (parts.length > 0) filters.push(or(...parts));
+    }
+    const active = filters.filter(Boolean);
+    const where = active.length ? and(...active) : undefined;
+    // Kedua query di `tx` yang SAMA (GUC aktif) — bukan dua koneksi berbeda.
+    const [rows, totals] = await Promise.all([
+      tx.select().from(entity.table).where(where).limit(query.limit).offset(query.offset),
+      tx.select({ c: count() }).from(entity.table).where(where),
+    ]);
+    return {
+      data: rows.map(safeRow),
+      total: Number(totals[0]?.c ?? 0),
+      limit: query.limit,
+      offset: query.offset,
+    };
+  });
+  return scoped ?? empty; // tenant null → 200 list kosong (fail-closed READ)
 }
 
 export async function getEntityRow(
@@ -267,9 +326,11 @@ export async function getEntityRow(
 ): Promise<Record<string, unknown> | null> {
   const idCol = rawColumn(entity.table, "id");
   if (!idCol) return null;
-  const where = and(eq(idCol, id), tenantFilter(entity, principal), deletedFilter(entity));
-  const [row] = await (getDb() as AnyDb).select().from(entity.table).where(where).limit(1);
-  return row ? safeRow(row) : null;
+  return scopedDb(principal, async (tx: AnyDb) => {
+    const where = and(eq(idCol, id), tenantFilter(entity, principal), deletedFilter(entity));
+    const [row] = await tx.select().from(entity.table).where(where).limit(1);
+    return row ? safeRow(row) : null;
+  });
 }
 
 export async function insertEntityRow(
@@ -290,7 +351,12 @@ export async function insertEntityRow(
   // (kolom tenantId NOT NULL di semua entity B2-5). API-key tetap memakai
   // tenant milik key — kontrak lama tidak berubah.
   const tenantId = await tenantIdFor(principal);
-  if (rawColumn(entity.table, "tenantId") && tenantId) values.tenantId = tenantId;
+  // SA-HSE §55a A1 — DILARANG `insert(db)` polos: tanpa GUC FORCE RLS membuat
+  // INSERT gagal/0 baris. Fail-closed dengan 403 jelas bila tenant tak ada.
+  if (!tenantId) {
+    throw new ApiWriteError(403, "forbidden", "Kontext tenant sesi tidak ditemukan; operasi ditolak.");
+  }
+  if (rawColumn(entity.table, "tenantId")) values.tenantId = tenantId;
   // SA-HSE-0026 §5 — `reference` NOT NULL tanpa default: generate server
   // bila klien tidak mengirimnya (form FE hanya title/description/dueOn).
   if (entity.key === "corrective-actions" && !values.reference) {
@@ -309,7 +375,7 @@ export async function insertEntityRow(
     const [row] = await tx.insert(entity.table).values(values).returning();
     return safeRow(row);
   };
-  return tenantId ? withTenantDb(tenantId, insert, db) : insert(db);
+  return withTenantDb(tenantId, insert, db);
 }
 
 /** Nilai body yang boleh ditulis ke tabel (tanpa `id`/sensitif/`omit`). */
@@ -326,20 +392,39 @@ function writableValues(entity: EntityDef, body: Record<string, unknown>, omit: 
   return values;
 }
 
+/**
+ * Inti PATCH generic yang dijalankan DI DALAM transaksi `scopedDb` (tx sudah
+ * membawa GUC). Dipakai ulang oleh jalur review HIRA / CAPA tanpa status agar
+ * TIDAK membuka koneksi/transaksi kedua.
+ */
+async function patchEntityRowOnTx(
+  tx: AnyDb,
+  entity: EntityDef,
+  principal: Principal,
+  id: string,
+  body: Record<string, unknown>,
+): Promise<Record<string, unknown> | null> {
+  const idCol = rawColumn(entity.table, "id");
+  if (!idCol) return null;
+  const values = writableValues(entity, body);
+  const where = and(eq(idCol, id), tenantFilter(entity, principal), deletedFilter(entity));
+  if (Object.keys(values).length === 0) {
+    // SA-HSE §55a A1 — baca lama dipindah ke callback yang SAMA (bukan
+    // `getEntityRow` yang membuka `getDb()` tanpa GUC).
+    const [current] = await tx.select().from(entity.table).where(where).limit(1);
+    return current ? safeRow(current) : null;
+  }
+  const [row] = await tx.update(entity.table).set(values).where(where).returning();
+  return row ? safeRow(row) : null;
+}
+
 export async function patchEntityRow(
   entity: EntityDef,
   principal: Principal,
   id: string,
   body: Record<string, unknown>,
 ): Promise<Record<string, unknown> | null> {
-  const db: AnyDb = getDb();
-  const idCol = rawColumn(entity.table, "id");
-  if (!idCol) return null;
-  const values = writableValues(entity, body);
-  if (Object.keys(values).length === 0) return getEntityRow(entity, principal, id);
-  const where = and(eq(idCol, id), tenantFilter(entity, principal), deletedFilter(entity));
-  const [row] = await db.update(entity.table).set(values).where(where).returning();
-  return row ? safeRow(row) : null;
+  return scopedDb(principal, (tx: AnyDb) => patchEntityRowOnTx(tx, entity, principal, id, body), "write");
 }
 
 /* ---------------- SA-HSE-0024 — transisi status insiden -------------------- */
@@ -356,6 +441,11 @@ const auditLogTable: any = auditLog;
 
 const hazidSignatureTable: any = hazidAssessmentSignatures;
 
+/**
+ * `db` WAJIB = `tx` dari `scopedDb` yang sudah menyetel GUC `app.tenant_id`
+ * (SA-HSE §55a A1). Predikat eksplisit tenant+user sesi tetap dipertahankan
+ * sebagai pertahanan berlapis; API-key tidak punya user → null.
+ */
 async function resolveActorTenantUserId(db: AnyDb, principal: Principal, tenantId: string): Promise<string | null> {
   if (principal.kind !== "session") return null; // API key tidak punya user
   const [row] = await db
@@ -387,36 +477,38 @@ export async function transitionIncidentRow(
   to: IncidentStatus,
   body: Record<string, unknown>,
 ): Promise<IncidentTransitionOutcome> {
-  const db: AnyDb = getDb();
   const idCol = rawColumn(entity.table, "id");
   const statusCol = rawColumn(entity.table, "status");
   if (!idCol || !statusCol) return { kind: "not_found" };
-  const where = and(eq(idCol, id), tenantFilter(entity, principal), deletedFilter(entity));
+  // SA-HSE §55a A1 — seluruh query (baca awal, CAS, audit) di SATU transaksi
+  // `scopedDb` yang sama dengan GUC `app.tenant_id` aktif. TIDAK pakai
+  // `db.transaction` bertingkat yang bisa membuka koneksi lain tanpa GUC.
+  return scopedDb(principal, async (tx: AnyDb): Promise<IncidentTransitionOutcome> => {
+    const where = and(eq(idCol, id), tenantFilter(entity, principal), deletedFilter(entity));
 
-  const [current] = await db.select().from(entity.table).where(where).limit(1);
-  if (!current) return { kind: "not_found" };
-  const from = String(current.status);
+    const [current] = await tx.select().from(entity.table).where(where).limit(1);
+    if (!current) return { kind: "not_found" };
+    const from = String(current.status);
 
-  // no-op: status TIDAK ikut di-SET agar tidak menimpa transisi bersamaan
-  if (from === to) {
-    const values = writableValues(entity, body, ["status"]);
-    if (Object.keys(values).length === 0) return { kind: "ok", row: safeRow(current) };
-    const [row] = await db.update(entity.table).set(values).where(where).returning();
-    return row ? { kind: "ok", row: safeRow(row) } : { kind: "not_found" };
-  }
+    // no-op: status TIDAK ikut di-SET agar tidak menimpa transisi bersamaan
+    if (from === to) {
+      const values = writableValues(entity, body, ["status"]);
+      if (Object.keys(values).length === 0) return { kind: "ok", row: safeRow(current) };
+      const [row] = await tx.update(entity.table).set(values).where(where).returning();
+      return row ? { kind: "ok", row: safeRow(row) } : { kind: "not_found" };
+    }
 
-  const allowed = allowedIncidentTransitions(from);
-  if (!allowed.includes(to)) return { kind: "invalid", from, allowed };
+    const allowed = allowedIncidentTransitions(from);
+    if (!allowed.includes(to)) return { kind: "invalid", from, allowed };
 
-  const values = writableValues(entity, body, [
-    "status",
-    "closedAt",
-    "closedByTenantUserId",
-    "inProgress",
-    "locked",
-  ]);
+    const values = writableValues(entity, body, [
+      "status",
+      "closedAt",
+      "closedByTenantUserId",
+      "inProgress",
+      "locked",
+    ]);
 
-  return await db.transaction(async (tx: AnyDb) => {
     const sideEffects =
       to === "closed"
         ? {
@@ -449,8 +541,8 @@ export async function transitionIncidentRow(
       after: { status: to },
       metadata: { principal: principal.kind, from, to },
     });
-    return { kind: "ok", row: safeRow(row) } as IncidentTransitionOutcome;
-  });
+    return { kind: "ok", row: safeRow(row) };
+  }, "write");
 }
 
 /* ---------------- SA-HSE-0025 — review HIRA + field terkelola server ------- */
@@ -526,28 +618,30 @@ export async function patchHazardAssessmentRow(
     const reviewStatusCol = rawColumn(entity.table, "reviewStatus");
     const lockedCol = rawColumn(entity.table, "locked");
     if (!idCol || !reviewStatusCol) return { kind: "not_found" };
-    const where = and(eq(idCol, id), tenantFilter(entity, principal), deletedFilter(entity));
-    const db: AnyDb = getDb();
 
-    // --- Jalur review: hanya `reviewStatus` (+ `reviewNote` opsional). ---
-    if ("reviewStatus" in body) {
-      const extra = Object.keys(body).filter(
-        (k) => k !== "reviewStatus" && k !== "reviewNote",
-      );
-      if (extra.length > 0) return { kind: "invalid_fields", fields: extra };
-      const toRaw = body.reviewStatus;
-      if (typeof toRaw !== "string" || !isHazidReviewStatus(toRaw)) {
-        return { kind: "invalid_fields", fields: ["reviewStatus"] };
-      }
-      const to = toRaw;
-      return await db.transaction(async (tx: AnyDb) => {
+    // SA-HSE §55a A1 — satu `scopedDb` untuk seluruh jalur: baca, CAS,
+    // signature check, dan audit memakai `tx` yang SAMA dengan GUC aktif.
+    return await scopedDb(principal, async (tx: AnyDb): Promise<HazidPatchOutcome> => {
+      const where = and(eq(idCol, id), tenantFilter(entity, principal), deletedFilter(entity));
+
+      // --- Jalur review: hanya `reviewStatus` (+ `reviewNote` opsional). ---
+      if ("reviewStatus" in body) {
+        const extra = Object.keys(body).filter(
+          (k) => k !== "reviewStatus" && k !== "reviewNote",
+        );
+        if (extra.length > 0) return { kind: "invalid_fields", fields: extra };
+        const toRaw = body.reviewStatus;
+        if (typeof toRaw !== "string" || !isHazidReviewStatus(toRaw)) {
+          return { kind: "invalid_fields", fields: ["reviewStatus"] };
+        }
+        const to = toRaw;
         const [parent] = await tx
           .select()
           .from(entity.table)
           .where(where)
           .limit(1)
           .for("update");
-        if (!parent) return { kind: "not_found" } as HazidPatchOutcome;
+        if (!parent) return { kind: "not_found" };
         const from = String(parent.reviewStatus ?? "pending");
         // No-op idempotent: TANPA audit, TANPA side-effect (matrix `=`).
         if (from === to) return { kind: "ok", row: safeRow(parent) };
@@ -578,7 +672,7 @@ export async function patchHazardAssessmentRow(
               reason: check.reason,
               crewTotal: check.crewTotal,
               signed: check.signed,
-            } as HazidPatchOutcome;
+            };
           }
         }
 
@@ -598,10 +692,10 @@ export async function patchHazardAssessmentRow(
           .returning();
         if (!row) {
           const [latest] = await tx.select().from(entity.table).where(where).limit(1);
-          if (!latest) return { kind: "not_found" } as HazidPatchOutcome;
+          if (!latest) return { kind: "not_found" };
           const actual = String(latest.reviewStatus);
           if (actual === to) return { kind: "ok", row: safeRow(latest) }; // sudah dilakukan request lain
-          return { kind: "review_conflict", current: actual } as HazidPatchOutcome;
+          return { kind: "review_conflict", current: actual };
         }
         await tx.insert(auditLogTable).values({
           tenantId: row.tenantId,
@@ -614,37 +708,37 @@ export async function patchHazardAssessmentRow(
           after: { reviewStatus: to },
           metadata: { principal: principal.kind },
         });
-        return { kind: "ok", row: safeRow(row) } as HazidPatchOutcome;
-      });
-    }
+        return { kind: "ok", row: safeRow(row) };
+      }
 
-    // --- Jalur non-review: hormati `locked`, audit lock/unlock. ---
-    const [current] = await db.select().from(entity.table).where(where).limit(1);
-    if (!current) return { kind: "not_found" };
-    const lockAllowedKeys = new Set(["inProgress", "locked", "updatedAt"]);
-    const hasContentBeyondLock = Object.keys(body).some(
-      (k) => !lockAllowedKeys.has(k),
-    );
-    if (current.locked && hasContentBeyondLock) return { kind: "locked" };
+      // --- Jalur non-review: hormati `locked`, audit lock/unlock. ---
+      const [current] = await tx.select().from(entity.table).where(where).limit(1);
+      if (!current) return { kind: "not_found" };
+      const lockAllowedKeys = new Set(["inProgress", "locked", "updatedAt"]);
+      const hasContentBeyondLock = Object.keys(body).some(
+        (k) => !lockAllowedKeys.has(k),
+      );
+      if (current.locked && hasContentBeyondLock) return { kind: "locked" };
 
-    const lockChanges =
-      "locked" in body && Boolean(body.locked) !== Boolean(current.locked);
-    if (!lockChanges) {
-      const row = await patchEntityRow(entity, principal, id, body);
-      return row ? { kind: "ok", row } : { kind: "not_found" };
-    }
+      const lockChanges =
+        "locked" in body && Boolean(body.locked) !== Boolean(current.locked);
+      if (!lockChanges) {
+        // Tetap di `tx` yang sama — TANPA `patchEntityRow()` yang membuka
+        // transaksi/koneksi kedua tanpa GUC (SA-HSE §55a A1).
+        const row = await patchEntityRowOnTx(tx, entity, principal, id, body);
+        return row ? { kind: "ok", row } : { kind: "not_found" };
+      }
 
-    const toLocked = Boolean(body.locked);
-    return await db.transaction(async (tx: AnyDb) => {
+      const toLocked = Boolean(body.locked);
       const [parent] = await tx
         .select()
         .from(entity.table)
         .where(where)
         .limit(1)
         .for("update");
-      if (!parent) return { kind: "not_found" } as HazidPatchOutcome;
+      if (!parent) return { kind: "not_found" };
       if (parent.locked && hasContentBeyondLock) {
-        return { kind: "locked" } as HazidPatchOutcome;
+        return { kind: "locked" };
       }
       const fromLocked = Boolean(parent.locked);
       const lockedAt = toLocked ? new Date() : null;
@@ -663,11 +757,11 @@ export async function patchHazardAssessmentRow(
         .returning();
       if (!row) {
         const [latest] = await tx.select().from(entity.table).where(where).limit(1);
-        if (!latest) return { kind: "not_found" } as HazidPatchOutcome;
+        if (!latest) return { kind: "not_found" };
         if (Boolean(latest.locked) === toLocked) {
           return { kind: "ok", row: safeRow(latest) }; // request lain sudah mengubah
         }
-        return { kind: "conflict" } as HazidPatchOutcome;
+        return { kind: "conflict" };
       }
       await tx.insert(auditLogTable).values({
         tenantId: row.tenantId,
@@ -680,8 +774,8 @@ export async function patchHazardAssessmentRow(
         after: { locked: toLocked },
         metadata: { principal: principal.kind },
       });
-      return { kind: "ok", row: safeRow(row) } as HazidPatchOutcome;
-    });
+      return { kind: "ok", row: safeRow(row) };
+    }, "write");
   } catch (err) {
     if (isHazidLockedError(err)) return { kind: "locked" };
     if (isHazidStaleError(err)) return { kind: "conflict" };
@@ -725,71 +819,75 @@ export async function patchCorrectiveActionRow(
   const managed = CAPA_MANAGED_FIELDS.filter((k) => k in body);
   if (managed.length > 0) return { kind: "invalid_fields", fields: [...managed] };
 
-  const db: AnyDb = getDb();
   const idCol = rawColumn(entity.table, "id");
   const statusCol = rawColumn(entity.table, "status");
   if (!idCol || !statusCol) return { kind: "not_found" };
-  const where = and(eq(idCol, id), tenantFilter(entity, principal), deletedFilter(entity));
   const incoming = body.status;
-  if (incoming === undefined) {
-    // Tanpa status: jalur generik lama tetap.
-    const row = await patchEntityRow(entity, principal, id, body);
-    return row ? { kind: "ok", row } : { kind: "not_found" };
-  }
-  if (typeof incoming !== "string" || !isCapaStatus(incoming)) {
+  if (incoming !== undefined && (typeof incoming !== "string" || !isCapaStatus(incoming))) {
     return { kind: "invalid_fields", fields: ["status"] };
   }
-  const to = incoming;
-  const [current] = await db.select().from(entity.table).where(where).limit(1);
-  if (!current) return { kind: "not_found" };
-  const from = String(current.status);
 
-  if (from === to) {
-    // no-op: status TIDAK di-SET, tanpa audit
-    const values = writableValues(entity, body, ["status", ...CAPA_MANAGED_FIELDS]);
-    if (Object.keys(values).length === 0) return { kind: "ok", row: safeRow(current) };
-    const [row] = await db.update(entity.table).set(values).where(where).returning();
-    return row ? { kind: "ok", row: safeRow(row) } : { kind: "not_found" };
-  }
-
-  const allowed = allowedCapaTransitions(from);
-  if (!allowed.includes(to)) return { kind: "invalid_transition", from, allowed };
-
-  let sideEffects: Record<string, unknown> = {};
-  if (to === "closed") {
-    const actorTenantUserId =
-      principal.kind === "session"
-        ? await resolveActorTenantUserId(db, principal, current.tenantId)
-        : null;
-    const check = checkCapaClose({
-      hasVerifyPermission: hasPermission(principal, "ca.verify"),
-      verificationRequired: Boolean(current.verificationRequired),
-      actorIsSession: principal.kind === "session",
-      actorTenantUserId,
-      ownerTenantUserId: current.ownerTenantUserId ? String(current.ownerTenantUserId) : null,
-    });
-    if (!check.ok) {
-      if (check.reason === "verify_forbidden") return { kind: "verify_forbidden" };
-      if (check.reason === "verifier_required") return { kind: "verifier_required" };
-      return { kind: "verifier_is_owner" };
+  // SA-HSE §55a A1 — baca awal, resolve verifier, CAS, dan audit semua di
+  // `tx` yang SAMA dari `scopedDb` (GUC aktif). Tidak ada `db.transaction`
+  // bersarang dan tidak ada `patchEntityRow()` yang membuka koneksi lain.
+  return scopedDb(principal, async (tx: AnyDb): Promise<CapaPatchOutcome> => {
+    const where = and(eq(idCol, id), tenantFilter(entity, principal), deletedFilter(entity));
+    if (incoming === undefined) {
+      // Tanpa status: jalur generik lama tetap, di tx yang sama.
+      const row = await patchEntityRowOnTx(tx, entity, principal, id, body);
+      return row ? { kind: "ok", row } : { kind: "not_found" };
     }
-    sideEffects = {
-      verifiedByTenantUserId: actorTenantUserId,
-      verifiedAt: new Date(),
-      closedAt: new Date(),
-    };
-  } else if (to === "open") {
-    // buka lagi: reset verifikasi
-    sideEffects = {
-      verifiedByTenantUserId: null,
-      verifiedAt: null,
-      closedAt: null,
-      verificationNotes: null,
-    };
-  }
 
-  const values = writableValues(entity, body, ["status", ...CAPA_MANAGED_FIELDS]);
-  return await db.transaction(async (tx: AnyDb) => {
+    const to: CapaStatus = incoming;
+    const [current] = await tx.select().from(entity.table).where(where).limit(1);
+    if (!current) return { kind: "not_found" };
+    const from = String(current.status);
+
+    if (from === to) {
+      // no-op: status TIDAK di-SET, tanpa audit
+      const values = writableValues(entity, body, ["status", ...CAPA_MANAGED_FIELDS]);
+      if (Object.keys(values).length === 0) return { kind: "ok", row: safeRow(current) };
+      const [row] = await tx.update(entity.table).set(values).where(where).returning();
+      return row ? { kind: "ok", row: safeRow(row) } : { kind: "not_found" };
+    }
+
+    const allowed = allowedCapaTransitions(from);
+    if (!allowed.includes(to)) return { kind: "invalid_transition", from, allowed };
+
+    let sideEffects: Record<string, unknown> = {};
+    if (to === "closed") {
+      const actorTenantUserId =
+        principal.kind === "session"
+          ? await resolveActorTenantUserId(tx, principal, current.tenantId)
+          : null;
+      const check = checkCapaClose({
+        hasVerifyPermission: hasPermission(principal, "ca.verify"),
+        verificationRequired: Boolean(current.verificationRequired),
+        actorIsSession: principal.kind === "session",
+        actorTenantUserId,
+        ownerTenantUserId: current.ownerTenantUserId ? String(current.ownerTenantUserId) : null,
+      });
+      if (!check.ok) {
+        if (check.reason === "verify_forbidden") return { kind: "verify_forbidden" };
+        if (check.reason === "verifier_required") return { kind: "verifier_required" };
+        return { kind: "verifier_is_owner" };
+      }
+      sideEffects = {
+        verifiedByTenantUserId: actorTenantUserId,
+        verifiedAt: new Date(),
+        closedAt: new Date(),
+      };
+    } else if (to === "open") {
+      // buka lagi: reset verifikasi
+      sideEffects = {
+        verifiedByTenantUserId: null,
+        verifiedAt: null,
+        closedAt: null,
+        verificationNotes: null,
+      };
+    }
+
+    const values = writableValues(entity, body, ["status", ...CAPA_MANAGED_FIELDS]);
     const [row] = await tx
       .update(entity.table)
       .set({ ...values, status: to, ...sideEffects })
@@ -797,14 +895,14 @@ export async function patchCorrectiveActionRow(
       .returning();
     if (!row) {
       const [latest] = await tx.select().from(entity.table).where(where).limit(1);
-      if (!latest) return { kind: "not_found" } as CapaPatchOutcome;
+      if (!latest) return { kind: "not_found" };
       const actual = String(latest.status);
-      if (actual === to) return { kind: "ok", row: safeRow(latest) } as CapaPatchOutcome;
+      if (actual === to) return { kind: "ok", row: safeRow(latest) };
       return {
         kind: "invalid_transition",
         from: actual,
         allowed: allowedCapaTransitions(actual),
-      } as CapaPatchOutcome;
+      };
     }
     await tx.insert(auditLogTable).values({
       tenantId: row.tenantId,
@@ -817,8 +915,8 @@ export async function patchCorrectiveActionRow(
       after: { status: to },
       metadata: { principal: principal.kind, from, to },
     });
-    return { kind: "ok", row: safeRow(row) } as CapaPatchOutcome;
-  });
+    return { kind: "ok", row: safeRow(row) };
+  }, "write");
 }
 
 /** Soft-delete bila kolom `deletedAt` ada. */
@@ -827,13 +925,15 @@ export async function deleteEntityRow(
   principal: Principal,
   id: string,
 ): Promise<{ id: string; deleted: true } | null> {
-  const db: AnyDb = getDb();
   const idCol = rawColumn(entity.table, "id");
   if (!idCol) return null;
-  const where = and(eq(idCol, id), tenantFilter(entity, principal), deletedFilter(entity));
   const deletedCol = rawColumn(entity.table, "deletedAt");
-  const [row] = deletedCol
-    ? await db.update(entity.table).set({ deletedAt: new Date() }).where(where).returning({ id: idCol })
-    : await db.delete(entity.table).where(where).returning({ id: idCol });
-  return row ? { id: String(row.id), deleted: true } : null;
+  // SA-HSE §55a A1 — soft/hard delete ikut transaksi dengan GUC yang sama.
+  return scopedDb(principal, async (tx: AnyDb) => {
+    const where = and(eq(idCol, id), tenantFilter(entity, principal), deletedFilter(entity));
+    const [row] = deletedCol
+      ? await tx.update(entity.table).set({ deletedAt: new Date() }).where(where).returning({ id: idCol })
+      : await tx.delete(entity.table).where(where).returning({ id: idCol });
+    return row ? { id: String(row.id), deleted: true } : null;
+  }, "write");
 }

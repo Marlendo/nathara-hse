@@ -1,0 +1,21 @@
+flowchart TD
+  A["Buka menu HIRA"] --> B["Buat atau edit penilaian"]
+  B --> C["Isi bahaya dan risiko"]
+  C --> D["Tentukan hasil tinjauan"]
+  D --> E["Siapkan revisi tanda tangan"]
+  E --> F["Lihat daftar penandatangan"]
+  F --> G["Progres tanda tangan"]
+  B --> H["Isi penilaian diubah"]
+  H --> I["Tanda tangan lama dibatalkan"]
+  I --> E
+  B --> J["Ekspor PDF"]
+  F -.-> K["Aksi tanda tangan belum tersedia"]
+
+  classDef awal fill:#e3f2fd,stroke:#1565c0,color:#0d47a1
+  classDef berjalan fill:#fff8e1,stroke:#f9a825,color:#5d4037
+  classDef selesai fill:#e8f5e9,stroke:#2e7d32,color:#1b5e20
+  classDef info fill:#f3e5f5,stroke:#6a1b9a,color:#4a148c
+  class A,B awal
+  class C,D,E,F,G,H berjalan
+  class I selesai
+  class J,K info

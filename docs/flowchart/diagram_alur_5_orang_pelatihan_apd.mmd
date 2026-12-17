@@ -1,0 +1,21 @@
+flowchart TD
+  A["Buka menu Orang dan APD"] --> B["Data orang"]
+  A --> C["Catatan pelatihan"]
+  A --> D["Barang APD"]
+  A --> E["Cetak badge dan sertifikat"]
+  B --> F["Aktif, nonaktif, berhenti"]
+  C --> G["Sertifikat dan kedaluwarsa"]
+  D --> H["Gudang sampai dibuang"]
+  G --> I["Pemeriksa kepatuhan"]
+  H --> I
+  I --> J["Menunggu atau terlambat"]
+  D -.-> K["Menu APD belum tersedia"]
+
+  classDef awal fill:#e3f2fd,stroke:#1565c0,color:#0d47a1
+  classDef berjalan fill:#fff8e1,stroke:#f9a825,color:#5d4037
+  classDef selesai fill:#e8f5e9,stroke:#2e7d32,color:#1b5e20
+  classDef info fill:#f3e5f5,stroke:#6a1b9a,color:#4a148c
+  class A awal
+  class B,C,D,F,G,H berjalan
+  class E,I,J selesai
+  class K info

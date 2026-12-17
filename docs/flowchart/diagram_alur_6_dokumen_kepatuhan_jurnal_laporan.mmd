@@ -1,0 +1,20 @@
+flowchart TD
+  A["Buka menu Dokumen dan Laporan"] --> B["Dokumen"]
+  A --> C["Jurnal"]
+  A --> D["Kewajiban kepatuhan"]
+  A --> E["Laporan terjadwal"]
+  B --> F["Draf sampai diarsipkan"]
+  C --> G["Draf, dikirim, diarsipkan"]
+  D --> H["Aktif atau dijeda"]
+  H --> I["Pemeriksa otomatis"]
+  I --> J["Status kepatuhan"]
+  J --> K["Peringatan dikirim"]
+  E --> L["Antrean sampai terkirim"]
+
+  classDef awal fill:#e3f2fd,stroke:#1565c0,color:#0d47a1
+  classDef berjalan fill:#fff8e1,stroke:#f9a825,color:#5d4037
+  classDef selesai fill:#e8f5e9,stroke:#2e7d32,color:#1b5e20
+  classDef info fill:#f3e5f5,stroke:#6a1b9a,color:#4a148c
+  class A awal
+  class B,C,D,E,H,I berjalan
+  class F,G,J,K,L selesai

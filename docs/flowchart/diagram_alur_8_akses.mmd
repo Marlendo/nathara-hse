@@ -1,0 +1,21 @@
+flowchart TD
+  A["Buka aplikasi"] --> B["Klik masuk"]
+  B --> C["Login perusahaan"]
+  C --> D["Periksa identitas dan peran"]
+  D --> E["Administrator HSE"]
+  D --> F["Pengguna umum"]
+  D --> G["Bukan admin HSE"]
+  E --> H["Akses penuh 12 jam"]
+  H --> I["Diperpanjang otomatis"]
+  H --> J["Keluar atau sesi habis"]
+  F --> K["Halaman umum saja"]
+  G --> L["Ditolak 403"]
+
+  classDef awal fill:#e3f2fd,stroke:#1565c0,color:#0d47a1
+  classDef berjalan fill:#fff8e1,stroke:#f9a825,color:#5d4037
+  classDef selesai fill:#e8f5e9,stroke:#2e7d32,color:#1b5e20
+  classDef ditolak fill:#ffebee,stroke:#c62828,color:#b71c1c
+  class A,B,C,D awal
+  class E,F,H,I berjalan
+  class K,J selesai
+  class G,L ditolak

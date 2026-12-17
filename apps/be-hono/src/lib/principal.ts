@@ -62,6 +62,8 @@ export const GENERAL_PERMISSIONS = [
   "incident.update.own",
   "hira.read.own",
   "hira.sign.own",
+  // SA-HSE-0033 P2 — pengajuan HIRA non-admin (create/edit/submit draft milik sendiri).
+  "hira.submit.own",
   "capa.update.own",
 ] as const;
 

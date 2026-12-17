@@ -24,11 +24,14 @@ import { apiError, apiHeaders } from "../../lib/http";
 import { MINE_SPECS, mineWhere, type MineContext, type MineSpec } from "../../lib/general-scope";
 import { parseEntityQuery, safeRow } from "../../lib/entity-registry";
 import {
+  canEditHazidDraft,
+  canSubmitHazidDraft,
   hazidDisplayState,
   hazidStatusFilter,
   isHazidStateFilter,
   withHazidState,
 } from "../../lib/hazid-state";
+import { hazidReference } from "../../lib/hazid-workflow";
 import { incidentReference, isIncidentStatus } from "../../lib/incident-workflow";
 import { reporterViewInTx } from "../../lib/incident-reporter";
 import { ApiWriteError } from "../../lib/idempotency";
@@ -215,6 +218,7 @@ generalRoutes.get("/search", requireGeneralPrincipal, async (c) => {
 const incidentsTable: any = (schema as any).incidents;
 const capaTable: any = (schema as any).correctiveActions;
 const assessmentTable: any = (schema as any).hazidAssessments;
+const assessmentTypesTable: any = (schema as any).hazidAssessmentTypes;
 const signatureTable: any = (schema as any).hazidAssessmentSignatures;
 const assessmentHazardsTable: any = (schema as any).hazidAssessmentHazards;
 const assessmentTasksTable: any = (schema as any).hazidAssessmentTasks;
@@ -721,10 +725,11 @@ async function mySignaturesFor(ctx: MyContext, assessmentId?: string) {
 
 function hiraListItem(
   assessment: Record<string, unknown>,
-  mine: Record<string, unknown>,
+  mine: Record<string, unknown> | null,
   roster: Array<Record<string, unknown>>,
+  isSubmitter = false,
 ) {
-  const revision = Number(assessment.signingRevision ?? mine.revision ?? 1);
+  const revision = Number(assessment.signingRevision ?? mine?.revision ?? 1);
   const active = roster.filter((r) => Number(r.revision) === revision);
   return {
     id: String(assessment.id),
@@ -733,6 +738,10 @@ function hiraListItem(
     occurredAt: assessment.occurredAt ?? null,
     locationOnSite: assessment.locationOnSite ?? null,
     reviewStatus: assessment.reviewStatus ?? null,
+    // SA-0033 P2: hubungan saya dengan pengajuan (D33-3 A — submitter tanpa
+    // `people` tetap bisa mengajukan & melihat pengajuannya sendiri).
+    role: isSubmitter ? (mine ? "both" : "submitter") : "signer",
+    isSubmitter,
     // SA-0033 P1: state turunan tunggal (draft/pending/approved/rejected)
     // + penanda Draft aslinya untuk FE non-admin.
     state: hazidDisplayState(assessment),
@@ -740,11 +749,13 @@ function hiraListItem(
     signingRevision: revision,
     signingFrozenAt: assessment.signingFrozenAt ?? null,
     locked: Boolean(assessment.locked),
-    mySignature: {
-      id: String(mine.id),
-      signedAt: mine.signedAt ?? null,
-      revision: Number(mine.revision ?? revision),
-    },
+    mySignature: mine
+      ? {
+          id: String(mine.id),
+          signedAt: mine.signedAt ?? null,
+          revision: Number(mine.revision ?? revision),
+        }
+      : null,
     crewTotal: active.length,
     signed: active.filter((r) => r.signatureAttachmentId).length,
   };
@@ -772,10 +783,6 @@ generalRoutes.get("/hira", requireGeneralPrincipal, async (c) => {
     const query = parseEntityQuery(c.req.query() as Record<string, string>);
     const limit = c.req.query("limit") ? query.limit : 200;
     const offset = query.offset;
-    if (!ctx.personIds.length) {
-      apiHeaders(c, principal);
-      return c.json({ entity: "hazard-assessments", data: [], total: 0 });
-    }
     const mine = await mySignaturesFor(ctx);
     const byAssessment = new Map<string, Record<string, unknown>>();
     for (const row of mine as Array<Record<string, unknown>>) {
@@ -787,14 +794,14 @@ generalRoutes.get("/hira", requireGeneralPrincipal, async (c) => {
       }
     }
     const assessmentIds = [...byAssessment.keys()];
-    if (!assessmentIds.length) {
-      apiHeaders(c, principal);
-      return c.json({ entity: "hazard-assessments", data: [], total: 0 });
-    }
     return ctxDb(ctx, async (db: any) => {
+      // SA-0033 P2: kumpulan = pengajuan saya (owner) ATAU assessment yang
+      // roster-nya memuat signature saya. Dua-duanya tetap tenant-scoped.
+      const ownership: any[] = [eq(assessmentTable.reportedByTenantUserId, ctx.tenantUserId)];
+      if (assessmentIds.length) ownership.push(inArray(assessmentTable.id, assessmentIds));
       const assessmentFilters: any[] = [
         eq(assessmentTable.tenantId, ctx.tenantId),
-        inArray(assessmentTable.id, assessmentIds),
+        or(...ownership),
         isNull(assessmentTable.deletedAt),
       ];
       if (status) {
@@ -810,6 +817,7 @@ generalRoutes.get("/hira", requireGeneralPrincipal, async (c) => {
         .select()
         .from(assessmentTable)
         .where(and(...assessmentFilters))
+        .orderBy(desc(assessmentTable.occurredAt), desc(assessmentTable.id))
         .limit(200);
       const data: unknown[] = [];
       for (const assessment of assessments as Array<Record<string, unknown>>) {
@@ -826,8 +834,9 @@ generalRoutes.get("/hira", requireGeneralPrincipal, async (c) => {
         data.push(
           hiraListItem(
             assessment,
-            byAssessment.get(String(assessment.id))!,
+            byAssessment.get(String(assessment.id)) ?? null,
             roster as Array<Record<string, unknown>>,
+            String(assessment.reportedByTenantUserId ?? "") === ctx.tenantUserId,
           ),
         );
       }
@@ -859,7 +868,9 @@ function rosterName(row: Record<string, unknown>, peopleById: Map<string, any>):
 
 /**
  * GET /v1/general/hira/:assessmentId — header + konten revisi read-only
- * (D-N5 B) + roster minimal. Tanpa signature saya → 404.
+ * (D-N5 B) + roster minimal. Boleh submitter ATAU crew; selain itu 404.
+ * SA-0033 P2 (D33-3 A): submitter tanpa `people` tetap bisa melihat
+ * pengajuannya sendiri (`mySignature: null`, tanpa tombol tanda tangan).
  */
 generalRoutes.get("/hira/:assessmentId", requireGeneralPrincipal, async (c) => {
   try {
@@ -868,11 +879,10 @@ generalRoutes.get("/hira/:assessmentId", requireGeneralPrincipal, async (c) => {
     if (checked instanceof Response) return checked;
     const ctx = checked;
     const assessmentId = c.req.param("assessmentId");
-    if (!UUID_RE.test(assessmentId) || !ctx.personIds.length) return notFoundMine(c);
+    if (!UUID_RE.test(assessmentId)) return notFoundMine(c);
     const mine = (await mySignaturesFor(ctx, assessmentId)) as Array<
       Record<string, unknown>
     >;
-    if (!mine.length) return notFoundMine(c);
     return ctxDb(ctx, async (db: any) => {
       const [assessment] = await db
         .select()
@@ -886,9 +896,11 @@ generalRoutes.get("/hira/:assessmentId", requireGeneralPrincipal, async (c) => {
         )
         .limit(1);
       if (!assessment) return notFoundMine(c);
+      const isSubmitter = String(assessment.reportedByTenantUserId ?? "") === ctx.tenantUserId;
+      if (!isSubmitter && !mine.length) return notFoundMine(c);
       const revision = Number(assessment.signingRevision ?? 1);
       const activeMine =
-        mine.find((r) => Number(r.revision) === revision) ?? mine[0]!;
+        mine.find((r) => Number(r.revision) === revision) ?? mine[0] ?? null;
       const roster = (await db
         .select()
         .from(signatureTable)
@@ -951,6 +963,8 @@ generalRoutes.get("/hira/:assessmentId", requireGeneralPrincipal, async (c) => {
         data: {
           assessment: withHazidState(safeRow(assessment)),
           state: hazidDisplayState(assessment),
+          role: isSubmitter ? (activeMine ? "both" : "submitter") : "signer",
+          isSubmitter,
           signingRevision: revision,
           frozen: Boolean(assessment.signingFrozenAt),
           snapshot: round?.snapshot ?? null,
@@ -962,18 +976,294 @@ generalRoutes.get("/hira/:assessmentId", requireGeneralPrincipal, async (c) => {
             id: String(r.id),
             name: rosterName(r, peopleById),
             signedAt: r.signedAt ?? null,
-            isMine: String(r.id) === String(activeMine.id),
+            isMine: activeMine ? String(r.id) === String(activeMine.id) : false,
           })),
-          mySignature: {
-            id: String(activeMine.id),
-            revision: Number(activeMine.revision ?? revision),
-            signedAt: activeMine.signedAt ?? null,
-          },
+          mySignature: activeMine
+            ? {
+                id: String(activeMine.id),
+                revision: Number(activeMine.revision ?? revision),
+                signedAt: activeMine.signedAt ?? null,
+              }
+            : null,
           crewTotal: roster.length,
           signed: roster.filter((r) => r.signatureAttachmentId).length,
         },
       });
     });
+  } catch (err) {
+    return failMine(c, err);
+  }
+});
+
+/* ---------------------------------------------------------------------------
+ * SA-HSE-0033 P2 — pengajuan HIRA non-admin (D33-3..D33-7 A).
+ * Semua mutasi: `hira.submit.own`, mapping aktif, owner di SQL, FOR UPDATE.
+ * `reference`/`tenantId`/owner/state awal SELALU server; body klien strict.
+ * ------------------------------------------------------------------------- */
+
+const hiraCreateBody = z.strictObject({
+  jobScope: z.string().trim().min(1).max(5000),
+  occurredAt: z.coerce.date(),
+  locationOnSite: z.string().max(500).nullish(),
+  assessmentTypeId: z.string().uuid().nullish(),
+});
+
+const hiraPatchBody = z
+  .strictObject({
+    jobScope: z.string().trim().min(1).max(5000).optional(),
+    occurredAt: z.coerce.date().optional(),
+    locationOnSite: z.string().max(500).nullish(),
+  })
+  .refine((v) => Object.keys(v).length > 0, { message: "Body kosong" });
+
+/** Draft milik saya: tenant + owner + soft-delete; dipakai PATCH/submit/delete. */
+function ownHiraWhere(ctx: MyContext, id: string) {
+  return and(
+    eq(assessmentTable.tenantId, ctx.tenantId),
+    eq(assessmentTable.id, id),
+    eq(assessmentTable.reportedByTenantUserId, ctx.tenantUserId),
+    isNull(assessmentTable.deletedAt),
+  );
+}
+
+function invalidHiraState(c: Parameters<typeof apiError>[0], row: Record<string, unknown>) {
+  return apiError(c, 409, "invalid_state", "Penilaian HIRA tidak lagi berstatus draft.", {
+    state: hazidDisplayState(row),
+  });
+}
+
+/**
+ * POST /v1/general/hira — draft milik submitter. Server mengisi referensi,
+ * tenant, owner, state awal; submitter otomatis masuk roster bila punya
+ * `people` (D33-5 A). Audit tanpa PII.
+ */
+generalRoutes.post("/hira", requireGeneralPrincipal, csrfGuard, async (c) => {
+  try {
+    const principal = c.get("principal") as GeneralPrincipal;
+    const checked = await requireMyContext(c, principal, "hira.submit.own");
+    if (checked instanceof Response) return checked;
+    const ctx = checked;
+    const body = hiraCreateBody.safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return invalidBody(c, zodIssues(body.error));
+    const now = new Date();
+    const result = await ctxDb(ctx, async (tx: any) => {
+      if (body.data.assessmentTypeId) {
+        const [type] = await tx
+          .select({ id: assessmentTypesTable.id })
+          .from(assessmentTypesTable)
+          .where(
+            and(
+              eq(assessmentTypesTable.tenantId, ctx.tenantId),
+              eq(assessmentTypesTable.id, body.data.assessmentTypeId),
+            ),
+          )
+          .limit(1);
+        if (!type) return invalidBody(c, ["assessmentTypeId"]);
+      }
+      const [created] = await tx
+        .insert(assessmentTable)
+        .values({
+          tenantId: ctx.tenantId,
+          reference: hazidReference(now, randomUUID()),
+          occurredAt: body.data.occurredAt,
+          jobScope: body.data.jobScope,
+          locationOnSite: body.data.locationOnSite ?? null,
+          assessmentTypeId: body.data.assessmentTypeId ?? null,
+          reportedByTenantUserId: ctx.tenantUserId,
+          reviewStatus: "pending",
+          inProgress: true,
+          signingRevision: 1,
+          locked: false,
+        })
+        .returning();
+      const rosterInserted = ctx.personIds.length
+        ? await tx
+            .insert(signatureTable)
+            .values(
+              ctx.personIds.map((personId) => ({
+                tenantId: ctx.tenantId,
+                assessmentId: String(created.id),
+                revision: 1,
+                signatureType: "internal",
+                personId,
+              })),
+            )
+            .returning()
+        : [];
+      await auditMine(
+        tx,
+        ctx,
+        "hazid_assessment",
+        String(created.id),
+        "create",
+        "HIRA draft created",
+        null,
+        { state: "draft", crew: rosterInserted.length },
+      );
+      return hiraListItem(
+        created as Record<string, unknown>,
+        (rosterInserted[0] as Record<string, unknown>) ?? null,
+        rosterInserted as Array<Record<string, unknown>>,
+        true,
+      );
+    });
+    if (result instanceof Response) return result;
+    apiHeaders(c, principal);
+    return c.json({ entity: "hazard-assessments", data: result }, 201);
+  } catch (err) {
+    return failMine(c, err);
+  }
+});
+
+/**
+ * PATCH /v1/general/hira/:id — submitter mengubah DRAFT miliknya (D33-6 A).
+ * Field server-managed (state/referensi/owner/roster) tidak pernah diterima.
+ */
+generalRoutes.patch("/hira/:id", requireGeneralPrincipal, csrfGuard, async (c) => {
+  try {
+    const principal = c.get("principal") as GeneralPrincipal;
+    const checked = await requireMyContext(c, principal, "hira.submit.own");
+    if (checked instanceof Response) return checked;
+    const ctx = checked;
+    const id = c.req.param("id");
+    if (!UUID_RE.test(id)) return notFoundMine(c);
+    const body = hiraPatchBody.safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return invalidBody(c, zodIssues(body.error));
+    const result = await ctxDb(ctx, async (tx: any) => {
+      const [row] = await tx
+        .select()
+        .from(assessmentTable)
+        .where(ownHiraWhere(ctx, id))
+        .for("update")
+        .limit(1);
+      if (!row) return notFoundMine(c);
+      if (!canEditHazidDraft(row)) return invalidHiraState(c, row as Record<string, unknown>);
+      const [updated] = await tx
+        .update(assessmentTable)
+        .set({ ...body.data, updatedAt: new Date() })
+        .where(ownHiraWhere(ctx, id))
+        .returning();
+      await auditMine(
+        tx,
+        ctx,
+        "hazid_assessment",
+        id,
+        "update",
+        "HIRA draft updated",
+        null,
+        { fields: Object.keys(body.data) },
+      );
+      return withHazidState(safeRow(updated as Record<string, unknown>));
+    });
+    if (result instanceof Response) return result;
+    apiHeaders(c, principal);
+    return c.json({ entity: "hazard-assessments", data: result });
+  } catch (err) {
+    return failMine(c, err);
+  }
+});
+
+/**
+ * POST /v1/general/hira/:id/submit — draft → pending (inProgress=false).
+ * Idempoten: submit ulang → 200 `alreadySubmitted:true` TANPA audit baru.
+ * Rejected bersifat final untuk submitter; admin membuka lagi lewat A1 (D33-7 A).
+ */
+generalRoutes.post("/hira/:id/submit", requireGeneralPrincipal, csrfGuard, async (c) => {
+  try {
+    const principal = c.get("principal") as GeneralPrincipal;
+    const checked = await requireMyContext(c, principal, "hira.submit.own");
+    if (checked instanceof Response) return checked;
+    const ctx = checked;
+    const id = c.req.param("id");
+    if (!UUID_RE.test(id)) return notFoundMine(c);
+    const result = await ctxDb(ctx, async (tx: any) => {
+      const [row] = await tx
+        .select()
+        .from(assessmentTable)
+        .where(ownHiraWhere(ctx, id))
+        .for("update")
+        .limit(1);
+      if (!row) return notFoundMine(c);
+      if (row.locked === true) return invalidHiraState(c, row as Record<string, unknown>);
+      if (canSubmitHazidDraft(row)) {
+        const [updated] = await tx
+          .update(assessmentTable)
+          .set({ inProgress: false, updatedAt: new Date() })
+          .where(ownHiraWhere(ctx, id))
+          .returning();
+        await auditMine(
+          tx,
+          ctx,
+          "hazid_assessment",
+          id,
+          "submit",
+          "HIRA submitted for review",
+          { state: "draft" },
+          { state: "pending" },
+        );
+        return { row: safeRow(updated as Record<string, unknown>), alreadySubmitted: false };
+      }
+      if (String(row.reviewStatus) === "pending" && row.inProgress === false) {
+        // Idempoten: sudah dikirim sebelumnya, tanpa audit tambahan.
+        return { row: safeRow(row as Record<string, unknown>), alreadySubmitted: true };
+      }
+      return invalidHiraState(c, row as Record<string, unknown>);
+    });
+    if (result instanceof Response) return result;
+    apiHeaders(c, principal);
+    return c.json({
+      entity: "hazard-assessments",
+      data: withHazidState(result.row),
+      alreadySubmitted: result.alreadySubmitted,
+    });
+  } catch (err) {
+    return failMine(c, err);
+  }
+});
+
+/**
+ * DELETE /v1/general/hira/:id — opsional (D33-6 A): soft-delete draft milik
+ * sendiri. Draft yang sudah disubmit tidak bisa dibatalkan submitter.
+ */
+generalRoutes.delete("/hira/:id", requireGeneralPrincipal, csrfGuard, async (c) => {
+  try {
+    const principal = c.get("principal") as GeneralPrincipal;
+    const checked = await requireMyContext(c, principal, "hira.submit.own");
+    if (checked instanceof Response) return checked;
+    const ctx = checked;
+    const id = c.req.param("id");
+    if (!UUID_RE.test(id)) return notFoundMine(c);
+    const result = await ctxDb(ctx, async (tx: any) => {
+      const [row] = await tx
+        .select()
+        .from(assessmentTable)
+        .where(ownHiraWhere(ctx, id))
+        .for("update")
+        .limit(1);
+      if (!row) return notFoundMine(c);
+      if (!canEditHazidDraft(row)) return invalidHiraState(c, row as Record<string, unknown>);
+      const [updated] = await tx
+        .update(assessmentTable)
+        .set({ deletedAt: new Date(), updatedAt: new Date() })
+        .where(ownHiraWhere(ctx, id))
+        .returning({ id: assessmentTable.id });
+      if (!updated) return null;
+      await auditMine(
+        tx,
+        ctx,
+        "hazid_assessment",
+        id,
+        "delete",
+        "HIRA draft cancelled",
+        { state: "draft" },
+        null,
+      );
+      return { id: String(updated.id), deleted: true };
+    });
+    if (result instanceof Response) return result;
+    if (!result) return notFoundMine(c);
+    apiHeaders(c, principal);
+    return c.json({ entity: "hazard-assessments", data: result });
   } catch (err) {
     return failMine(c, err);
   }

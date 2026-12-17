@@ -46,3 +46,12 @@ export function checkApprove(progress: ApproveProgress): ApproveCheck {
 export function isHazidReviewStatus(value: string): value is HazidReviewStatus {
   return (HAZID_REVIEW_STATUSES as readonly string[]).includes(value);
 }
+
+/**
+ * SA-HSE-0033 P2 — referensi HIRA dibuat SERVER `HAZ-<tahun>-<8 hex>`
+ * (pola sama `incidentReference`, `incident-workflow.ts:36`). `reference`
+ * dari klien tidak pernah dipercaya (field server-managed).
+ */
+export function hazidReference(now: Date, entropy: string): string {
+  return `HAZ-${now.getFullYear()}-${entropy.replace(/-/g, "").slice(0, 8).toUpperCase()}`;
+}

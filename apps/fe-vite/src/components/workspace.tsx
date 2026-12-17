@@ -35,6 +35,13 @@ import {
   incidentReporterLabel,
   type IncidentFormValues,
 } from "./incident-form";
+import {
+  emptyHiraForm,
+  hiraFormBody,
+  hiraFormIssue,
+  HiraFormModal,
+  type HiraFormValues,
+} from "./hira-form";
 import { SignaturePad } from "./signature-pad";
 import {
   ButtonGroup,
@@ -537,6 +544,9 @@ function IncidentSection({ notify, mapped }: { notify: Notify; mapped: boolean }
 /* --------------------------------- HIRA ----------------------------------- */
 type HiraDetail = {
   assessment: Row;
+  // SA-0033 P2: submitter tanpa `people` tidak punya signature sama sekali.
+  isSubmitter?: boolean;
+  role?: "submitter" | "signer" | "both";
   signingRevision: number;
   frozen: boolean;
   snapshot: unknown;
@@ -545,7 +555,7 @@ type HiraDetail = {
   ppe: Row[];
   questions: Row[];
   roster: Array<{ id: string; name: string; signedAt: string | null; isMine: boolean }>;
-  mySignature: { id: string; revision: number; signedAt: string | null };
+  mySignature: { id: string; revision: number; signedAt: string | null } | null;
   crewTotal: number;
   signed: number;
 };
@@ -561,6 +571,26 @@ function HiraSection({ notify, mapped }: { notify: Notify; mapped: boolean }) {
   const [saving, setSaving] = useState(false);
   const [signError, setSignError] = useState<string | null>(null);
 
+  // SA-0033 P2 — pengajuan draft milik sendiri.
+  const [form, setForm] = useState<HiraFormValues>(emptyHiraForm);
+  const [formSaving, setFormSaving] = useState(false);
+  const [formOpen, setFormOpen] = useState(false);
+  const formTriggerRef = useRef<HTMLButtonElement>(null);
+  const [busy, setBusy] = useState(false);
+  const [editJobScope, setEditJobScope] = useState("");
+  const [editOccurredAt, setEditOccurredAt] = useState("");
+  const [editLocation, setEditLocation] = useState("");
+
+  const openForm = useCallback(() => {
+    setForm(emptyHiraForm());
+    setFormOpen(true);
+  }, []);
+  const closeForm = useCallback(() => {
+    if (formSaving) return;
+    setFormOpen(false);
+    setForm(emptyHiraForm());
+  }, [formSaving]);
+
   async function openDetail(id: string) {
     const result = await apiFetch<{ data?: HiraDetail }>(`/general/hira/${id}`);
     if (!result.ok) {
@@ -568,13 +598,97 @@ function HiraSection({ notify, mapped }: { notify: Notify; mapped: boolean }) {
       setDetail(null);
       return;
     }
-    setDetail(result.data?.data ?? null);
+    const data = result.data?.data ?? null;
+    setDetail(data);
+    if (data) {
+      setEditJobScope(String(data.assessment.jobScope ?? ""));
+      setEditOccurredAt(toLocalInput(data.assessment.occurredAt));
+      setEditLocation(String(data.assessment.locationOnSite ?? ""));
+    }
     setSigning(false);
     setSignError(null);
   }
 
+  async function createDraft(event: React.FormEvent) {
+    event.preventDefault();
+    const issue = hiraFormIssue(form);
+    if (issue) {
+      notify("error", issue);
+      return;
+    }
+    setFormSaving(true);
+    const result = await apiFetch<{ data?: Row }>("/general/hira", {
+      method: "POST",
+      body: JSON.stringify(hiraFormBody(form)),
+    });
+    setFormSaving(false);
+    if (!result.ok) {
+      notify("error", errorText(result, "Gagal mengajukan HIRA."));
+      return;
+    }
+    notify("success", "Draft HIRA berhasil dibuat. Lengkapi lalu kirim pengajuan.");
+    setForm(emptyHiraForm());
+    setFormOpen(false);
+    setPage(1);
+    void reload();
+    void openDetail(String((result.data?.data as Row | undefined)?.id ?? ""));
+  }
+
+  const canEditDraft =
+    detail !== null && detail.isSubmitter === true && String(detail.assessment.state) === "draft";
+
+  async function saveDraftEdit() {
+    if (!detail || !canEditDraft) return;
+    setBusy(true);
+    const result = await apiFetch(`/general/hira/${detail.assessment.id}`, {
+      method: "PATCH",
+      body: JSON.stringify({
+        jobScope: editJobScope.trim(),
+        occurredAt: editOccurredAt ? new Date(editOccurredAt).toISOString() : undefined,
+        locationOnSite: editLocation.trim() || null,
+      }),
+    });
+    setBusy(false);
+    if (!result.ok) {
+      notify("error", errorText(result, "Gagal menyimpan perubahan draft."));
+      return;
+    }
+    notify("success", "Perubahan draft tersimpan.");
+    void reload();
+    void openDetail(String(detail.assessment.id));
+  }
+
+  async function submitDraft() {
+    if (!detail || !canEditDraft) return;
+    setBusy(true);
+    const result = await apiFetch(`/general/hira/${detail.assessment.id}/submit`, { method: "POST" });
+    setBusy(false);
+    if (!result.ok) {
+      notify("error", errorText(result, "Gagal mengirim pengajuan HIRA."));
+      return;
+    }
+    notify("success", "Pengajuan HIRA dikirim untuk ditinjau admin.");
+    void reload();
+    void openDetail(String(detail.assessment.id));
+  }
+
+  async function cancelDraft() {
+    if (!detail || !canEditDraft) return;
+    if (!window.confirm("Batalkan draft HIRA ini? Draft akan dihapus dari daftar Anda.")) return;
+    setBusy(true);
+    const result = await apiFetch(`/general/hira/${detail.assessment.id}`, { method: "DELETE" });
+    setBusy(false);
+    if (!result.ok) {
+      notify("error", errorText(result, "Gagal membatalkan draft HIRA."));
+      return;
+    }
+    notify("success", "Draft HIRA dibatalkan.");
+    setDetail(null);
+    void reload();
+  }
+
   async function saveSignature(ink: string) {
-    if (!detail) return;
+    if (!detail?.mySignature) return;
     setSaving(true);
     setSignError(null);
     const result = await apiFetch(`/general/hira/signatures/${detail.mySignature.id}/sign`, {
@@ -594,6 +708,7 @@ function HiraSection({ notify, mapped }: { notify: Notify; mapped: boolean }) {
 
   const canSign =
     detail !== null &&
+    detail.mySignature !== null &&
     detail.frozen &&
     !detail.assessment.locked &&
     !detail.mySignature.signedAt;
@@ -614,12 +729,23 @@ function HiraSection({ notify, mapped }: { notify: Notify; mapped: boolean }) {
         statusKey="state"
         dateKey="occurredAt"
         dateLabel="Terjadi"
-        openLabel="Lihat & tanda tangan"
+        openLabel="Lihat detail"
         onOpen={(id) => void openDetail(id)}
         mapped={mapped}
-        emptyText="Tidak ada penilaian HIRA yang menunggu tanda tangan Anda."
+        emptyText="Belum ada penilaian HIRA. Klik “Ajukan HIRA” untuk mengajukan."
         extraStatusCell={(row) => (
           <StatusBadge value={row.mySignature?.signedAt ? "signed" : "pending"} />
+        )}
+        actions={(
+          <button
+            ref={formTriggerRef}
+            type="button"
+            className="btn"
+            disabled={!mapped}
+            onClick={openForm}
+          >
+            Ajukan HIRA
+          </button>
         )}
       />
 
@@ -628,6 +754,34 @@ function HiraSection({ notify, mapped }: { notify: Notify; mapped: boolean }) {
           <DetailView fields={HIRA_DETAIL_FIELDS} row={detail.assessment} />
           {detail.assessment.state === "draft" && (
             <Notice>Draft masih disusun dan belum bisa ditinjau.</Notice>
+          )}
+          {canEditDraft && (
+            <section className="card space-y-3">
+              <h2 className="text-lg font-semibold">Ubah draft pengajuan</h2>
+              <Field label="Lingkup pekerjaan *">
+                <textarea className={inputClass} rows={4} maxLength={5000} value={editJobScope}
+                  onChange={(e) => setEditJobScope(e.target.value)} />
+              </Field>
+              <Field label="Waktu penilaian">
+                <input className={inputClass} type="datetime-local" value={editOccurredAt}
+                  onChange={(e) => setEditOccurredAt(e.target.value)} />
+              </Field>
+              <Field label="Lokasi di site">
+                <input className={inputClass} value={editLocation} maxLength={500}
+                  onChange={(e) => setEditLocation(e.target.value)} />
+              </Field>
+              <ButtonGroup>
+                <button type="button" className="btn" disabled={busy} onClick={() => void saveDraftEdit()}>
+                  Simpan perubahan
+                </button>
+                <button type="button" className="btn" disabled={busy} onClick={() => void submitDraft()}>
+                  Kirim pengajuan
+                </button>
+                <button type="button" className="btn" disabled={busy} onClick={() => void cancelDraft()}>
+                  Batalkan draft
+                </button>
+              </ButtonGroup>
+            </section>
           )}
           <section className="card space-y-3">
             <h2 className="text-lg font-semibold">
@@ -708,7 +862,7 @@ function HiraSection({ notify, mapped }: { notify: Notify; mapped: boolean }) {
                   </li>
                 ))}
               </ul>
-              {detail.mySignature.signedAt ? (
+              {detail.mySignature?.signedAt ? (
                 <p className="text-sm font-medium text-teal-700 dark:text-teal-300">
                   Anda sudah menandatangani revisi ini.
                 </p>
@@ -716,6 +870,8 @@ function HiraSection({ notify, mapped }: { notify: Notify; mapped: boolean }) {
                 <button type="button" className="btn" onClick={() => { setSignError(null); setSigning(true); }}>
                   Tanda tangan sekarang
                 </button>
+              ) : !detail.mySignature ? (
+                <p className="muted text-sm">Anda tidak terdaftar sebagai penandatangan pada penilaian ini.</p>
               ) : (
                 <p className="muted text-sm">Tanda tangan dibuka setelah admin memulai pengumpulan tanda tangan.</p>
               )}
@@ -733,6 +889,18 @@ function HiraSection({ notify, mapped }: { notify: Notify; mapped: boolean }) {
           onSave={(ink) => void saveSignature(ink)}
         />
       )}
+
+      <HiraFormModal
+        open={formOpen}
+        title="Ajukan HIRA baru"
+        values={form}
+        onChange={(name, value) => setForm((prev) => ({ ...prev, [name]: value }))}
+        onSubmit={(e) => void createDraft(e)}
+        onClose={closeForm}
+        saving={formSaving}
+        submitDisabled={!mapped}
+        triggerRef={formTriggerRef}
+      />
     </div>
   );
 }

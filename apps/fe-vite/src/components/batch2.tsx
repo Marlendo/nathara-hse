@@ -94,7 +94,6 @@ const WIDGET_ICON: Record<string, string> = {
   "Insiden terbuka": "⚠",
   "Tindakan korektif": "✔",
   "Register peralatan": "⚙",
-  Orang: "◉",
   "Insiden saya": "⚠",
   "Tindakan korektif saya": "✔",
   "Penilaian bahaya saya": "◈",
@@ -179,7 +178,6 @@ const WIDGETS = [
   { title: "Insiden terbuka", entity: "incidents", href: "/incidents" },
   { title: "Tindakan korektif", entity: "corrective-actions", href: "/corrective-actions" },
   { title: "Register peralatan", entity: "equipment", href: "/equipment" },
-  { title: "Orang", entity: "people", href: "/people" },
 ];
 
 /** Non-admin: HANYA entitas yang punya kolom pemilik di BE (R2).
@@ -208,7 +206,6 @@ const ADMIN_ENTITIES = [
   "documents",
   "corrective-actions",
   "equipment",
-  "people",
   "hazard-assessments",
   "inspections",
 ] as const;
@@ -692,7 +689,6 @@ const ADMIN_TILES: SvcTile[] = [
     href: "/equipment",
     desc: "Daftar peralatan dan status operasionalnya.",
   },
-  { title: "Orang", entity: "people", href: "/people", desc: "Data personel dan penugasan keselamatan." },
 ];
 
 const QUICK_TILES: SvcTile[] = [
@@ -938,16 +934,16 @@ export function DashboardCustomizePage() {
 }
 
 /* --------------------------------- search --------------------------------- */
-const ENTITY_META: Record<
-  SearchGroup["type"],
-  { label: string; viewAllHref: (q: string) => string }
+// `people` masih mungkin datang dari BE search (kontrak BE tidak diubah),
+// tetapi difilter di SearchPage dan sengaja tidak dipetakan ke halaman FE.
+const ENTITY_META: Partial<
+  Record<SearchGroup["type"], { label: string; viewAllHref: (q: string) => string }>
 > = {
   incidents: { label: "Insiden", viewAllHref: (q) => `/incidents?q=${encodeURIComponent(q)}` },
   corrective_actions: {
     label: "Tindakan korektif",
     viewAllHref: (q) => `/corrective-actions?q=${encodeURIComponent(q)}&status=all`,
   },
-  people: { label: "Orang", viewAllHref: (q) => `/people?q=${encodeURIComponent(q)}&status=active` },
   equipment: {
     label: "Peralatan",
     viewAllHref: (q) => `/equipment?q=${encodeURIComponent(q)}&status=in_service`,
@@ -999,7 +995,10 @@ export function SearchPage() {
         return;
       }
       const body = (await res.json()) as SearchResponse;
-      if (!ctrl.signal.aborted) setGroups(body.groups ?? []);
+      // Seksi Orang sudah dihapus dari FE — jangan render grup/tautannya.
+      if (!ctrl.signal.aborted) {
+        setGroups((body.groups ?? []).filter((group) => group.type !== "people"));
+      }
     } catch {
       if (!ctrl.signal.aborted) setGroups([]);
     } finally {
@@ -1023,7 +1022,7 @@ export function SearchPage() {
         <input
           type="search"
           value={value}
-          placeholder="Cari insiden, orang, peralatan…"
+          placeholder="Cari insiden, peralatan, dokumen…"
           aria-label="Cari"
           className="w-full rounded-md border px-3 py-2"
           onChange={(e) => setValue(e.target.value)}

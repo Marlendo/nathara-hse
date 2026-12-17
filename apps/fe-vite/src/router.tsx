@@ -119,25 +119,8 @@ import {
   LocationUnitsPage,
   LocationsPage,
 } from "./components/batch2-b23";
-// B2-4 — 60 halaman people (17) + training (30) + ppe (13), URL identik.
+// B2-4 — 43 halaman training (30) + ppe (13), URL identik. Seksi Orang dihapus.
 import {
-  PeoplePage,
-  PersonDetailPage,
-  PersonNewPage,
-  PeopleBadgeDesignPage,
-  PeopleCrewsPage,
-  PeopleCustomFieldsPage,
-  PeopleDepartmentsPage,
-  PeopleGroupsPage,
-  PeopleGroupDetailPage,
-  PeopleManagePage,
-  PeopleOrgChartPage,
-  PeopleTitlesPage,
-  PeopleTitleDetailPage,
-  PeopleTitlePdfPage,
-  PeopleTitleTasksPage,
-  PeopleTitleNewPage,
-  PeopleTradesPage,
   TrainingPage,
   TrainingRecordsPage,
   TrainingRecordDetailPage,
@@ -526,25 +509,6 @@ const locationUnitsRoute = createRoute({ getParentRoute: () => appLayout, path: 
 const locationCustomFieldsRoute = createRoute({ getParentRoute: () => appLayout, path: "/locations/custom-fields", component: LocationCustomFieldsPage });
 const locationManageRoute = createRoute({ getParentRoute: () => appLayout, path: "/locations/manage", component: LocationManagePage });
 
-/* ---------------- B2-4 — people (17 rute, URL identik) -------------------- */
-const peopleRoute = createRoute({ getParentRoute: () => appLayout, path: "/people", component: PeoplePage });
-const personDetailRoute = createRoute({ getParentRoute: () => appLayout, path: "/people/$id", component: PersonDetailPage });
-const personNewRoute = createRoute({ getParentRoute: () => appLayout, path: "/people/new", component: PersonNewPage });
-const peopleBadgeDesignRoute = createRoute({ getParentRoute: () => appLayout, path: "/people/badges/design", component: PeopleBadgeDesignPage });
-const peopleCrewsRoute = createRoute({ getParentRoute: () => appLayout, path: "/people/crews", component: PeopleCrewsPage });
-const peopleCustomFieldsRoute = createRoute({ getParentRoute: () => appLayout, path: "/people/custom-fields", component: PeopleCustomFieldsPage });
-const peopleDepartmentsRoute = createRoute({ getParentRoute: () => appLayout, path: "/people/departments", component: PeopleDepartmentsPage });
-const peopleGroupsRoute = createRoute({ getParentRoute: () => appLayout, path: "/people/groups", component: PeopleGroupsPage });
-const peopleGroupDetailRoute = createRoute({ getParentRoute: () => appLayout, path: "/people/groups/$id", component: PeopleGroupDetailPage });
-const peopleManageRoute = createRoute({ getParentRoute: () => appLayout, path: "/people/manage", component: PeopleManagePage });
-const peopleOrgChartRoute = createRoute({ getParentRoute: () => appLayout, path: "/people/org-chart", component: PeopleOrgChartPage });
-const peopleTitlesRoute = createRoute({ getParentRoute: () => appLayout, path: "/people/titles", component: PeopleTitlesPage });
-const peopleTitleDetailRoute = createRoute({ getParentRoute: () => appLayout, path: "/people/titles/$id", component: PeopleTitleDetailPage });
-const peopleTitlePdfRoute = createRoute({ getParentRoute: () => appLayout, path: "/people/titles/$id/pdf", component: PeopleTitlePdfPage });
-const peopleTitleTasksRoute = createRoute({ getParentRoute: () => appLayout, path: "/people/titles/$id/tasks", component: PeopleTitleTasksPage });
-const peopleTitleNewRoute = createRoute({ getParentRoute: () => appLayout, path: "/people/titles/new", component: PeopleTitleNewPage });
-const peopleTradesRoute = createRoute({ getParentRoute: () => appLayout, path: "/people/trades", component: PeopleTradesPage });
-
 /* ---------------- B2-4 — training (30 rute, URL identik) ------------------ */
 const trainingRoute = createRoute({ getParentRoute: () => appLayout, path: "/training", component: TrainingPage });
 const trainingAssessmentsRoute = createRoute({ getParentRoute: () => appLayout, path: "/training/assessments", component: TrainingAssessmentsPage });
@@ -803,24 +767,6 @@ const routeTree = rootRoute.addChildren([
     locationUnitsRoute,
     locationCustomFieldsRoute,
     locationManageRoute,
-    // B2-4 — people (17)
-    peopleRoute,
-    personDetailRoute,
-    personNewRoute,
-    peopleBadgeDesignRoute,
-    peopleCrewsRoute,
-    peopleCustomFieldsRoute,
-    peopleDepartmentsRoute,
-    peopleGroupsRoute,
-    peopleGroupDetailRoute,
-    peopleManageRoute,
-    peopleOrgChartRoute,
-    peopleTitlesRoute,
-    peopleTitleDetailRoute,
-    peopleTitlePdfRoute,
-    peopleTitleTasksRoute,
-    peopleTitleNewRoute,
-    peopleTradesRoute,
     // B2-4 — training (30)
     trainingRoute,
     trainingAssessmentsRoute,

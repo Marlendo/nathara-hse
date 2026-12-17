@@ -24,7 +24,6 @@ const CSV_BY_PATH: Record<string, string> = {
   "/journals/records": "/journals/export.csv",
   "/locations": "/locations/export.csv",
   "/locations/manage": "/locations/export.csv",
-  "/people": "/people/export.csv",
   "/ppe": "/ppe/export.csv",
   "/training/courses": "/training/courses/export.csv",
   "/apps/responses": "/apps/responses/export.csv",
@@ -108,7 +107,6 @@ export function DetailExport({ basePath, id }: { basePath: string; id: string })
   const prefix = PDF_BY_PATH[basePath];
   const items: Item[] = [];
   if (prefix) items.push({ label: "PDF", href: `${prefix}/${id}/pdf` });
-  if (basePath === "/people") items.push({ label: "Badge PDF", href: `/people/${id}/badge/pdf` });
   if (basePath === "/equipment") items.push({ label: "QR PDF", href: `/equipment/${id}/qr/pdf` });
   return <ExportLinks items={items} label="Cetak" />;
 }

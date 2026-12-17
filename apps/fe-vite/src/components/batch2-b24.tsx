@@ -1,5 +1,5 @@
 /**
- * B2-4 — 60 halaman code-based: people (17) + training (30) + ppe (13)
+ * B2-4 — 43 halaman code-based: training (30) + ppe (13); seksi Orang dihapus
  * (SA-HSE-0012 §6/§7.2). URL identik dengan page Next lama
  * (`[x]` → `$x`, group `(app)` → pathless layout + <Outlet/>).
  *
@@ -190,7 +190,7 @@ function DomainListPage({ spec }: { spec: ListSpec }) {
   const query = listQuery();
   const [status, setStatus] = useState("all");
   const { rows, total, loading, reload } = useList(spec.entity, { ...query, status });
-  // Modal create lokal: URL tidak berubah (tetap /people dll).
+  // Modal create lokal: URL tidak berubah (tetap path modul aktif).
   const [createOpen, setCreateOpen] = useState(false);
   const [form, setForm] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
@@ -367,80 +367,6 @@ function ModulePage({ title, description, nav, back }: { title: string; descript
     </div>
   );
 }
-
-/* ================================= PEOPLE ================================= */
-const PEOPLE_NAV = [
-  { label: "Orang", href: "/people" },
-  { label: "Regu", href: "/people/crews" },
-  { label: "Departemen", href: "/people/departments" },
-  { label: "Jabatan", href: "/people/titles" },
-  { label: "Keahlian", href: "/people/trades" },
-  { label: "Grup", href: "/people/groups" },
-  { label: "Bagan organisasi", href: "/people/org-chart" },
-  { label: "Desain badge", href: "/people/badges/design" },
-  { label: "Kelola", href: "/people/manage" },
-];
-const PEOPLE_STATUSES = ["all", "active", "inactive", "terminated"] as const;
-const PEOPLE_COLUMNS: Column[] = [
-  { key: "employeeNo", label: "No. karyawan", link: true },
-  { key: "firstName", label: "Nama depan" },
-  { key: "lastName", label: "Nama belakang" },
-  { key: "status", label: "Status" },
-];
-
-export function PeoplePage() {
-  return <DomainListPage spec={{
-    title: "Orang",
-    entity: "people",
-    basePath: "/people",
-    statuses: PEOPLE_STATUSES,
-    columns: PEOPLE_COLUMNS,
-    nav: PEOPLE_NAV,
-    createLabel: "Orang baru",
-    createFields: [
-      { name: "firstName", label: "Nama depan", required: true },
-      { name: "lastName", label: "Nama belakang", required: true },
-      { name: "employeeNo", label: "No. karyawan" },
-      { name: "email", label: "Email", type: "email" },
-    ],
-  }} />;
-}
-export function PersonDetailPage() {
-  return <DomainDetailPage
-    entity="people" basePath="/people" title="Orang"
-    fields={["firstName", "lastName", "formalName", "employeeNo", "externalEmployeeId", "dateOfBirth", "hireDate", "terminationDate", "departmentId", "tradeId", "crewId", "locationOrgUnitId", "email", "phone", "emergencyContactName", "emergencyContactPhone", "status", "notes"]}
-    workflow={{ field: "status", statuses: PEOPLE_STATUSES.filter((s) => s !== "all") }}
-  />;
-}
-export function PersonNewPage() { return <NewRedirect to="/people" />; }
-export function PeopleBadgeDesignPage() {
-  return <ModulePage title="Desain badge" description="Tata letak kartu identitas orang. Pratinjau data via GET /v1/people/:id/badge (JSON); cetak kartu/QR menyusul pada modul ekspor." back="/people" nav={PEOPLE_NAV} />;
-}
-export function PeopleCrewsPage() { return <ModulePage title="Regu" description="Kelompok kerja yang dipakai pada pendataan orang." back="/people" nav={PEOPLE_NAV} />; }
-export function PeopleCustomFieldsPage() { return <ModulePage title="Field kustom" description="Field tambahan untuk data orang. Konfigurasi dikelola di modul admin." back="/people" nav={PEOPLE_NAV} />; }
-export function PeopleDepartmentsPage() { return <ModulePage title="Departemen" description="Departemen untuk pengelompokan orang." back="/people" nav={PEOPLE_NAV} />; }
-export function PeopleGroupsPage() { return <ModulePage title="Grup orang" description="Grup orang untuk audiens kepatuhan dan notifikasi." back="/people" nav={PEOPLE_NAV} />; }
-export function PeopleGroupDetailPage() {
-  const params = useParams({ strict: false }) as { id?: string };
-  return <ModulePage title="Grup orang" description={`Detail grup orang ${str(params.id)}.`} back="/people/groups" nav={PEOPLE_NAV} />;
-}
-export function PeopleManagePage() { return <ModulePage title="Administrasi orang" description="Pengelolaan modul orang tersedia di halaman admin Nathara HSE." back="/people" nav={PEOPLE_NAV} />; }
-export function PeopleOrgChartPage() { return <ModulePage title="Bagan organisasi" description="Bagan pelaporan orang berdasarkan managerPersonId." back="/people" nav={PEOPLE_NAV} />; }
-export function PeopleTitlesPage() { return <ModulePage title="Jabatan" description="Jabatan yang dapat ditetapkan pada orang." back="/people" nav={PEOPLE_NAV} />; }
-export function PeopleTitleDetailPage() {
-  const params = useParams({ strict: false }) as { id?: string };
-  return <ModulePage title="Jabatan" description={`Detail jabatan ${str(params.id)}.`} back="/people/titles" nav={PEOPLE_NAV} />;
-}
-export function PeopleTitlePdfPage() {
-  const params = useParams({ strict: false }) as { id?: string };
-  return <ModulePage title="PDF jabatan" description={`Cetak PDF jabatan ${str(params.id)} menyusul pada modul ekspor (B2-6).`} back={`/people/titles/${params.id ?? ""}`} nav={PEOPLE_NAV} />;
-}
-export function PeopleTitleTasksPage() {
-  const params = useParams({ strict: false }) as { id?: string };
-  return <ModulePage title="Tugas jabatan" description={`Tugas terkait jabatan ${str(params.id)}.`} back={`/people/titles/${params.id ?? ""}`} nav={PEOPLE_NAV} />;
-}
-export function PeopleTitleNewPage() { return <NewRedirect to="/people/titles" />; }
-export function PeopleTradesPage() { return <ModulePage title="Keahlian" description="Keahlian yang dipakai pada pendataan orang." back="/people" nav={PEOPLE_NAV} />; }
 
 /* ================================= TRAINING =============================== */
 const TRAINING_NAV = [

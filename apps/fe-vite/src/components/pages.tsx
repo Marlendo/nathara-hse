@@ -108,9 +108,6 @@ const MODULE_NAV = [
   { label: "Tindakan korektif", href: "/corrective-actions" },
   { label: "Dokumen", href: "/documents" },
   { label: "Peralatan", href: "/equipment" },
-  // SA-HSE-0029 (D-ORG-5 = A) — `/people` adalah data HR per-orang, jadi
-  // labelnya "Orang"; "Karyawan" kini khusus halaman akun SSO (ADMIN_NAV).
-  { label: "Orang", href: "/people" },
 ] as const;
 
 /**

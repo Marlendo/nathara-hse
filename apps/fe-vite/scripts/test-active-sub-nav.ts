@@ -63,16 +63,6 @@ const MODULES: Record<string, Nav[]> = {
     ["Flows", "/inspections/flows"],
     ["Manage", "/inspections/manage"],
   ),
-  people: nav(
-    ["People", "/people"],
-    ["Crews", "/people/crews"],
-    ["Departments", "/people/departments"],
-    ["Titles", "/people/titles"],
-    ["Trades", "/people/trades"],
-    ["Groups", "/people/groups"],
-    ["Org chart", "/people/org-chart"],
-    ["Manage", "/people/manage"],
-  ),
   training: nav(
     ["Training", "/training"],
     ["Records", "/training/records"],

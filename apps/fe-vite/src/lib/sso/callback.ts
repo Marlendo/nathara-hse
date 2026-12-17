@@ -37,7 +37,7 @@ const INTERNAL_NEXT = [
   "/training/learn", "/training/library", "/search", "/feed",
   "/training", "/incidents", "/corrective-actions",
   "/hazard-assessments", "/inspections", "/equipment", "/locations",
-  "/people", "/ppe", "/documents", "/compliance", "/journals", "/reports",
+  "/ppe", "/documents", "/compliance", "/journals", "/reports",
   "/apps", "/assistant", "/insights", "/tools", "/kiosk-history",
 ] as const;
 

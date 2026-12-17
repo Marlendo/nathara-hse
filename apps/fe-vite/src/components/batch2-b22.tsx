@@ -240,7 +240,8 @@ type ListSpec = {
   basePath: string;
   statuses: readonly string[];
   dateKey: string;
-  nav: { label: string; href: string }[];
+  // Opsional: halaman tanpa sub-nav (mis. Insiden) tidak merender bar nav modul.
+  nav?: { label: string; href: string }[];
   createLabel?: string;
   createFields?: { name: string; label: string; required?: boolean; type?: string }[];
   // SA-HSE-0027 P1-ADM-1: insiden memakai form shared yang sama dengan
@@ -344,7 +345,7 @@ function DomainListPage({ spec }: { spec: ListSpec }) {
           </button>
         }
       />
-      <SubNav items={spec.nav} />
+      {spec.nav && <SubNav items={spec.nav} />}
       <ListExport basePath={spec.basePath} />
       {createOpen && (spec.createKind === "incident" ? (
         <IncidentFormModal
@@ -860,9 +861,6 @@ function SignedVersionPage() {
 }
 
 /* ================================ INCIDENTS =============================== */
-const INCIDENT_NAV = [
-  { label: "Insiden", href: "/incidents" },
-];
 const INCIDENT_STATUSES = ["all", "reported", "under_investigation", "pending_review", "closed", "reopened"] as const;
 
 export function IncidentsPage() {
@@ -872,7 +870,6 @@ export function IncidentsPage() {
     basePath: "/incidents",
     statuses: INCIDENT_STATUSES,
     dateKey: "occurredAt",
-    nav: INCIDENT_NAV,
     createLabel: "Mulai insiden",
     createKind: "incident",
   }} />;

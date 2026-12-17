@@ -28,6 +28,7 @@ import {
   canSubmitHazidDraft,
   hazidDisplayState,
   hazidStatusFilter,
+  isHazidActive,
   isHazidStateFilter,
   withHazidState,
 } from "../../lib/hazid-state";
@@ -745,6 +746,9 @@ function hiraListItem(
     // SA-0033 P1: state turunan tunggal (draft/pending/approved/rejected)
     // + penanda Draft aslinya untuk FE non-admin.
     state: hazidDisplayState(assessment),
+    // SA-0033 P3: penanda "aktif" = definisi tunggal helper hazid-state
+    // (pending + unlocked + unfrozen + non-deleted, D33-8=A).
+    active: isHazidActive(assessment),
     inProgress: Boolean(assessment.inProgress),
     signingRevision: revision,
     signingFrozenAt: assessment.signingFrozenAt ?? null,
@@ -810,6 +814,7 @@ generalRoutes.get("/hira", requireGeneralPrincipal, async (c) => {
           inProgress: assessmentTable.inProgress,
           signingFrozenAt: assessmentTable.signingFrozenAt,
           locked: assessmentTable.locked,
+          deletedAt: assessmentTable.deletedAt,
         });
         if (stateFilter) assessmentFilters.push(stateFilter);
       }

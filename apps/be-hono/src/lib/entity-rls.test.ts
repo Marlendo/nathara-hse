@@ -209,6 +209,31 @@ function condValues(cond: unknown): unknown[] {
   return out;
 }
 
+/**
+ * SA-0033 P3 — kenali predikat SQL `status=active` pada mock: pending +
+ * locked=false + frozen IS NULL + deleted IS NULL, tanpa `in_progress`
+ * (milik `draft`). Meniru `hazidStatusFilter("active", ...)`.
+ */
+function isActiveWhere(where: unknown): boolean {
+  try {
+    const sql = String(
+      (where as any)?.toQuery?.({
+        escapeName: (n: any) => (typeof n === "string" ? n : String(n?.name ?? n)),
+        escapeParam: (_p: unknown, i: number) => `$${i}`,
+        escapeString: (s: string) => `'${s}'`,
+        casing: (dialect as any).casing,
+      })?.sql ?? "",
+    );
+    return (
+      /locked\s*=\s*\$/.test(sql) &&
+      /signing_frozen_at"?\s+is\s+null/.test(sql) &&
+      !/\bin_progress\b/.test(sql)
+    );
+  } catch {
+    return false;
+  }
+}
+
 /** Evaluasi WHERE sederhana: tiap param harus cocok dengan field baris. */
 function matches(where: unknown, row: Row): boolean {
   if (!where) return true;
@@ -225,6 +250,12 @@ function matches(where: unknown, row: Row): boolean {
     }
     const hit = Object.values(row).some((v) => String(v) === value);
     if (!hit) return false;
+  }
+  if (
+    isActiveWhere(where) &&
+    (row.reviewStatus !== "pending" || row.locked === true || Boolean(row.signingFrozenAt))
+  ) {
+    return false;
   }
   return true;
 }
@@ -428,18 +459,19 @@ const { entityRoutes } = await import("../routes/v1/entity");
 const app = new Hono();
 app.route("/v1", entityRoutes);
 
-function cookieFor(userId: string): string {
+function cookieFor(userId: string, role = "admin", scope = "HSE"): string {
   return createSsoSessionCookie({
     userId,
     supabaseSub: `sub-${userId}`,
     email: `${userId}@example.test`,
     name: "Admin RLS",
-    role: "admin",
-    scope: "HSE",
+    role,
+    scope,
   }).split(";")[0] as string;
 }
 const ADMIN_COOKIE = cookieFor(ADMIN_USER);
 const UNMAPPED_COOKIE = cookieFor(UNMAPPED_USER);
+const GENERAL_COOKIE = cookieFor("user-general-rls", "user", "UMUM");
 
 async function req(
   method: "GET" | "PATCH" | "DELETE",
@@ -494,6 +526,33 @@ describe("§55a A1 — RLS /v1/:entity dengan FORCE RLS hse_app", () => {
     const none = await req("GET", "/v1/incidents?status=tidak_ada", { cookie: ADMIN_COOKIE });
     expect(none.json.data).toEqual([]);
     expect(none.json.total).toBe(0);
+  });
+
+  test("SA-0033 P3/C-P4: admin HIRA `?status=active` + item `active` (A1 tidak dilonggarkan)", async () => {
+    reset();
+    // HAZ1 awalnya frozen → pending tapi TIDAK aktif (D33-8=A).
+    const frozen = await req("GET", "/v1/hazard-assessments?status=active", { cookie: ADMIN_COOKIE });
+    expect(frozen.status).toBe(200);
+    expect(frozen.json.data).toHaveLength(0);
+
+    // Unfrozen pending → aktif, dan item list menyertakan `active: boolean`.
+    state.hazardAssessments[0]!.signingFrozenAt = null;
+    const active = await req("GET", "/v1/hazard-assessments?status=active", { cookie: ADMIN_COOKIE });
+    expect(active.json.data.map((row: any) => row.id)).toEqual([HAZ1]);
+    expect(active.json.data[0].active).toBe(true);
+    expect(active.json.data[0].state).toBe("pending");
+
+    // Locked / approved → tidak aktif.
+    state.hazardAssessments[0]!.locked = true;
+    expect((await req("GET", "/v1/hazard-assessments?status=active", { cookie: ADMIN_COOKIE })).json.data).toHaveLength(0);
+    state.hazardAssessments[0]!.locked = false;
+    state.hazardAssessments[0]!.reviewStatus = "approved";
+    expect((await req("GET", "/v1/hazard-assessments?status=active", { cookie: ADMIN_COOKIE })).json.data).toHaveLength(0);
+
+    const all = await req("GET", "/v1/hazard-assessments", { cookie: ADMIN_COOKIE });
+    expect(all.json.data[0].active).toBe(false); // approved → tidak aktif
+    // A1 tetap admin-only: non-admin tidak bisa membaca list HIRA.
+    expect((await req("GET", "/v1/hazard-assessments?status=active", { cookie: GENERAL_COOKIE })).status).toBe(403);
   });
 
   test("detail admin 200; baris tenant lain tak muncul & detail 404", async () => {

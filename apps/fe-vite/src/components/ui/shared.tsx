@@ -276,6 +276,8 @@ export function statusLabelId(value: unknown): string {
  * turunan tunggal: draft | pending | approved | rejected.
  */
 export const HIRA_STATE_LABEL_ID: Record<string, string> = {
+  // SA-0033 P3 — opsi filter/badge "Aktif" (bukan enum review_status).
+  active: "Aktif",
   draft: "Draft",
   pending: "Menunggu tinjauan",
   approved: "Disetujui",

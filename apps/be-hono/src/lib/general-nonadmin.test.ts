@@ -9,6 +9,7 @@
  * Jalankan: `bun test apps/be-hono/src/lib/general-nonadmin.test.ts`
  */
 import { describe, expect, mock, test } from "bun:test";
+import { PgDialect } from "drizzle-orm/pg-core";
 import {
   attachments,
   auditLog,
@@ -185,6 +186,22 @@ function paramsOf(cond: unknown): unknown[] {
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/** SQL teks kondisi drizzle — dipakai mock untuk mengenali filter `active`. */
+const activeDialect = new PgDialect();
+function sqlTextOf(cond: unknown): string {
+  try {
+    const q = (cond as any)?.toQuery?.({
+      escapeName: (n: any) => (typeof n === "string" ? n : String(n?.name ?? n)),
+      escapeParam: (_p: unknown, i: number) => `$${i}`,
+      escapeString: (s: string) => `'${s}'`,
+      casing: (activeDialect as any).casing,
+    });
+    return String(q?.sql ?? "");
+  } catch {
+    return "";
+  }
+}
+
 function selectRows(table: unknown, where: unknown, selection?: any): Row[] {
   const params = where ? paramsOf(where) : [];
   const uuids = params.filter((v): v is string => typeof v === "string" && UUID_RE.test(v));
@@ -233,12 +250,22 @@ function selectRows(table: unknown, where: unknown, selection?: any): Row[] {
   if (table === hazidAssessments) {
     const reviewStatuses = ["pending", "approved", "rejected"];
     const wantedStatuses = strings.filter((s) => reviewStatuses.includes(s));
+    const sql = sqlTextOf(where);
+    // SA-0033 P3 — filter `active`: pending + locked=false + frozen IS NULL +
+    // deleted IS NULL, TANPA klausa `in_progress` (itu milik `draft`). Ini
+    // meniru `hazidStatusFilter("active", ...)` pada DB sungguhan.
+    const activeOnly =
+      /locked\s*=\s*\$/.test(sql) &&
+      /signing_frozen_at"?\s+is\s+null/.test(sql) &&
+      !/\bin_progress\b/.test(sql);
     const filtered = state.assessments.filter(
       (a) =>
         !a.deletedAt &&
         uuids.includes(a.tenantId) &&
         (!uuids.some((u) => u !== TENANT_ID) || uuids.includes(a.id)) &&
-        (wantedStatuses.length === 0 || wantedStatuses.includes(a.reviewStatus)),
+        (wantedStatuses.length === 0 || wantedStatuses.includes(a.reviewStatus)) &&
+        (!activeOnly ||
+          (a.reviewStatus === "pending" && a.locked !== true && !a.signingFrozenAt)),
     );
     return filtered.map((a) => ({ ...a }));
   }
@@ -779,6 +806,61 @@ describe("P1-NA-3 HIRA crew (D-N1 B, D-N5 B)", () => {
     expect(invalid.status).toBe(400);
     expect(invalid.json.error.details.issues).toContain("status");
     expect((await req("GET", "/v1/general/hira?status=pending", undefined, ADMIN_COOKIE)).status).toBe(403);
+    expect(gucTenants.every((t) => t === TENANT_ID)).toBe(true);
+    expect(gucTenants).not.toContain(OTHER_TENANT_ID);
+  });
+
+  test("SA-0033 P3/C: penanda `active` + filter `?status=active` (D33-8=A, D33-9=A)", async () => {
+    resetAll();
+    // baseAssessment = pending + unlocked TETAPI frozen → TIDAK aktif (D33-8=A).
+    const list = await req("GET", "/v1/general/hira");
+    expect(list.status).toBe(200);
+    expect(list.json.data[0].id).toBe(ASSESSMENT_ID);
+    expect(list.json.data[0].active).toBe(false);
+    expect(list.json.data[0].state).toBe("pending"); // frozen tetap pending (P1)
+
+    const frozen = await req("GET", "/v1/general/hira?status=active");
+    expect(frozen.status).toBe(200);
+    expect(frozen.json.data).toHaveLength(0);
+
+    // Unfrozen pending milik crew → aktif.
+    state.assessments[0]!.signingFrozenAt = null;
+    const active = await req("GET", "/v1/general/hira?status=active");
+    expect(active.json.data).toHaveLength(1);
+    expect(active.json.data[0].active).toBe(true);
+
+    // Locked / approved / rejected → tidak aktif.
+    state.assessments[0]!.locked = true;
+    expect((await req("GET", "/v1/general/hira?status=active")).json.data).toHaveLength(0);
+    state.assessments[0]!.locked = false;
+    state.assessments[0]!.reviewStatus = "approved";
+    expect((await req("GET", "/v1/general/hira?status=active")).json.data).toHaveLength(0);
+    state.assessments[0]!.reviewStatus = "rejected";
+    expect((await req("GET", "/v1/general/hira?status=active")).json.data).toHaveLength(0);
+
+    // D33-9=A — kumpulan tetap submitter+crew SENDIRI; tenant asing tak tampil.
+    state.assessments[0]!.reviewStatus = "pending";
+    const foreignId = nextUuid();
+    state.assessments.push({
+      id: foreignId, tenantId: OTHER_TENANT_ID, reference: "HAZ-ASING-P3", jobScope: "Asing",
+      reviewStatus: "pending", signingRevision: 1, signingFrozenAt: null, locked: false,
+      deletedAt: null, createdAt: new Date("2026-01-01T00:00:00.000Z"),
+    });
+    state.signatures.push({
+      id: nextUuid(), tenantId: OTHER_TENANT_ID, assessmentId: foreignId, revision: 1,
+      signatureType: "internal", personId: PERSON_OWNER, externalName: null, signerName: null,
+      signatureAttachmentId: null, signedAt: null, requestExpiresAt: null,
+      createdAt: new Date("2026-01-01T00:00:00.000Z"), updatedAt: new Date("2026-01-01T00:00:00.000Z"),
+    });
+    const own = await req("GET", "/v1/general/hira?status=active");
+    expect(own.json.data).toHaveLength(1);
+    expect(own.json.data[0].id).toBe(ASSESSMENT_ID);
+    expect(JSON.stringify(own.json)).not.toContain("HAZ-ASING-P3");
+
+    // Guard tidak dilonggarkan: status asing 400, anon 401, admin 403 di G1.
+    expect((await req("GET", "/v1/general/hira?status=bogus")).status).toBe(400);
+    expect((await req("GET", "/v1/general/hira?status=active", undefined, null)).status).toBe(401);
+    expect((await req("GET", "/v1/general/hira?status=active", undefined, ADMIN_COOKIE)).status).toBe(403);
     expect(gucTenants.every((t) => t === TENANT_ID)).toBe(true);
     expect(gucTenants).not.toContain(OTHER_TENANT_ID);
   });

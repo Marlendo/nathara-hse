@@ -320,6 +320,7 @@ export async function listEntityRows(
           inProgress: rawColumn(entity.table, "inProgress"),
           signingFrozenAt: rawColumn(entity.table, "signingFrozenAt"),
           locked: rawColumn(entity.table, "locked"),
+          deletedAt: rawColumn(entity.table, "deletedAt"),
         });
         if (stateFilter) filters.push(stateFilter);
       } else {
@@ -335,6 +336,8 @@ export async function listEntityRows(
       tx.select({ c: count() }).from(entity.table).where(where),
     ]);
     return {
+      // SA-0033 P3: `withHazidState` menyertakan `active: boolean` (definisi
+      // tunggal helper) pada tiap item list admin HIRA.
       data: entity.key === "hazard-assessments"
         ? rows.map((row: unknown) => withHazidState(safeRow(row)))
         : rows.map(safeRow),

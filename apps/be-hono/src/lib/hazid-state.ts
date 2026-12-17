@@ -24,6 +24,7 @@ export type HazidStateRow = {
   inProgress?: unknown;
   signingFrozenAt?: unknown;
   locked?: unknown;
+  deletedAt?: unknown;
 };
 
 /** Satu-satunya penentu state tampilan HIRA (U = murni, tanpa DB). */
@@ -44,9 +45,22 @@ export function isHazidDraft(row: HazidStateRow | null | undefined): boolean {
   return hazidDisplayState(row) === "draft";
 }
 
-/** Definisi "aktif" spec C — pending & unlocked (draft ikut). */
+/**
+ * SA-0033 P3 (D33-8=A, keputusan PM): SATU-SATUNYA definisi "HIRA aktif" =
+ * `review_status='pending'` DAN tidak locked DAN tidak frozen (`signing_frozen_at`
+ * NULL) DAN tidak dihapus (`deleted_at` NULL). Draft ikut; Approved/Rejected/
+ * Locked/Frozen/soft-deleted = tidak aktif.
+ *
+ * Catatan: `deleted_at` sudah difilter di query G1/admin, tetapi tetap masuk
+ * predikat agar helper murni dan predikat SQL identik (satu sumber kebenaran).
+ */
 export function isHazidActive(row: HazidStateRow | null | undefined): boolean {
-  return String(row?.reviewStatus ?? "pending") === "pending" && row?.locked !== true;
+  return (
+    String(row?.reviewStatus ?? "pending") === "pending" &&
+    row?.locked !== true &&
+    row?.signingFrozenAt == null &&
+    row?.deletedAt == null
+  );
 }
 
 /** Draft boleh diubah isi / disubmit; state lain tidak (P2 memakai ini). */
@@ -58,9 +72,14 @@ export function canSubmitHazidDraft(row: HazidStateRow | null | undefined): bool
   return isHazidDraft(row);
 }
 
-/** Proyeksi aman: state turunan ditambahkan, field asli tidak diubah. */
-export function withHazidState<T extends HazidStateRow>(row: T): T & { state: HazidDisplayState } {
-  return { ...row, state: hazidDisplayState(row) };
+/**
+ * Proyeksi aman: state turunan DAN penanda `active` ditambahkan, field asli
+ * tidak diubah. Dipakai list & detail G1/admin (SA-0033 P3).
+ */
+export function withHazidState<T extends HazidStateRow>(
+  row: T,
+): T & { state: HazidDisplayState; active: boolean } {
+  return { ...row, state: hazidDisplayState(row), active: isHazidActive(row) };
 }
 
 export function isHazidStateFilter(value: string): value is HazidStateFilter {
@@ -82,12 +101,14 @@ export type HazidStateColumns = {
   inProgress: any;
   signingFrozenAt: any;
   locked: any;
+  deletedAt: any;
 };
 
 /**
- * Predikat SQL untuk filter `status=` admin/G1. Target: pending non-draft
- * (frozen/terkunci TETAP pending), bukan sekadar `review_status='pending'`.
- * Status tak dikenal → undefined (caller menolak 400 / mengabaikan backward compat).
+ * Predikat SQL untuk filter `status=` admin/G1. `pending` = pending non-draft
+ * (frozen/terkunci TETAP pending); `active` = pending + unlocked + unfrozen +
+ * non-deleted (sama persis dengan `isHazidActive`). Status tak dikenal →
+ * undefined (caller menolak 400 / mengabaikan backward compat).
  */
 export function hazidStatusFilter(status: string, cols: HazidStateColumns): SQL | undefined {
   if (!isHazidStateFilter(status)) return undefined;
@@ -109,7 +130,13 @@ export function hazidStatusFilter(status: string, cols: HazidStateColumns): SQL 
       return eq(cols.reviewStatus, "approved");
     case "rejected":
       return eq(cols.reviewStatus, "rejected");
+    // Sama persis dengan `isHazidActive` (D33-8=A + frozen/deleted).
     case "active":
-      return and(eq(cols.reviewStatus, "pending"), eq(cols.locked, false));
+      return and(
+        eq(cols.reviewStatus, "pending"),
+        eq(cols.locked, false),
+        isNull(cols.signingFrozenAt),
+        isNull(cols.deletedAt),
+      );
   }
 }

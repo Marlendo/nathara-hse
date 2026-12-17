@@ -13,7 +13,8 @@
  *
  * Parity KOMPONEN & LAYOUT dengan modul admin (batch2-b22 + ui/shared):
  * PageHeader, FilterBar + StatusFilterSelect (state lokal, default "Semua",
- * TANPA URL), DataTable, Pagination, EmptyState/Notice, ToastCard, detail
+ * KECUALI HIRA default "Aktif" SA-0033 P3; TANPA URL), DataTable, Pagination,
+ * EmptyState/Notice, ToastCard, detail
  * card `DetailField` + `formatValue` (pola `DomainDetailPage`), dan
  * `IncidentFormModal` shared. Data tetap milik user sendiri (G1) dan aksi
  * dibatasi peran: edit/batal insiden selama `reported`, tanda tangan HIRA
@@ -74,7 +75,9 @@ const PER_PAGE = 25;
 const INCIDENT_STATUS_OPTIONS = [
   "all", "reported", "under_investigation", "pending_review", "closed", "reopened",
 ] as const;
-const HIRA_STATUS_OPTIONS = ["all", "draft", "pending", "approved", "rejected"] as const;
+// SA-0033 P3: `active` = filter HIRA aktif (pending + unlocked + unfrozen +
+// non-deleted). Tetap ada `all` agar crew bisa melihat SEMUA status miliknya.
+const HIRA_STATUS_OPTIONS = ["all", "active", "draft", "pending", "approved", "rejected"] as const;
 const CAPA_STATUS_OPTIONS = [
   "all", "open", "in_progress", "pending_verification", "closed", "cancelled",
 ] as const;
@@ -561,7 +564,9 @@ type HiraDetail = {
 };
 
 function HiraSection({ notify, mapped }: { notify: Notify; mapped: boolean }) {
-  const [status, setStatus] = useState("all");
+  // SA-0033 P3 (D33-9=A): default "Aktif" — daftar yang terlihat tetap milik
+  // submitter/crew sendiri; pilih "Semua" untuk semua status miliknya.
+  const [status, setStatus] = useState("active");
   const [page, setPage] = useState(1);
   const { rows, total, reload } = useMineList<Row>(
     "hira", status, page, mapped, notify, "Gagal memuat daftar penilaian HIRA saya.",
@@ -715,6 +720,8 @@ function HiraSection({ notify, mapped }: { notify: Notify; mapped: boolean }) {
 
   return (
     <div className="space-y-4">
+      {/* SA-0033 P3: badge "Aktif" pada item aktif (definisi BE), tetap
+          tampilkan label state + status tanda tangan milik sendiri. */}
       <MineListCard
         title="Penilaian HIRA saya"
         options={HIRA_STATUS_OPTIONS}
@@ -734,7 +741,12 @@ function HiraSection({ notify, mapped }: { notify: Notify; mapped: boolean }) {
         mapped={mapped}
         emptyText="Belum ada penilaian HIRA. Klik “Ajukan HIRA” untuk mengajukan."
         extraStatusCell={(row) => (
-          <StatusBadge value={row.mySignature?.signedAt ? "signed" : "pending"} />
+          <>
+            {row.active === true ? (
+              <StatusBadge value="active">{hiraStateLabel("active")}</StatusBadge>
+            ) : null}
+            <StatusBadge value={row.mySignature?.signedAt ? "signed" : "pending"} />
+          </>
         )}
         actions={(
           <button

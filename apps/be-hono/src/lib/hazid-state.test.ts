@@ -26,6 +26,7 @@ const COLS: Record<string, any> = {
   inProgress: { name: "in_progress" },
   signingFrozenAt: { name: "signing_frozen_at" },
   locked: { name: "locked" },
+  deletedAt: { name: "deleted_at" },
 };
 
 function parts(status: string) {
@@ -82,7 +83,17 @@ describe("SA-0033 P1 — state HIRA (unit)", () => {
 
     expect(parts("approved")!.params).toEqual(["review_status", "approved"]);
     expect(parts("rejected")!.params).toEqual(["review_status", "rejected"]);
-    expect(parts("active")!.params).toEqual(["review_status", "pending", "locked", false]);
+    // SA-0033 P3: active = pending + locked=false + frozen IS NULL +
+    // deleted IS NULL. `parts()` memetakan objek kolom isNull ke namanya,
+    // sehingga dua nama kolom tambahan ikut di params.
+    const active = parts("active")!;
+    expect(active.params).toEqual([
+      "review_status", "pending", "locked", false,
+      "signing_frozen_at", "deleted_at",
+    ]);
+    // Nama kolom terbawa di `params` (bukan di SQL) karena COLS adalah objek
+    // palsu; dua `is null` (frozen + deleted) tetap terbukti dari SQL.
+    expect((active.sql.match(/is null/g) ?? []).length).toBe(2);
     expect(isHazidStateFilter("draft")).toBe(true);
     expect(isHazidStateFilter("foo")).toBe(false);
     expect(parts("foo")).toBeNull();
@@ -103,6 +114,34 @@ describe("SA-0033 P1 — state HIRA (unit)", () => {
     expect(hazidMatchesState({ reviewStatus: "rejected" }, "rejected")).toBe(true);
     expect(withHazidState(draft).state).toBe("draft");
     expect(Object.keys(draft)).not.toContain("state"); // tidak mutate input
+  });
+
+  test("SA-0033 P3/C-U1: active HANYA pending + unlocked + unfrozen + non-deleted", () => {
+    const base = {
+      reviewStatus: "pending", inProgress: true, signingFrozenAt: null,
+      locked: false, deletedAt: null,
+    };
+    expect(isHazidActive(base)).toBe(true); // draft ikut (D33-8=A)
+    expect(isHazidActive({ ...base, inProgress: false })).toBe(true); // pending non-draft
+    expect(isHazidActive({ ...base, reviewStatus: "approved" })).toBe(false);
+    expect(isHazidActive({ ...base, reviewStatus: "rejected" })).toBe(false);
+    expect(isHazidActive({ ...base, locked: true })).toBe(false);
+    expect(isHazidActive({ ...base, signingFrozenAt: new Date() })).toBe(false);
+    expect(isHazidActive({ ...base, deletedAt: new Date() })).toBe(false);
+
+    // Predikat murni dipakai filter `active` → konsisten dengan SQL.
+    expect(hazidMatchesState(base, "active")).toBe(true);
+    expect(hazidMatchesState({ ...base, locked: true }, "active")).toBe(false);
+    expect(hazidMatchesState({ ...base, signingFrozenAt: new Date() }, "active")).toBe(false);
+    expect(hazidMatchesState({ ...base, deletedAt: new Date() }, "active")).toBe(false);
+    expect(hazidMatchesState({ ...base, reviewStatus: "approved" }, "active")).toBe(false);
+
+    // Proyeksi list G1/admin menyertakan `active`, tanpa mutasi input.
+    const projected = withHazidState(base);
+    expect(projected.active).toBe(true);
+    expect(projected.state).toBe("draft");
+    expect(Object.keys(base)).not.toContain("active");
+    expect(withHazidState({ ...base, locked: true }).active).toBe(false);
   });
 
   test("B-N3: toggle in_progress tidak menyentuh signing_revision (bukti SQL migrasi)", () => {

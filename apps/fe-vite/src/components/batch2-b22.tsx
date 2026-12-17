@@ -1012,7 +1012,9 @@ const HAZID_NAV = [
   { label: "Alur", href: "/hazard-assessments/flows" },
   { label: "Kelola", href: "/hazard-assessments/manage" },
 ];
-const HAZID_STATUSES = ["all", "draft", "pending", "approved", "rejected"] as const;
+// SA-0033 P3 — opsi filter state lokal admin (TANPA URL): tambah "Aktif"
+// (pending + unlocked + unfrozen + non-deleted, definisi helper BE).
+const HAZID_STATUSES = ["all", "active", "draft", "pending", "approved", "rejected"] as const;
 
 export function HazardAssessmentsPage() {
   return <DomainListPage spec={{

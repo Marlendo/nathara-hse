@@ -11,7 +11,6 @@ type Item = { label: string; href: string };
 
 const CSV_BY_PATH: Record<string, string> = {
   "/incidents": "/incidents/export.csv",
-  "/incidents/manage": "/incidents/export.csv",
   "/corrective-actions": "/corrective-actions/export.csv",
   "/corrective-actions/manage": "/corrective-actions/export.csv",
   "/documents": "/documents/export.csv",

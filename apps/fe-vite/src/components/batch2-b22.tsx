@@ -923,10 +923,6 @@ export function IncidentDetailPage() {
   />;
 }
 
-export function IncidentManagePage() {
-  return <ModulePage title="Administrasi insiden" description="Pengelolaan modul insiden tersedia di halaman admin Nathara HSE." back="/incidents" nav={INCIDENT_NAV} />;
-}
-
 /* ============================ CORRECTIVE ACTIONS ========================== */
 const CA_NAV = [
   { label: "Tindakan korektif", href: "/corrective-actions" },

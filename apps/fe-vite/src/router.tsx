@@ -65,7 +65,6 @@ import {
   HazardRiskMatrixPage,
   HazardSignedVersionPage,
   IncidentDetailPage,
-  IncidentManagePage,
   IncidentsPage,
 } from "./components/batch2-b22";
 // B2-3 — 49 halaman inspections + equipment + locations (URL identik).
@@ -439,10 +438,9 @@ const employeesRoute = createRoute({
   component: EmployeesPage,
 });
 
-/* ---------------- B2-2 — incidents (3 rute, URL identik) ---------------- */
+/* ---------------- B2-2 — incidents (2 rute, URL identik) ---------------- */
 const incidentsRoute = createRoute({ getParentRoute: () => appLayout, path: "/incidents", component: IncidentsPage });
 const incidentDetailRoute = createRoute({ getParentRoute: () => appLayout, path: "/incidents/$id", component: IncidentDetailPage });
-const incidentManageRoute = createRoute({ getParentRoute: () => appLayout, path: "/incidents/manage", component: IncidentManagePage });
 
 /* ---------------- B2-2 — corrective-actions (10 rute) ---------------- */
 const correctiveActionsRoute = createRoute({ getParentRoute: () => appLayout, path: "/corrective-actions", component: CorrectiveActionsPage });
@@ -723,10 +721,9 @@ const routeTree = rootRoute.addChildren([
     // SA-HSE-0029 — Organisasi + Karyawan (akun SSO) (2)
     organizationRoute,
     employeesRoute,
-    // B2-2 — incidents (3)
+    // B2-2 — incidents (2)
     incidentsRoute,
     incidentDetailRoute,
-    incidentManageRoute,
     // B2-2 — corrective-actions (10)
     correctiveActionsRoute,
     correctiveActionDetailRoute,

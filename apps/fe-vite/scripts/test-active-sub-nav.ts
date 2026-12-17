@@ -28,7 +28,6 @@ const MODULES: Record<string, Nav[]> = {
     ["Injury types", "/incidents/injury-types"],
     ["Hours", "/incidents/hours"],
     ["Flows", "/incidents/flows"],
-    ["Manage", "/incidents/manage"],
   ),
   "corrective-actions": nav(
     ["Corrective Actions", "/corrective-actions"],

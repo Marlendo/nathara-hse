@@ -105,7 +105,6 @@ const WIDGET_ICON: Record<string, string> = {
   "Lapor insiden": "⚠",
   "Buat tindakan korektif": "✔",
   "Jadwalkan inspeksi": "▣",
-  "Kelola modul": "⚙",
 };
 function iconFor(title: string): string {
   return WIDGET_ICON[title] ?? "●";
@@ -714,12 +713,6 @@ const QUICK_TILES: SvcTile[] = [
     entity: "inspections",
     href: "/inspections/records/new",
     desc: "Susun rekaman inspeksi dan jadwal pemeriksaan.",
-  },
-  {
-    title: "Kelola modul",
-    entity: "incidents",
-    href: "/incidents/manage",
-    desc: "Atur data master dan konfigurasi modul Nathara HSE.",
   },
 ];
 

@@ -88,6 +88,43 @@ export function FilterBar({
   );
 }
 
+/**
+ * Dropdown filter status pakai state lokal halaman (bukan URL/query param).
+ * `value="all"` = "Semua" (default). Perubahan dipanggil lewat `onChange`;
+ * pemanggil yang meneruskan ke request bertanggung jawab memfilter data.
+ * NOL navigasi/history di komponen ini.
+ */
+export function StatusFilterSelect({
+  value,
+  options,
+  onChange,
+  ariaLabel = "Filter status",
+}: {
+  value: string;
+  options: readonly string[];
+  onChange: (value: string) => void;
+  ariaLabel?: string;
+}) {
+  return (
+    <label className="inline-flex items-center gap-2 text-sm">
+      <span className="muted">Status</span>
+      <select
+        aria-label={ariaLabel}
+        className="rounded-md border px-3 py-2 text-sm"
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+      >
+        <option value="all">{statusLabelId("all")}</option>
+        {options
+          .filter((option) => option !== "all")
+          .map((option) => (
+            <option key={option} value={option}>{statusLabelId(option)}</option>
+          ))}
+      </select>
+    </label>
+  );
+}
+
 export function FormField({
   label,
   hint,

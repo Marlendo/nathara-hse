@@ -264,6 +264,8 @@ export type EntityQuery = {
   q: string;
   sort: string;
   order: "asc" | "desc";
+  // Filter status aditif (opsional). Tanpa param → perilama lama tidak berubah.
+  status?: string;
 };
 
 export function parseEntityQuery(params: Record<string, string>): EntityQuery {
@@ -279,6 +281,7 @@ export function parseEntityQuery(params: Record<string, string>): EntityQuery {
     q: (params.q ?? params.search ?? "").trim().slice(0, 200),
     sort: params.sort ?? "id",
     order: params.order === "asc" ? "asc" : "desc",
+    status: (params.status ?? "").trim().slice(0, 100) || undefined,
   };
 }
 
@@ -301,6 +304,14 @@ export async function listEntityRows(
         .filter(Boolean)
         .map((col) => ilike(col, `%${query.q}%`));
       if (parts.length > 0) filters.push(or(...parts));
+    }
+    // Filter status aditif: tetap di dalam `scopedDb` yang sama (GUC tenant
+    // aktif) + `tenantFilter`/`deletedFilter` → tidak membuka jalur lintas
+    // tenant. Kolom `state` dipakai entitas yang menyimpan status di sana
+    // (mis. reports); tanpa kolom keduanya filter diabaikan (backward compat).
+    if (query.status) {
+      const statusCol = rawColumn(entity.table, "status") ?? rawColumn(entity.table, "state");
+      if (statusCol) filters.push(eq(statusCol, query.status));
     }
     const active = filters.filter(Boolean);
     const where = active.length ? and(...active) : undefined;

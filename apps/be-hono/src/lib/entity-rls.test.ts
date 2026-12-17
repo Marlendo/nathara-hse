@@ -476,6 +476,26 @@ describe("§55a A1 — RLS /v1/:entity dengan FORCE RLS hse_app", () => {
     expect(events.at(-1)).toBe("commit");
   });
 
+  test("filter status server-side aditif: ?status= menyaring baris & total, tenant tetap scoped", async () => {
+    reset();
+    state.incidents[1]!.status = "closed"; // INC2 → beda status dari INC1
+    const all = await req("GET", "/v1/incidents", { cookie: ADMIN_COOKIE });
+    expect(all.json.data).toHaveLength(2); // tanpa param → perilaku lama
+
+    const reported = await req("GET", "/v1/incidents?status=reported", { cookie: ADMIN_COOKIE });
+    expect(reported.status).toBe(200);
+    expect(reported.json.data.map((row: any) => row.id)).toEqual([INC1]);
+    expect(reported.json.total).toBe(1);
+
+    const closed = await req("GET", "/v1/incidents?status=closed", { cookie: ADMIN_COOKIE });
+    expect(closed.json.data.map((row: any) => row.id)).toEqual([INC2]);
+    expect(closed.json.data.map((row: any) => row.id)).not.toContain(INC3); // tenant lain tetap tak muncul
+
+    const none = await req("GET", "/v1/incidents?status=tidak_ada", { cookie: ADMIN_COOKIE });
+    expect(none.json.data).toEqual([]);
+    expect(none.json.total).toBe(0);
+  });
+
   test("detail admin 200; baris tenant lain tak muncul & detail 404", async () => {
     reset();
     const own = await req("GET", `/v1/incidents/${INC1}`, { cookie: ADMIN_COOKIE });

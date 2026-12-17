@@ -24,7 +24,7 @@ import {
 import { SignaturePad } from "./signature-pad";
 import { HseCreateModal } from "./hse-create-modal";
 import { HseSubNavTabs as SubNav } from "./hse-module-tabs";
-import { ButtonGroup, DataTable, DetailField, EmptyState, FilterBar, Notice as SharedNotice, PageHeader, Pagination as SharedPagination, StatusBadge as SharedStatusBadge, fieldLabelId, statusLabelId } from "./ui/shared";
+import { ButtonGroup, DataTable, DetailField, EmptyState, FilterBar, Notice as SharedNotice, PageHeader, Pagination as SharedPagination, StatusBadge as SharedStatusBadge, StatusFilterSelect, fieldLabelId, statusLabelId } from "./ui/shared";
 
 type Row = Record<string, unknown>;
 type RosterRow = {
@@ -74,6 +74,7 @@ function useList(entity: string, query: { q?: string; status?: string; page?: nu
       limit: 25,
       offset: ((query.page ?? 1) - 1) * 25,
       q: query.q,
+      status: query.status,
     }).then(({ data }) => {
       if (!active) return;
       setRows(data?.data ?? []);
@@ -83,7 +84,7 @@ function useList(entity: string, query: { q?: string; status?: string; page?: nu
     return () => {
       active = false;
     };
-  }, [entity, query.q, query.page, nonce]);
+  }, [entity, query.q, query.page, query.status, nonce]);
   return { rows, total, loading, reload };
 }
 
@@ -149,12 +150,15 @@ async function mutate(
   });
 }
 
-/** Query-string state identik dengan halaman lama (server-driven filters). */
+/**
+ * Query-string state untuk q/halaman. Status sengaja TIDAK dibaca dari URL:
+ * filter status memakai state lokal halaman & dikirim sebagai param request,
+ * tanpa mengubah URL/history. Param `?status=` lama diabaikan (default "Semua").
+ */
 function listQuery() {
   const search = useSearch({ strict: false }) as Record<string, unknown>;
   return {
     q: search.q ? String(search.q) : undefined,
-    status: search.status ? String(search.status) : undefined,
     page: search.page ? Number(search.page) || 1 : 1,
   };
 }
@@ -177,24 +181,6 @@ function PageHead({ title, description, actions }: { title: string; description?
 function StatusBadge({ value, children }: { value: unknown; children?: ReactNode }) {
   if (!value && !children) return null;
   return <SharedStatusBadge value={value}>{children}</SharedStatusBadge>;
-}
-
-function FilterChips({ basePath, options, active }: { basePath: string; options: readonly string[]; active?: string }) {
-  return (
-    <div className="hse-filter-chips">
-      {options.map((option) => (
-        <button
-          key={option}
-          type="button"
-          className="hse-filter-chip"
-          aria-pressed={option === (active ?? "all")}
-          onClick={() => setQuery(basePath, { status: option === "all" ? undefined : option, page: undefined })}
-        >
-          {statusLabelId(option)}
-        </button>
-      ))}
-    </div>
-  );
 }
 
 function Pagination({ basePath, page, total }: { basePath: string; page: number; total: number }) {
@@ -231,7 +217,7 @@ function RecordTable({ rows, basePath, dateKey }: { rows: Row[]; basePath: strin
           </td>
           <td>{titleOf(row)}</td>
           <td><StatusBadge value={row.status ?? row.reviewStatus} /></td>
-          <td className="muted">{str(row[dateKey] ?? row.createdAt)}</td>
+          <td className="muted">{formatIncidentDateTime(row[dateKey] ?? row.createdAt)}</td>
         </tr>
       ))}
     </DataTable>
@@ -264,7 +250,9 @@ type ListSpec = {
 
 function DomainListPage({ spec }: { spec: ListSpec }) {
   const query = listQuery();
-  const { rows, total, loading, reload } = useList(spec.entity, query);
+  // Status murni state lokal: tidak ditulis ke URL/history. Param lama diabaikan.
+  const [status, setStatus] = useState("all");
+  const { rows, total, loading, reload } = useList(spec.entity, { ...query, status });
   // Modal create lokal: URL tidak berubah (tetap /incidents dll).
   const [createOpen, setCreateOpen] = useState(false);
   const createTriggerRef = useRef<HTMLButtonElement>(null);
@@ -403,7 +391,7 @@ function DomainListPage({ spec }: { spec: ListSpec }) {
               if (event.key === "Enter") setQuery(spec.basePath, { q: event.currentTarget.value || undefined, page: undefined });
             }}
           />
-          <FilterChips basePath={spec.basePath} options={spec.statuses} active={query.status} />
+          <StatusFilterSelect value={status} options={spec.statuses} onChange={setStatus} />
         </FilterBar>
         {loading ? <Notice>Memuat…</Notice> : <RecordTable rows={rows} basePath={spec.basePath} dateKey={spec.dateKey} />}
         <Pagination basePath={spec.basePath} page={query.page} total={total} />
@@ -924,15 +912,13 @@ const INCIDENT_DETAIL_LABELS: Record<string, (value: unknown) => unknown> = {
 export function IncidentDetailPage() {
   return <DomainDetailPage
     entity="incidents" basePath="/incidents" title="Insiden"
-    fields={["reference", "type", "severity", "status", "title", "description", "occurredAt", "location", "rootCause", "locked"]}
+    fields={["reference", "type", "severity", "status", "title", "description", "occurredAt", "location", "Dilaporkan oleh", "locked"]}
     workflow={{ field: "status", actions: INCIDENT_ACTIONS }}
-    formatValue={(field, value) => INCIDENT_DETAIL_LABELS[field]?.(value) ?? value}
-    extraSections={(row) => (
-      <section className="card space-y-1">
-        <h2 className="text-lg font-semibold">Dilaporkan oleh</h2>
-        <p className="text-sm">{incidentReporterLabel(row)}</p>
-      </section>
-    )}
+    formatValue={(field, value, row) =>
+      field === "Dilaporkan oleh"
+        ? incidentReporterLabel(row)
+        : INCIDENT_DETAIL_LABELS[field]?.(value) ?? value
+    }
     extraActions={(row) => (
       <Link
         to="/corrective-actions" search={{ incident_id: String(row.id) } as never}

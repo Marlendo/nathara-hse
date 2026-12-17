@@ -29,12 +29,15 @@ export type SearchResponse = { q: string; groups: SearchGroup[] };
 
 export async function listEntity<T = Record<string, unknown>>(
   entity: string,
-  params: { limit?: number; offset?: number; q?: string } = {},
+  params: { limit?: number; offset?: number; q?: string; status?: string } = {},
 ): Promise<ApiResult<EntityPage<T>>> {
   const search = new URLSearchParams();
   if (params.limit) search.set("limit", String(params.limit));
   if (params.offset) search.set("offset", String(params.offset));
   if (params.q) search.set("q", params.q);
+  // Filter status dikirim sebagai query param request SAJA — tidak menyentuh
+  // URL/history halaman. "all" = tanpa filter (default dropdown "Semua").
+  if (params.status && params.status !== "all") search.set("status", params.status);
   const suffix = search.size ? `?${search.toString()}` : "";
   return apiFetch<EntityPage<T>>(`/${entity}${suffix}`);
 }

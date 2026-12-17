@@ -16,7 +16,7 @@ import { listEntity } from "../lib/data";
 import { DetailExport, ListExport, PostExportButton, SpecialExport } from "./batch2-b26";
 import { HseCreateModal } from "./hse-create-modal";
 import { HseSubNavTabs as SubNav } from "./hse-module-tabs";
-import { ButtonGroup, DataTable, DetailField, EmptyState, FilterBar, Notice as SharedNotice, PageHeader, Pagination as SharedPagination, StatusBadge as SharedStatusBadge, fieldLabelId, statusLabelId } from "./ui/shared";
+import { ButtonGroup, DataTable, DetailField, EmptyState, FilterBar, Notice as SharedNotice, PageHeader, Pagination as SharedPagination, StatusBadge as SharedStatusBadge, StatusFilterSelect, fieldLabelId, statusLabelId } from "./ui/shared";
 
 type Row = Record<string, unknown>;
 const EMPTY = "—";
@@ -49,6 +49,7 @@ function useList(entity: string, query: { q?: string; status?: string; page?: nu
       limit: 25,
       offset: ((query.page ?? 1) - 1) * 25,
       q: query.q,
+      status: query.status,
     }).then(({ data }) => {
       if (!active) return;
       setRows(data?.data ?? []);
@@ -58,7 +59,7 @@ function useList(entity: string, query: { q?: string; status?: string; page?: nu
     return () => {
       active = false;
     };
-  }, [entity, query.q, query.page, nonce]);
+  }, [entity, query.q, query.page, query.status, nonce]);
   return { rows, total, loading, reload };
 }
 
@@ -94,11 +95,11 @@ async function mutate(
   });
 }
 
+// Status tidak dibaca dari URL — state lokal halaman, param request saat fetch.
 function listQuery() {
   const search = useSearch({ strict: false }) as Record<string, unknown>;
   return {
     q: search.q ? String(search.q) : undefined,
-    status: search.status ? String(search.status) : undefined,
     page: search.page ? Number(search.page) || 1 : 1,
   };
 }
@@ -125,24 +126,6 @@ function StatusBadge({ value }: { value: unknown }) {
 
 function Notice({ children }: { children: ReactNode }) {
   return <SharedNotice>{children}</SharedNotice>;
-}
-
-function FilterChips({ basePath, options, active }: { basePath: string; options: readonly string[]; active?: string }) {
-  return (
-    <div className="hse-filter-chips">
-      {options.map((option) => (
-        <button
-          key={option}
-          type="button"
-          className="hse-filter-chip"
-          aria-pressed={option === (active ?? "all")}
-          onClick={() => setQuery(basePath, { status: option === "all" ? undefined : option, page: undefined })}
-        >
-          {statusLabelId(option)}
-        </button>
-      ))}
-    </div>
-  );
 }
 
 function Pagination({ basePath, page, total }: { basePath: string; page: number; total: number }) {
@@ -205,7 +188,8 @@ type ListSpec = {
 
 function DomainListPage({ spec }: { spec: ListSpec }) {
   const query = listQuery();
-  const { rows, total, loading, reload } = useList(spec.entity, query);
+  const [status, setStatus] = useState("all");
+  const { rows, total, loading, reload } = useList(spec.entity, { ...query, status });
   // Modal create lokal: URL tidak berubah (tetap /people dll).
   const [createOpen, setCreateOpen] = useState(false);
   const [form, setForm] = useState<Record<string, string>>({});
@@ -270,7 +254,7 @@ function DomainListPage({ spec }: { spec: ListSpec }) {
               if (event.key === "Enter") setQuery(spec.basePath, { q: event.currentTarget.value || undefined, page: undefined });
             }}
           />
-          {spec.statuses && <FilterChips basePath={spec.basePath} options={spec.statuses} active={query.status} />}
+          {spec.statuses && <StatusFilterSelect value={status} options={spec.statuses} onChange={setStatus} />}
         </FilterBar>
         {loading ? <Notice>Memuat…</Notice> : <RecordTable rows={rows} basePath={spec.basePath} columns={spec.columns} />}
         <Pagination basePath={spec.basePath} page={query.page} total={total} />

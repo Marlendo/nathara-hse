@@ -1,7 +1,11 @@
 /**
- * SA-HSE-0033 P5 — resource master data HIRA E1:
+ * SA-HSE-0033 P5/P6 — resource master data HIRA E1 + E2:
  *   /v1/hazid-libraries/hazard-types  GET/POST · GET/PATCH/DELETE /:id
  *   /v1/hazid-libraries/hazards       GET/POST · GET/PATCH/DELETE /:id
+ *   /v1/hazid-libraries/hazard-sets   GET/POST · GET/PATCH/DELETE /:id
+ *                                     GET/POST /:id/members · DELETE /:id/members/:hazardId
+ *   /v1/hazid-libraries/tasks         GET/POST · GET/PATCH/DELETE /:id
+ *                                     GET/POST /:id/members · DELETE /:id/members/:hazardId
  *
  * Guard kanonis A1: `denyNonHseSession` (non-HSE → 403 jelas) →
  * `requirePrincipal` (anon → 401) → `csrfGuard` (mutasi) → permission.
@@ -11,8 +15,10 @@
  * Semua query di `withTenantDb(tenantId)` dengan tenant dari sesi/prinsipal;
  * id tenant lain → 404. Body strict (server-managed field ditolak 400).
  * Audit DB per mutasi TEPAT SATU baris, tanpa PII (field names only).
- * Bahaya yang masih dipakai kumpulan/tugas → 409 (D33-13 = A); penghapusan
- * bahaya = soft delete. NOL migrasi, NOL dependency baru, NOL perubahan enum.
+ * referensi yang masih dipakai → 409 (D33-13 = A); tugas = soft delete,
+ * kumpulan = hard delete (tabel tanpa `deleted_at`). `hazard_ids` jsonb
+ * TIDAK punya FK → tiap id wajib divalidasi milik tenant + belum terhapus.
+ * NOL migrasi, NOL dependency baru, NOL perubahan enum.
  */
 import { randomUUID } from "node:crypto";
 import { Hono } from "hono";
@@ -20,9 +26,12 @@ import { and, eq, isNull } from "drizzle-orm";
 import {
   attachments,
   auditLog,
+  hazidAssessmentTasks,
+  hazidAssessmentTypes,
   hazidHazardSets,
   hazidHazards,
   hazidHazardTypes,
+  hazidLocationTasks,
   hazidTasks,
 } from "@beaconhs/db/schema";
 import { auditReject } from "../../lib/audit";
@@ -33,8 +42,14 @@ import {
   dependencyHits,
   inUseMessage,
   listRows,
+  memberIds,
   serializeHazard,
+  serializeHazardSet,
   serializeHazardType,
+  serializeMember,
+  serializeTask,
+  setInUseMessage,
+  taskInUseMessage,
   type LibraryKind,
   type LibraryRow,
 } from "../../lib/hazid-libraries";
@@ -51,10 +66,18 @@ import {
   hazardCreateBody,
   hazardListQuery,
   hazardPatchBody,
+  hazardSetCreateBody,
+  hazardSetListQuery,
+  hazardSetPatchBody,
   hazardTypeCreateBody,
   hazardTypeListQuery,
   hazardTypePatchBody,
   libraryIdParam,
+  memberAddBody,
+  memberParam,
+  taskCreateBody,
+  taskListQuery,
+  taskPatchBody,
 } from "../../schemas/hazid-libraries";
 
 type Ctx = {
@@ -74,6 +97,9 @@ const setsTable: any = hazidHazardSets;
 const tasksTable: any = hazidTasks;
 const attachmentsTable: any = attachments;
 const auditTable: any = auditLog;
+const assessmentTypesTable: any = hazidAssessmentTypes;
+const assessmentTasksTable: any = hazidAssessmentTasks;
+const locationTasksTable: any = hazidLocationTasks;
 
 export const hazidLibrariesRoutes = new Hono<PrincipalEnv>();
 
@@ -109,8 +135,15 @@ function issuesOf(error: { issues: readonly { path: PropertyKey[] }[] }): string
   return error.issues.map((issue) => issue.path.join(".") || "(body)");
 }
 
+const NOT_FOUND_MESSAGE: Record<LibraryKind, string> = {
+  "hazard-types": "Jenis bahaya tidak ditemukan.",
+  hazards: "Bahaya tidak ditemukan.",
+  "hazard-sets": "Kumpulan bahaya tidak ditemukan.",
+  tasks: "Tugas tidak ditemukan.",
+};
+
 function notFound(c: C, kind: LibraryKind): Response {
-  return apiError(c, 404, "not_found", kind === "hazards" ? "Bahaya tidak ditemukan." : "Jenis bahaya tidak ditemukan.");
+  return apiError(c, 404, "not_found", NOT_FOUND_MESSAGE[kind]);
 }
 
 function send(c: C, principal: Principal, body: unknown, status = 200) {
@@ -185,6 +218,143 @@ async function validateHazardRefs(
     if (!photo) return "Lampiran foto tidak ditemukan di tenant ini.";
   }
   return null;
+}
+
+async function findSet(tx: any, tenantId: string, id: string): Promise<LibraryRow | null> {
+  const [row] = await tx
+    .select()
+    .from(setsTable)
+    .where(and(eq(setsTable.tenantId, tenantId), eq(setsTable.id, id)))
+    .limit(1);
+  return row ?? null;
+}
+
+async function findTask(tx: any, tenantId: string, id: string): Promise<LibraryRow | null> {
+  const [row] = await tx
+    .select()
+    .from(tasksTable)
+    .where(and(eq(tasksTable.tenantId, tenantId), eq(tasksTable.id, id)))
+    .limit(1);
+  // Soft delete selalu dianggap tidak ada (cross-tenant & terhapus → 404).
+  return row && row.deletedAt == null ? row : null;
+}
+
+/**
+ * `hazard_ids` jsonb tidak punya FK: cek setiap id ke tabel bahaya tenant,
+ * termasuk soft delete. Mengembalikan id pertama yang tidak valid (atau null).
+ */
+async function validateHazardIds(
+  tx: any,
+  tenantId: string,
+  ids: readonly string[],
+): Promise<string | null> {
+  for (const id of [...new Set(ids)]) {
+    const [row] = await tx
+      .select({ id: hazardsTable.id })
+      .from(hazardsTable)
+      .where(
+        and(
+          eq(hazardsTable.tenantId, tenantId),
+          eq(hazardsTable.id, id),
+          isNull(hazardsTable.deletedAt),
+        ),
+      )
+      .limit(1);
+    if (!row) return id;
+  }
+  return null;
+}
+
+async function validateAttachments(
+  tx: any,
+  tenantId: string,
+  ids: readonly (string | null | undefined)[],
+): Promise<string | null> {
+  for (const id of [...new Set(ids.filter((value): value is string => Boolean(value)))]) {
+    const [row] = await tx
+      .select({ id: attachmentsTable.id })
+      .from(attachmentsTable)
+      .where(and(eq(attachmentsTable.tenantId, tenantId), eq(attachmentsTable.id, id)))
+      .limit(1);
+    if (!row) return id;
+  }
+  return null;
+}
+
+/** D33-13 = A: kumpulan dipakai jenis penilaian aktif → blok 409. */
+async function setUseCount(tx: any, tenantId: string, id: string): Promise<number> {
+  const rows = await tx
+    .select({ id: assessmentTypesTable.id })
+    .from(assessmentTypesTable)
+    .where(
+      and(
+        eq(assessmentTypesTable.tenantId, tenantId),
+        eq(assessmentTypesTable.defaultHazardSetId, id),
+        isNull(assessmentTypesTable.deletedAt),
+      ),
+    );
+  return rows.length;
+}
+
+/** D33-13 = A: tugas dipakai assessment / tugas lokasi → blok 409. */
+async function taskUseCount(
+  tx: any,
+  tenantId: string,
+  id: string,
+): Promise<{ assessments: number; locations: number }> {
+  const assessments = await tx
+    .select({ id: assessmentTasksTable.id })
+    .from(assessmentTasksTable)
+    .where(
+      and(eq(assessmentTasksTable.tenantId, tenantId), eq(assessmentTasksTable.taskId, id)),
+    );
+  const locations = await tx
+    .select({ id: locationTasksTable.id })
+    .from(locationTasksTable)
+    .where(and(eq(locationTasksTable.tenantId, tenantId), eq(locationTasksTable.taskId, id)));
+  return { assessments: assessments.length, locations: locations.length };
+}
+
+type MemberKind = "hazard-sets" | "tasks";
+
+function memberTable(kind: MemberKind): any {
+  return kind === "hazard-sets" ? setsTable : tasksTable;
+}
+
+function memberEntityType(kind: MemberKind): string {
+  return kind === "hazard-sets" ? "hazid_hazard_set" : "hazid_task";
+}
+
+async function findMemberResource(
+  tx: any,
+  tenantId: string,
+  id: string,
+  kind: MemberKind,
+): Promise<LibraryRow | null> {
+  return kind === "hazard-sets" ? findSet(tx, tenantId, id) : findTask(tx, tenantId, id);
+}
+
+async function memberOptions(
+  tx: any,
+  tenantId: string,
+  ids: readonly string[],
+): Promise<LibraryRow[]> {
+  const members: LibraryRow[] = [];
+  for (const id of [...new Set(ids)]) {
+    const [row] = await tx
+      .select()
+      .from(hazardsTable)
+      .where(
+        and(
+          eq(hazardsTable.tenantId, tenantId),
+          eq(hazardsTable.id, id),
+          isNull(hazardsTable.deletedAt),
+        ),
+      )
+      .limit(1);
+    if (row) members.push(serializeMember(row as LibraryRow));
+  }
+  return members.sort((a, b) => String(a.name).localeCompare(String(b.name)));
 }
 
 /* ------------------------------ hazard types ------------------------------- */
@@ -584,3 +754,579 @@ hazidLibrariesRoutes.delete(
     }
   },
 );
+
+/* ------------------------------ hazard sets ------------------------------- */
+
+hazidLibrariesRoutes.get(
+  "/hazard-sets",
+  denyNonHseSession,
+  requirePrincipal,
+  async (c) => {
+    try {
+      const ctx = await context(c);
+      if (ctx instanceof Response) return ctx;
+      const denied = permissionDenied(c, ctx.principal, "hazid.read.all");
+      if (denied) return denied;
+      const query = hazardSetListQuery.safeParse(c.req.query());
+      if (!query.success) return invalid(c, issuesOf(query.error));
+
+      const result = await withTenantDb(ctx.tenantId, async (tx: any) => {
+        const rows = await tx.select().from(setsTable).where(eq(setsTable.tenantId, ctx.tenantId));
+        return listRows(rows as LibraryRow[], query.data, "hazard-sets");
+      });
+      return send(c, ctx.principal, result);
+    } catch {
+      auditReject("hazid-library-list-sets", { status: 500 });
+      return apiError(c, 500, "internal", "Gagal memuat kumpulan bahaya.");
+    }
+  },
+);
+
+hazidLibrariesRoutes.post(
+  "/hazard-sets",
+  denyNonHseSession,
+  requirePrincipal,
+  csrfGuard,
+  async (c) => {
+    try {
+      const ctx = await context(c);
+      if (ctx instanceof Response) return ctx;
+      const denied = permissionDenied(c, ctx.principal, "hazid.library.manage");
+      if (denied) return denied;
+      const body = hazardSetCreateBody.safeParse(await c.req.json().catch(() => null));
+      if (!body.success) return invalid(c, issuesOf(body.error));
+
+      const result = await withTenantDb(ctx.tenantId, async (tx: any) => {
+        const ids = [...new Set(body.data.hazardIds ?? [])];
+        const invalidId = await validateHazardIds(tx, ctx.tenantId, ids);
+        if (invalidId) {
+          return {
+            status: 400 as const,
+            body: { error: { code: "invalid_reference", message: "Bahaya tidak ditemukan di tenant ini." } },
+          };
+        }
+        const [row] = await tx
+          .insert(setsTable)
+          .values({
+            id: randomUUID(),
+            tenantId: ctx.tenantId,
+            name: body.data.name,
+            description: body.data.description ?? null,
+            hazardIds: ids,
+            createdAt: new Date(),
+            updatedAt: new Date(),
+          })
+          .returning();
+        await auditMutation(tx, ctx, "hazid_hazard_set", row.id, "create", auditFields(body.data));
+        return { status: 201 as const, body: { data: serializeHazardSet(row) } };
+      });
+      return send(c, ctx.principal, result.body, result.status);
+    } catch {
+      auditReject("hazid-library-create-set", { status: 500 });
+      return apiError(c, 500, "internal", "Gagal membuat kumpulan bahaya.");
+    }
+  },
+);
+
+hazidLibrariesRoutes.get(
+  "/hazard-sets/:id",
+  denyNonHseSession,
+  requirePrincipal,
+  async (c) => {
+    try {
+      const ctx = await context(c);
+      if (ctx instanceof Response) return ctx;
+      const denied = permissionDenied(c, ctx.principal, "hazid.read.all");
+      if (denied) return denied;
+      const param = libraryIdParam.safeParse(c.req.param());
+      if (!param.success) return invalid(c, issuesOf(param.error));
+
+      const row = await withTenantDb(ctx.tenantId, (tx: any) =>
+        findSet(tx, ctx.tenantId, param.data.id),
+      );
+      if (!row) return notFound(c, "hazard-sets");
+      return send(c, ctx.principal, { data: serializeHazardSet(row) });
+    } catch {
+      auditReject("hazid-library-get-set", { status: 500 });
+      return apiError(c, 500, "internal", "Gagal memuat kumpulan bahaya.");
+    }
+  },
+);
+
+hazidLibrariesRoutes.patch(
+  "/hazard-sets/:id",
+  denyNonHseSession,
+  requirePrincipal,
+  csrfGuard,
+  async (c) => {
+    try {
+      const ctx = await context(c);
+      if (ctx instanceof Response) return ctx;
+      const denied = permissionDenied(c, ctx.principal, "hazid.library.manage");
+      if (denied) return denied;
+      const param = libraryIdParam.safeParse(c.req.param());
+      if (!param.success) return invalid(c, issuesOf(param.error));
+      const body = hazardSetPatchBody.safeParse(await c.req.json().catch(() => null));
+      if (!body.success) return invalid(c, issuesOf(body.error));
+
+      const result = await withTenantDb(ctx.tenantId, async (tx: any) => {
+        const current = await findSet(tx, ctx.tenantId, param.data.id);
+        if (!current) return { status: 404 as const, body: null };
+        if (body.data.hazardIds !== undefined) {
+          const invalidId = await validateHazardIds(tx, ctx.tenantId, body.data.hazardIds);
+          if (invalidId) {
+            return {
+              status: 400 as const,
+              body: { error: { code: "invalid_reference", message: "Bahaya tidak ditemukan di tenant ini." } },
+            };
+          }
+        }
+        const fields = auditFields(body.data);
+        const [row] = await tx
+          .update(setsTable)
+          .set({
+            ...body.data,
+            hazardIds:
+              body.data.hazardIds !== undefined
+                ? [...new Set(body.data.hazardIds)]
+                : memberIds(current),
+            updatedAt: new Date(),
+          })
+          .where(and(eq(setsTable.tenantId, ctx.tenantId), eq(setsTable.id, param.data.id)))
+          .returning();
+        await auditMutation(tx, ctx, "hazid_hazard_set", param.data.id, "update", fields);
+        return { status: 200 as const, body: { data: serializeHazardSet(row) } };
+      });
+      if (result.status === 404) return notFound(c, "hazard-sets");
+      return send(c, ctx.principal, result.body, result.status);
+    } catch {
+      auditReject("hazid-library-patch-set", { status: 500 });
+      return apiError(c, 500, "internal", "Gagal mengubah kumpulan bahaya.");
+    }
+  },
+);
+
+hazidLibrariesRoutes.delete(
+  "/hazard-sets/:id",
+  denyNonHseSession,
+  requirePrincipal,
+  csrfGuard,
+  async (c) => {
+    try {
+      const ctx = await context(c);
+      if (ctx instanceof Response) return ctx;
+      const denied = permissionDenied(c, ctx.principal, "hazid.library.manage");
+      if (denied) return denied;
+      const param = libraryIdParam.safeParse(c.req.param());
+      if (!param.success) return invalid(c, issuesOf(param.error));
+
+      const result = await withTenantDb(ctx.tenantId, async (tx: any) => {
+        const current = await findSet(tx, ctx.tenantId, param.data.id);
+        if (!current) return { status: 404 as const, body: null };
+        // D33-13 = A: tabel tanpa deleted_at → hard delete, tapi blok bila
+        // masih dipakai jenis penilaian (FK komposit default_hazard_set_id).
+        const used = await setUseCount(tx, ctx.tenantId, param.data.id);
+        if (used > 0) {
+          return {
+            status: 409 as const,
+            body: { error: { code: "hazard_set_in_use", message: setInUseMessage(used) } },
+          };
+        }
+        await tx
+          .delete(setsTable)
+          .where(and(eq(setsTable.tenantId, ctx.tenantId), eq(setsTable.id, param.data.id)))
+          .returning();
+        await auditMutation(tx, ctx, "hazid_hazard_set", param.data.id, "delete", []);
+        return { status: 200 as const, body: { data: { id: param.data.id, deleted: true } } };
+      });
+      if (result.status === 404) return notFound(c, "hazard-sets");
+      return send(c, ctx.principal, result.body, result.status);
+    } catch {
+      auditReject("hazid-library-delete-set", { status: 500 });
+      return apiError(c, 500, "internal", "Gagal menghapus kumpulan bahaya.");
+    }
+  },
+);
+
+/* --------------------------- anggota kumpulan ----------------------------- */
+
+/** Daftar bahaya anggota (hanya nama + id, sesuai urutan nama). */
+async function memberList(c: C, ctx: Ctx, id: string, kind: MemberKind): Promise<Response> {
+  const denied = permissionDenied(c, ctx.principal, "hazid.read.all");
+  if (denied) return denied;
+  const options = await withTenantDb(ctx.tenantId, async (tx: any) => {
+    const row = await findMemberResource(tx, ctx.tenantId, id, kind);
+    if (!row) return null;
+    return memberOptions(tx, ctx.tenantId, memberIds(row));
+  });
+  if (!options) return notFound(c, kind);
+  return send(c, ctx.principal, { data: options });
+}
+
+/** Tambah/lepas satu anggota; satu baris audit `update` per mutasi. */
+function registerMemberRoutes(kind: MemberKind, path: string) {
+  hazidLibrariesRoutes.get(
+    `${path}/:id/members`,
+    denyNonHseSession,
+    requirePrincipal,
+    async (c) => {
+      try {
+        const ctx = await context(c);
+        if (ctx instanceof Response) return ctx;
+        const param = libraryIdParam.safeParse(c.req.param());
+        if (!param.success) return invalid(c, issuesOf(param.error));
+        return await memberList(c, ctx, param.data.id, kind);
+      } catch {
+        auditReject("hazid-library-list-members", { status: 500 });
+        return apiError(c, 500, "internal", "Gagal memuat anggota.");
+      }
+    },
+  );
+
+  hazidLibrariesRoutes.post(
+    `${path}/:id/members`,
+    denyNonHseSession,
+    requirePrincipal,
+    csrfGuard,
+    async (c) => {
+      try {
+        const ctx = await context(c);
+        if (ctx instanceof Response) return ctx;
+        const denied = permissionDenied(c, ctx.principal, "hazid.library.manage");
+        if (denied) return denied;
+        const param = libraryIdParam.safeParse(c.req.param());
+        if (!param.success) return invalid(c, issuesOf(param.error));
+        const body = memberAddBody.safeParse(await c.req.json().catch(() => null));
+        if (!body.success) return invalid(c, issuesOf(body.error));
+
+        const result = await withTenantDb(ctx.tenantId, async (tx: any) => {
+          const current = await findMemberResource(tx, ctx.tenantId, param.data.id, kind);
+          if (!current) return { status: 404 as const, body: null };
+          const invalidId = await validateHazardIds(tx, ctx.tenantId, [body.data.hazardId]);
+          if (invalidId) {
+            return {
+              status: 400 as const,
+              body: { error: { code: "invalid_reference", message: "Bahaya tidak ditemukan di tenant ini." } },
+            };
+          }
+          const ids = memberIds(current);
+          if (ids.includes(body.data.hazardId)) {
+            return {
+              status: 409 as const,
+              body: { error: { code: "already_member", message: "Bahaya sudah menjadi anggota." } },
+            };
+          }
+          const [row] = await tx
+            .update(memberTable(kind))
+            .set({ hazardIds: [...ids, body.data.hazardId], updatedAt: new Date() })
+            .where(
+              and(
+                eq(memberTable(kind).tenantId, ctx.tenantId),
+                eq(memberTable(kind).id, param.data.id),
+              ),
+            )
+            .returning();
+          await auditMutation(tx, ctx, memberEntityType(kind), param.data.id, "update", [
+            "hazardIds",
+          ]);
+          const data = kind === "hazard-sets" ? serializeHazardSet(row) : serializeTask(row);
+          return { status: 200 as const, body: { data } };
+        });
+        if (result.status === 404) return notFound(c, kind);
+        return send(c, ctx.principal, result.body, result.status);
+      } catch {
+        auditReject("hazid-library-add-member", { status: 500 });
+        return apiError(c, 500, "internal", "Gagal menambah anggota.");
+      }
+    },
+  );
+
+  hazidLibrariesRoutes.delete(
+    `${path}/:id/members/:hazardId`,
+    denyNonHseSession,
+    requirePrincipal,
+    csrfGuard,
+    async (c) => {
+      try {
+        const ctx = await context(c);
+        if (ctx instanceof Response) return ctx;
+        const denied = permissionDenied(c, ctx.principal, "hazid.library.manage");
+        if (denied) return denied;
+        const param = memberParam.safeParse(c.req.param());
+        if (!param.success) return invalid(c, issuesOf(param.error));
+
+        const result = await withTenantDb(ctx.tenantId, async (tx: any) => {
+          const current = await findMemberResource(tx, ctx.tenantId, param.data.id, kind);
+          if (!current) return { status: 404 as const, body: null };
+          const ids = memberIds(current);
+          if (!ids.includes(param.data.hazardId)) {
+            return {
+              status: 404 as const,
+              body: {
+                error: { code: "not_found", message: "Anggota tidak ditemukan pada kumpulan ini." },
+              },
+            };
+          }
+          const [row] = await tx
+            .update(memberTable(kind))
+            .set({ hazardIds: ids.filter((id) => id !== param.data.hazardId), updatedAt: new Date() })
+            .where(
+              and(
+                eq(memberTable(kind).tenantId, ctx.tenantId),
+                eq(memberTable(kind).id, param.data.id),
+              ),
+            )
+            .returning();
+          await auditMutation(tx, ctx, memberEntityType(kind), param.data.id, "update", [
+            "hazardIds",
+          ]);
+          const data = kind === "hazard-sets" ? serializeHazardSet(row) : serializeTask(row);
+          return { status: 200 as const, body: { data } };
+        });
+        if (result.status === 404) {
+          return send(c, ctx.principal, result.body, 404);
+        }
+        return send(c, ctx.principal, result.body, result.status);
+      } catch {
+        auditReject("hazid-library-remove-member", { status: 500 });
+        return apiError(c, 500, "internal", "Gagal melepas anggota.");
+      }
+    },
+  );
+}
+
+registerMemberRoutes("hazard-sets", "/hazard-sets");
+
+/* --------------------------------- tasks ---------------------------------- */
+
+hazidLibrariesRoutes.get(
+  "/tasks",
+  denyNonHseSession,
+  requirePrincipal,
+  async (c) => {
+    try {
+      const ctx = await context(c);
+      if (ctx instanceof Response) return ctx;
+      const denied = permissionDenied(c, ctx.principal, "hazid.read.all");
+      if (denied) return denied;
+      const query = taskListQuery.safeParse(c.req.query());
+      if (!query.success) return invalid(c, issuesOf(query.error));
+
+      const result = await withTenantDb(ctx.tenantId, async (tx: any) => {
+        const rows = await tx.select().from(tasksTable).where(eq(tasksTable.tenantId, ctx.tenantId));
+        return listRows(rows as LibraryRow[], query.data, "tasks");
+      });
+      return send(c, ctx.principal, result);
+    } catch {
+      auditReject("hazid-library-list-tasks", { status: 500 });
+      return apiError(c, 500, "internal", "Gagal memuat pustaka tugas.");
+    }
+  },
+);
+
+hazidLibrariesRoutes.post(
+  "/tasks",
+  denyNonHseSession,
+  requirePrincipal,
+  csrfGuard,
+  async (c) => {
+    try {
+      const ctx = await context(c);
+      if (ctx instanceof Response) return ctx;
+      const denied = permissionDenied(c, ctx.principal, "hazid.library.manage");
+      if (denied) return denied;
+      const body = taskCreateBody.safeParse(await c.req.json().catch(() => null));
+      if (!body.success) return invalid(c, issuesOf(body.error));
+
+      const result = await withTenantDb(ctx.tenantId, async (tx: any) => {
+        const ids = [...new Set(body.data.hazardIds ?? [])];
+        const invalidHazard = await validateHazardIds(tx, ctx.tenantId, ids);
+        if (invalidHazard) {
+          return {
+            status: 400 as const,
+            body: { error: { code: "invalid_reference", message: "Bahaya tidak ditemukan di tenant ini." } },
+          };
+        }
+        const invalidDoc = await validateAttachments(tx, ctx.tenantId, [
+          body.data.swpDocumentId,
+          body.data.sjpDocumentId,
+        ]);
+        if (invalidDoc) {
+          return {
+            status: 400 as const,
+            body: { error: { code: "invalid_reference", message: "Dokumen tidak ditemukan di tenant ini." } },
+          };
+        }
+        const [row] = await tx
+          .insert(tasksTable)
+          .values({
+            id: randomUUID(),
+            tenantId: ctx.tenantId,
+            name: body.data.name,
+            description: body.data.description ?? null,
+            hazardIds: ids,
+            controls: body.data.controls ?? null,
+            swpDocumentId: body.data.swpDocumentId ?? null,
+            sjpDocumentId: body.data.sjpDocumentId ?? null,
+            preLikelihood: body.data.preLikelihood ?? null,
+            preSeverity: body.data.preSeverity ?? null,
+            postLikelihood: body.data.postLikelihood ?? null,
+            postSeverity: body.data.postSeverity ?? null,
+            deletedAt: null,
+            createdAt: new Date(),
+            updatedAt: new Date(),
+          })
+          .returning();
+        await auditMutation(tx, ctx, "hazid_task", row.id, "create", auditFields(body.data));
+        return { status: 201 as const, body: { data: serializeTask(row) } };
+      });
+      return send(c, ctx.principal, result.body, result.status);
+    } catch {
+      auditReject("hazid-library-create-task", { status: 500 });
+      return apiError(c, 500, "internal", "Gagal membuat tugas.");
+    }
+  },
+);
+
+hazidLibrariesRoutes.get(
+  "/tasks/:id",
+  denyNonHseSession,
+  requirePrincipal,
+  async (c) => {
+    try {
+      const ctx = await context(c);
+      if (ctx instanceof Response) return ctx;
+      const denied = permissionDenied(c, ctx.principal, "hazid.read.all");
+      if (denied) return denied;
+      const param = libraryIdParam.safeParse(c.req.param());
+      if (!param.success) return invalid(c, issuesOf(param.error));
+
+      const row = await withTenantDb(ctx.tenantId, (tx: any) =>
+        findTask(tx, ctx.tenantId, param.data.id),
+      );
+      if (!row) return notFound(c, "tasks");
+      return send(c, ctx.principal, { data: serializeTask(row) });
+    } catch {
+      auditReject("hazid-library-get-task", { status: 500 });
+      return apiError(c, 500, "internal", "Gagal memuat tugas.");
+    }
+  },
+);
+
+hazidLibrariesRoutes.patch(
+  "/tasks/:id",
+  denyNonHseSession,
+  requirePrincipal,
+  csrfGuard,
+  async (c) => {
+    try {
+      const ctx = await context(c);
+      if (ctx instanceof Response) return ctx;
+      const denied = permissionDenied(c, ctx.principal, "hazid.library.manage");
+      if (denied) return denied;
+      const param = libraryIdParam.safeParse(c.req.param());
+      if (!param.success) return invalid(c, issuesOf(param.error));
+      const body = taskPatchBody.safeParse(await c.req.json().catch(() => null));
+      if (!body.success) return invalid(c, issuesOf(body.error));
+
+      const result = await withTenantDb(ctx.tenantId, async (tx: any) => {
+        const current = await findTask(tx, ctx.tenantId, param.data.id);
+        if (!current) return { status: 404 as const, body: null };
+        if (body.data.hazardIds !== undefined) {
+          const invalidHazard = await validateHazardIds(tx, ctx.tenantId, body.data.hazardIds);
+          if (invalidHazard) {
+            return {
+              status: 400 as const,
+              body: { error: { code: "invalid_reference", message: "Bahaya tidak ditemukan di tenant ini." } },
+            };
+          }
+        }
+        const invalidDoc = await validateAttachments(tx, ctx.tenantId, [
+          body.data.swpDocumentId,
+          body.data.sjpDocumentId,
+        ]);
+        if (invalidDoc) {
+          return {
+            status: 400 as const,
+            body: { error: { code: "invalid_reference", message: "Dokumen tidak ditemukan di tenant ini." } },
+          };
+        }
+        const fields = auditFields(body.data);
+        const [row] = await tx
+          .update(tasksTable)
+          .set({
+            ...body.data,
+            hazardIds:
+              body.data.hazardIds !== undefined
+                ? [...new Set(body.data.hazardIds)]
+                : memberIds(current),
+            updatedAt: new Date(),
+          })
+          .where(
+            and(
+              eq(tasksTable.tenantId, ctx.tenantId),
+              eq(tasksTable.id, param.data.id),
+              isNull(tasksTable.deletedAt),
+            ),
+          )
+          .returning();
+        await auditMutation(tx, ctx, "hazid_task", param.data.id, "update", fields);
+        return { status: 200 as const, body: { data: serializeTask(row) } };
+      });
+      if (result.status === 404) return notFound(c, "tasks");
+      return send(c, ctx.principal, result.body, result.status);
+    } catch {
+      auditReject("hazid-library-patch-task", { status: 500 });
+      return apiError(c, 500, "internal", "Gagal mengubah tugas.");
+    }
+  },
+);
+
+hazidLibrariesRoutes.delete(
+  "/tasks/:id",
+  denyNonHseSession,
+  requirePrincipal,
+  csrfGuard,
+  async (c) => {
+    try {
+      const ctx = await context(c);
+      if (ctx instanceof Response) return ctx;
+      const denied = permissionDenied(c, ctx.principal, "hazid.library.manage");
+      if (denied) return denied;
+      const param = libraryIdParam.safeParse(c.req.param());
+      if (!param.success) return invalid(c, issuesOf(param.error));
+
+      const result = await withTenantDb(ctx.tenantId, async (tx: any) => {
+        const current = await findTask(tx, ctx.tenantId, param.data.id);
+        if (!current) return { status: 404 as const, body: null };
+        // D33-13 = A: pakai assessment / tugas lokasi → blok 409.
+        const hits = await taskUseCount(tx, ctx.tenantId, param.data.id);
+        if (hits.assessments > 0 || hits.locations > 0) {
+          return {
+            status: 409 as const,
+            body: { error: { code: "task_in_use", message: taskInUseMessage(hits) } },
+          };
+        }
+        await tx
+          .update(tasksTable)
+          .set({ deletedAt: new Date(), updatedAt: new Date() })
+          .where(
+            and(
+              eq(tasksTable.tenantId, ctx.tenantId),
+              eq(tasksTable.id, param.data.id),
+              isNull(tasksTable.deletedAt),
+            ),
+          );
+        await auditMutation(tx, ctx, "hazid_task", param.data.id, "delete", []);
+        return { status: 200 as const, body: { data: { id: param.data.id, deleted: true } } };
+      });
+      if (result.status === 404) return notFound(c, "tasks");
+      return send(c, ctx.principal, result.body, result.status);
+    } catch {
+      auditReject("hazid-library-delete-task", { status: 500 });
+      return apiError(c, 500, "internal", "Gagal menghapus tugas.");
+    }
+  },
+);
+
+registerMemberRoutes("tasks", "/tasks");

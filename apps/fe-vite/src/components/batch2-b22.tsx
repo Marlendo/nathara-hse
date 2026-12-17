@@ -24,6 +24,7 @@ import {
 import { SignaturePad } from "./signature-pad";
 import { HseCreateModal } from "./hse-create-modal";
 import { HazardLibraryPage } from "./hazard-library";
+import { HazardSetTaskLibraryPage } from "./hazard-set-task-library";
 import { HseSubNavTabs as SubNav } from "./hse-module-tabs";
 import { ButtonGroup, DataTable, DetailField, EmptyState, FilterBar, Notice as SharedNotice, PageHeader, Pagination as SharedPagination, StatusBadge as SharedStatusBadge, StatusFilterSelect, fieldLabelId, hiraStateLabel, statusLabelId } from "./ui/shared";
 
@@ -1008,6 +1009,7 @@ const HAZID_NAV = [
   { label: "Penilaian bahaya", href: "/hazard-assessments" },
   { label: "Tugas", href: "/hazard-assessments/tasks" },
   { label: "Bahaya", href: "/hazard-assessments/hazards" },
+  { label: "Kumpulan", href: "/hazard-assessments/hazards/sets" },
   { label: "Jenis", href: "/hazard-assessments/types" },
   { label: "Matriks risiko", href: "/hazard-assessments/risk-matrix" },
   { label: "Alur", href: "/hazard-assessments/flows" },
@@ -1105,7 +1107,15 @@ export function HazardAssessmentHazardsPage() {
   );
 }
 export function HazardAssessmentHazardSetsPage() {
-  return <ModulePage title="Kumpulan bahaya" description="Kumpulan bahaya yang dikelola per jenis pekerjaan." back="/hazard-assessments" nav={HAZID_NAV} />;
+  return (
+    <HazardSetTaskLibraryPage
+      kind="hazard-sets"
+      title="Kumpulan bahaya"
+      description="Kelola kumpulan bahaya untuk menambahkan beberapa bahaya sekaligus ke penilaian."
+      back="/hazard-assessments"
+      nav={HAZID_NAV}
+    />
+  );
 }
 export function HazardAssessmentHazardTypesPage() {
   return (
@@ -1119,7 +1129,15 @@ export function HazardAssessmentHazardTypesPage() {
   );
 }
 export function HazardAssessmentTasksPage() {
-  return <ModulePage title="Tugas" description="Daftar tugas pekerjaan dalam penilaian." back="/hazard-assessments" nav={HAZID_NAV} />;
+  return (
+    <HazardSetTaskLibraryPage
+      kind="tasks"
+      title="Pustaka tugas"
+      description="Kelola tugas pekerjaan beserta pengendalian dan risiko awal/akhirnya."
+      back="/hazard-assessments"
+      nav={HAZID_NAV}
+    />
+  );
 }
 export function HazardAssessmentTypesPage() {
   return <ModulePage title="Jenis penilaian" description="Jenis-jenis penilaian yang tersedia." back="/hazard-assessments" nav={HAZID_NAV} />;

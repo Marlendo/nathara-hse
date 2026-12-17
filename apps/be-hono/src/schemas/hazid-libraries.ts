@@ -1,6 +1,7 @@
 /**
- * SA-HSE-0033 P5 — zod edge untuk resource master data HIRA E1
- * (`hazard-types` + `hazards`) di `/v1/hazid-libraries`.
+ * SA-HSE-0033 P5/P6 — zod edge untuk resource master data HIRA E1 + E2
+ * (`hazard-types`, `hazards`, `hazard-sets`, `tasks`, `members`) di
+ * `/v1/hazid-libraries`.
  *
  * Body MUTlak `strictObject`: field server-managed (`tenantId`, `id`,
  * `createdAt`, `updatedAt`, `deletedAt`) ditolak 400 bila dikirim klien.
@@ -74,6 +75,80 @@ export const hazardListQuery = z.object({
   offset: z.coerce.number().int().min(0).default(0),
 });
 
+/* ------------------------------- hazard sets ------------------------------- */
+
+// jsonb `hazard_ids` TIDAK punya FK: semua id wajib diveris ke tenant di BE.
+const hazardIds = z.array(uuid).max(500);
+
+export const hazardSetCreateBody = z.strictObject({
+  name: name(200),
+  description: nullableText(5000),
+  hazardIds: hazardIds.optional(),
+});
+
+export const hazardSetPatchBody = z
+  .strictObject({
+    name: name(200).optional(),
+    description: nullableText(5000),
+    hazardIds: hazardIds.optional(),
+  })
+  .refine((value) => Object.keys(value).length > 0, {
+    message: "Minimal satu field harus dikirim",
+  });
+
+export const hazardSetListQuery = z.object({
+  q: z.string().trim().max(200).default(""),
+  hazardId: uuid.optional(),
+  limit: z.coerce.number().int().min(1).max(200).default(50),
+  offset: z.coerce.number().int().min(0).default(0),
+});
+
+/* ---------------------------------- tasks --------------------------------- */
+
+/** Skor 1..5 (E-P4 / E-N4): 0 atau 6 ditolak 400 oleh schema. */
+const score = z.number().int().min(1).max(5);
+
+export const taskCreateBody = z.strictObject({
+  name: name(240),
+  description: nullableText(5000),
+  hazardIds: hazardIds.optional(),
+  controls: nullableText(5000),
+  swpDocumentId: uuid.nullish(),
+  sjpDocumentId: uuid.nullish(),
+  preLikelihood: score.nullish(),
+  preSeverity: score.nullish(),
+  postLikelihood: score.nullish(),
+  postSeverity: score.nullish(),
+});
+
+export const taskPatchBody = z
+  .strictObject({
+    name: name(240).optional(),
+    description: nullableText(5000),
+    hazardIds: hazardIds.optional(),
+    controls: nullableText(5000),
+    swpDocumentId: uuid.nullish(),
+    sjpDocumentId: uuid.nullish(),
+    preLikelihood: score.nullish(),
+    preSeverity: score.nullish(),
+    postLikelihood: score.nullish(),
+    postSeverity: score.nullish(),
+  })
+  .refine((value) => Object.keys(value).length > 0, {
+    message: "Minimal satu field harus dikirim",
+  });
+
+export const taskListQuery = z.object({
+  q: z.string().trim().max(200).default(""),
+  hazardId: uuid.optional(),
+  limit: z.coerce.number().int().min(1).max(200).default(50),
+  offset: z.coerce.number().int().min(0).default(0),
+});
+
 /* --------------------------------- bersama -------------------------------- */
 
 export const libraryIdParam = z.object({ id: uuid });
+
+/** Panel anggota kumpulan/tugas: tambah & lepas satu hazard. */
+export const memberAddBody = z.strictObject({ hazardId: uuid });
+export const memberParam = z.object({ id: uuid, hazardId: uuid });

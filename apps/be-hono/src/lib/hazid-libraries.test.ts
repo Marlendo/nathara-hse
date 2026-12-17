@@ -1,13 +1,13 @@
 /**
- * SA-HSE-0033 P5 — U/P/N untuk master data HIRA E1 (`hazid-libraries`).
+ * SA-HSE-0033 P5/P6 — U/P/N untuk master data HIRA E1 + E2 (`hazid-libraries`).
  * Jalankan: `bun test apps/be-hono/src/lib/hazid-libraries.test.ts`
  *
- * U  = schema strict, filter/urut/halaman, deteksi dependensi, katalog
- *      permission D33-12.
+ * U  = schema strict, filter/urut/halaman, deteksi dependensi, diff anggota,
+ *      katalog permission D33-12.
  * P/N = integrasi HTTP `app.request` dengan layer `./db` diganti DB palsu
  *      in-memory (types/hazards/sets/tasks/attachments/auditLog/tenantUsers/
- *      apiKeys). TANPA DB sungguhan, TANPA secret produksi, TANPA PII di
- *      assert/log.
+ *      apiKeys + assessment types/tasks + location tasks). TANPA DB sungguhan,
+ *      TANPA secret produksi, TANPA PII di assert/log.
  */
 import { createHash } from "node:crypto";
 import { beforeEach, describe, expect, mock, test } from "bun:test";
@@ -16,9 +16,12 @@ import {
   attachments,
   auditLog,
   BUILTIN_ROLES,
+  hazidAssessmentTasks,
+  hazidAssessmentTypes,
   hazidHazardSets,
   hazidHazards,
   hazidHazardTypes,
+  hazidLocationTasks,
   hazidTasks,
   PERMISSION_CATALOGUE,
   tenantUsers,
@@ -28,12 +31,22 @@ import {
   dependencyHits,
   inUseMessage,
   listRows,
+  memberDiff,
+  serializeHazardSet,
+  serializeTask,
+  setInUseMessage,
+  taskInUseMessage,
 } from "./hazid-libraries";
 import {
   hazardCreateBody,
   hazardPatchBody,
+  hazardSetCreateBody,
+  hazardSetPatchBody,
   hazardTypeCreateBody,
   hazardTypePatchBody,
+  memberAddBody,
+  taskCreateBody,
+  taskPatchBody,
 } from "../schemas/hazid-libraries";
 import { createSsoSessionCookie } from "./session";
 
@@ -58,6 +71,13 @@ const HAZ_B = "bbbbbbb2-bbbb-4bbb-8bbb-bbbbbbbbbbb2";
 const HAZ_C = "bbbbbbb3-bbbb-4bbb-8bbb-bbbbbbbbbbb3";
 const HAZ_OTHER = "bbbbbbb4-bbbb-4bbb-8bbb-bbbbbbbbbbb4";
 const PHOTO = "ccccccc1-cccc-4ccc-8ccc-ccccccccccc1";
+const SET_A = "33333331-3333-4333-8333-333333333331";
+const TASK_A = "33333332-3333-4333-8333-333333333332";
+const SET_OTHER = "eeeeeee1-eeee-4eee-8eee-eeeeeeeeeee1";
+const TASK_OTHER = "eeeeeee2-eeee-4eee-8eee-eeeeeeeeeee2";
+const ASTYPE = "ffffffff-ffff-4fff-8fff-fffffffffff1";
+const ASTASK = "ffffffff-ffff-4fff-8fff-fffffffffff2";
+const LOCTASK = "ffffffff-ffff-4fff-8fff-fffffffffff3";
 const API_TOKEN = "bhs_live_testkey123456789";
 const API_KEY_HASH = createHash("sha256").update(API_TOKEN).digest("hex");
 
@@ -71,6 +91,9 @@ const state: {
   tasks: Row[];
   attachments: Row[];
   audits: Row[];
+  assessmentTypes: Row[];
+  assessmentTasks: Row[];
+  locationTasks: Row[];
 } = {
   tenantUsers: [],
   apiKeys: [],
@@ -80,6 +103,9 @@ const state: {
   tasks: [],
   attachments: [],
   audits: [],
+  assessmentTypes: [],
+  assessmentTasks: [],
+  locationTasks: [],
 };
 const gucTenants: string[] = [];
 const writes: Array<{ op: string; table: string }> = [];
@@ -108,6 +134,40 @@ function hazardRow(id: string, name: string, extra: Row = {}): Row {
     standardControls: "Gunakan APD",
     risks: "Terpeleset",
     photoAttachmentId: null,
+    deletedAt: null,
+    createdAt: new Date("2026-01-01T00:00:00.000Z"),
+    updatedAt: new Date("2026-01-01T00:00:00.000Z"),
+    ...extra,
+  };
+}
+
+function setRow(id: string, name: string, extra: Row = {}): Row {
+  return {
+    id,
+    tenantId: TENANT,
+    name,
+    description: null,
+    hazardIds: [],
+    createdAt: new Date("2026-01-01T00:00:00.000Z"),
+    updatedAt: new Date("2026-01-01T00:00:00.000Z"),
+    ...extra,
+  };
+}
+
+function taskRow(id: string, name: string, extra: Row = {}): Row {
+  return {
+    id,
+    tenantId: TENANT,
+    name,
+    description: null,
+    hazardIds: [],
+    controls: null,
+    swpDocumentId: null,
+    sjpDocumentId: null,
+    preLikelihood: null,
+    preSeverity: null,
+    postLikelihood: null,
+    postSeverity: null,
     deletedAt: null,
     createdAt: new Date("2026-01-01T00:00:00.000Z"),
     updatedAt: new Date("2026-01-01T00:00:00.000Z"),
@@ -146,14 +206,14 @@ function resetAll() {
   );
   state.sets.length = 0;
   state.sets.push({
-    id: "set-1",
+    id: SET_A,
     tenantId: TENANT,
     name: "Set kimia",
     hazardIds: [HAZ_A],
   });
   state.tasks.length = 0;
   state.tasks.push({
-    id: "task-1",
+    id: TASK_A,
     tenantId: TENANT,
     name: "Task mekanik",
     hazardIds: [HAZ_B],
@@ -161,6 +221,9 @@ function resetAll() {
   state.attachments.length = 0;
   state.attachments.push({ id: PHOTO, tenantId: TENANT });
   state.audits.length = 0;
+  state.assessmentTypes.length = 0;
+  state.assessmentTasks.length = 0;
+  state.locationTasks.length = 0;
   tableRows.clear();
   tableRows.set(tenantUsers, state.tenantUsers);
   tableRows.set(apiKeys, state.apiKeys);
@@ -170,6 +233,9 @@ function resetAll() {
   tableRows.set(hazidTasks, state.tasks);
   tableRows.set(attachments, state.attachments);
   tableRows.set(auditLog, state.audits);
+  tableRows.set(hazidAssessmentTypes, state.assessmentTypes);
+  tableRows.set(hazidAssessmentTasks, state.assessmentTasks);
+  tableRows.set(hazidLocationTasks, state.locationTasks);
 }
 
 const tableRows = new Map<any, Row[]>();
@@ -575,6 +641,335 @@ describe("N — guard, permission, tenant, dependensi", () => {
     expect((await req("GET", "/hazid-libraries/hazards/bukan-uuid")).status).toBe(400);
     expect(
       (await req("POST", "/hazid-libraries/hazards", {
+        body: { name: "X", tenantId: OTHER_TENANT },
+      })).status,
+    ).toBe(400);
+    expect(state.audits).toHaveLength(0);
+  });
+});
+
+/* --------------------------------- U E2 ---------------------------------- */
+describe("U — kontrak murni E2", () => {
+  test("body strict: field server-managed, skor 0/6, patch kosong ditolak", () => {
+    for (const field of ["tenantId", "id", "createdAt", "updatedAt", "deletedAt"]) {
+      expect(hazardSetCreateBody.safeParse({ name: "S", [field]: TENANT }).success).toBe(false);
+      expect(taskCreateBody.safeParse({ name: "T", [field]: TENANT }).success).toBe(false);
+    }
+    expect(hazardSetPatchBody.safeParse({}).success).toBe(false);
+    expect(taskPatchBody.safeParse({}).success).toBe(false);
+    expect(memberAddBody.safeParse({ hazardId: HAZ_A, tenantId: TENANT }).success).toBe(false);
+    expect(hazardSetCreateBody.safeParse({ name: "Set", hazardIds: [HAZ_A] }).success).toBe(true);
+    expect(
+      taskCreateBody.safeParse({ name: "Tugas", preLikelihood: 5, postSeverity: 1 }).success,
+    ).toBe(true);
+    expect(taskCreateBody.safeParse({ name: "Tugas", preLikelihood: 0 }).success).toBe(false);
+    expect(taskCreateBody.safeParse({ name: "Tugas", preSeverity: 6 }).success).toBe(false);
+    expect(taskPatchBody.safeParse({ postSeverity: -1 }).success).toBe(false);
+  });
+
+  test("listRows E2: q + hazardId, urut nama, halaman, soft delete task", () => {
+    const sets = [
+      setRow("set-b", "Set B", { hazardIds: [HAZ_B] }),
+      setRow("set-a", "Set A", { hazardIds: [HAZ_A, HAZ_B] }),
+    ];
+    const tasks = [
+      taskRow("task-b", "Task B", { hazardIds: [HAZ_B], controls: "Pengendalian khusus" }),
+      taskRow("task-a", "Task A", { hazardIds: [HAZ_A] }),
+      taskRow("task-del", "Task hapus", { deletedAt: new Date(), hazardIds: [HAZ_A] }),
+    ];
+    expect(listRows(sets, { limit: 50, offset: 0 }, "hazard-sets").data.map((r) => r.name)).toEqual([
+      "Set A",
+      "Set B",
+    ]);
+    expect(
+      listRows(sets, { hazardId: HAZ_A, limit: 50, offset: 0 }, "hazard-sets").data.map((r) => r.name),
+    ).toEqual(["Set A"]);
+    const found = listRows(tasks, { q: "khusus", limit: 50, offset: 0 }, "tasks");
+    expect(found.total).toBe(1);
+    expect(found.data[0]!.name).toBe("Task B");
+    const paged = listRows(tasks, { limit: 1, offset: 1 }, "tasks");
+    expect(paged.total).toBe(2);
+    expect(paged.data[0]!.name).toBe("Task B");
+  });
+
+  test("memberDiff & serializer tanpa PII", () => {
+    expect(memberDiff([HAZ_A], [HAZ_A, HAZ_B])).toEqual({ added: [HAZ_B], removed: [] });
+    expect(memberDiff([HAZ_A, HAZ_B], [HAZ_A])).toEqual({ added: [], removed: [HAZ_B] });
+    const set = serializeHazardSet(
+      setRow("set-x", "Set X", { hazardIds: [HAZ_A], actorEmail: "rahasia@example.test" }),
+    );
+    expect(set.hazardIds).toEqual([HAZ_A]);
+    expect(JSON.stringify(set)).not.toContain("rahasia@example.test");
+    const task = serializeTask(
+      taskRow("task-x", "Task X", {
+        hazardIds: [HAZ_B],
+        preLikelihood: 2,
+        preSeverity: 3,
+        actorName: "Nama rahasia",
+      }),
+    );
+    expect(task.preLikelihood).toBe(2);
+    expect(JSON.stringify(task)).not.toContain("Nama rahasia");
+  });
+
+  test("pesan 409 E2 menyebut sumber dependensi", () => {
+    expect(setInUseMessage(2)).toContain("2 jenis penilaian");
+    expect(taskInUseMessage({ assessments: 1, locations: 0 })).toContain("1 penilaian bahaya");
+    expect(taskInUseMessage({ assessments: 0, locations: 3 })).toContain("3 tugas lokasi");
+    expect(taskInUseMessage({ assessments: 1, locations: 1 })).toContain("dan");
+  });
+});
+
+/* --------------------------------- P E2 ---------------------------------- */
+describe("P — CRUD hazard sets", () => {
+  test("E-P3 list → create → get → patch → anggota → delete, audit tepat satu", async () => {
+    const created = await req("POST", "/hazid-libraries/hazard-sets", {
+      body: { name: "Set baru", description: "Catatan uji", hazardIds: [HAZ_A, HAZ_A] },
+    });
+    expect(created.status).toBe(201);
+    expect(created.json.data.hazardIds).toEqual([HAZ_A]);
+    const id = created.json.data.id as string;
+    expect(state.audits).toHaveLength(1);
+    expect(state.audits[0]!.entityType).toBe("hazid_hazard_set");
+    expect(state.audits[0]!.action).toBe("create");
+    expect(JSON.stringify(state.audits[0])).not.toContain("Catatan uji");
+
+    const list = await req("GET", "/hazid-libraries/hazard-sets?q=baru");
+    expect(list.json.data.map((row: Row) => row.id)).toEqual([id]);
+    expect((await req("GET", `/hazid-libraries/hazard-sets/${id}`)).json.data.id).toBe(id);
+
+    const patched = await req("PATCH", `/hazid-libraries/hazard-sets/${id}`, {
+      body: { name: "Set diubah", hazardIds: [HAZ_B] },
+    });
+    expect(patched.status).toBe(200);
+    expect(patched.json.data.hazardIds).toEqual([HAZ_B]);
+    expect(state.audits).toHaveLength(2);
+
+    const members = await req("GET", `/hazid-libraries/hazard-sets/${id}/members`);
+    expect(members.status).toBe(200);
+    expect(members.json.data.map((row: Row) => row.name)).toEqual(["Putaran mesin"]);
+    const added = await req("POST", `/hazid-libraries/hazard-sets/${id}/members`, {
+      body: { hazardId: HAZ_A },
+    });
+    expect(added.status).toBe(200);
+    expect(added.json.data.hazardIds).toEqual([HAZ_B, HAZ_A]);
+    expect(state.audits).toHaveLength(3);
+    expect(state.audits[2]!.action).toBe("update");
+    expect(state.audits[2]!.metadata).toEqual({ fields: ["hazardIds"] });
+
+    const duplicate = await req("POST", `/hazid-libraries/hazard-sets/${id}/members`, {
+      body: { hazardId: HAZ_A },
+    });
+    expect(duplicate.status).toBe(409);
+    expect(duplicate.json.error.code).toBe("already_member");
+
+    const removed = await req("DELETE", `/hazid-libraries/hazard-sets/${id}/members/${HAZ_B}`);
+    expect(removed.status).toBe(200);
+    expect(removed.json.data.hazardIds).toEqual([HAZ_A]);
+    expect(state.audits).toHaveLength(4);
+    expect(
+      (await req("DELETE", `/hazid-libraries/hazard-sets/${id}/members/${HAZ_B}`)).status,
+    ).toBe(404);
+
+    const deleted = await req("DELETE", `/hazid-libraries/hazard-sets/${id}`);
+    expect(deleted.status).toBe(200);
+    expect(deleted.json.data.deleted).toBe(true);
+    expect(state.audits).toHaveLength(5);
+    expect((await req("GET", `/hazid-libraries/hazard-sets/${id}`)).status).toBe(404);
+  });
+
+  test("E-U1/E-N2: hazardIds asing, hilang, atau terhapus → 400 tanpa audit", async () => {
+    const foreign = await req("POST", "/hazid-libraries/hazard-sets", {
+      body: { name: "Set asing", hazardIds: [HAZ_OTHER] },
+    });
+    expect(foreign.status).toBe(400);
+    expect(foreign.json.error.code).toBe("invalid_reference");
+    const missing = await req("PATCH", `/hazid-libraries/hazard-sets/${SET_A}`, {
+      body: { hazardIds: ["ddddddd2-dddd-4ddd-8ddd-ddddddddddd2"] },
+    });
+    expect(missing.status).toBe(400);
+    state.hazards.find((row) => row.id === HAZ_C)!.deletedAt = new Date();
+    const deletedRef = await req("POST", "/hazid-libraries/hazard-sets", {
+      body: { name: "Set terhapus", hazardIds: [HAZ_C] },
+    });
+    expect(deletedRef.status).toBe(400);
+    expect(state.audits).toHaveLength(0);
+  });
+});
+
+describe("P — CRUD tasks", () => {
+  test("E-P4 create + L/S 1..5 → list → patch → delete soft, audit satu per mutasi", async () => {
+    const created = await req("POST", "/hazid-libraries/tasks", {
+      body: {
+        name: "Task baru",
+        description: "Catatan uji",
+        hazardIds: [HAZ_A],
+        controls: "Gunakan APD",
+        preLikelihood: 2,
+        preSeverity: 4,
+        postLikelihood: 1,
+        postSeverity: 3,
+      },
+    });
+    expect(created.status).toBe(201);
+    expect(created.json.data.preLikelihood).toBe(2);
+    expect(created.json.data.postSeverity).toBe(3);
+    const id = created.json.data.id as string;
+    expect(state.audits).toHaveLength(1);
+    expect(state.audits[0]!.entityType).toBe("hazid_task");
+    expect(JSON.stringify(state.audits[0])).not.toContain("Gunakan APD");
+
+    const list = await req("GET", "/hazid-libraries/tasks?q=baru");
+    expect(list.json.data.map((row: Row) => row.id)).toEqual([id]);
+    expect((await req("GET", `/hazid-libraries/tasks/${id}`)).json.data.id).toBe(id);
+
+    const patched = await req("PATCH", `/hazid-libraries/tasks/${id}`, {
+      body: { postSeverity: 2 },
+    });
+    expect(patched.status).toBe(200);
+    expect(patched.json.data.postSeverity).toBe(2);
+    expect(state.audits).toHaveLength(2);
+
+    const members = await req("GET", `/hazid-libraries/tasks/${id}/members`);
+    expect(members.json.data.map((row: Row) => row.name)).toEqual(["Tumpahan bahan kimia"]);
+    const added = await req("POST", `/hazid-libraries/tasks/${id}/members`, {
+      body: { hazardId: HAZ_B },
+    });
+    expect(added.status).toBe(200);
+    expect(added.json.data.hazardIds).toEqual([HAZ_A, HAZ_B]);
+    const removed = await req("DELETE", `/hazid-libraries/tasks/${id}/members/${HAZ_A}`);
+    expect(removed.status).toBe(200);
+    expect(removed.json.data.hazardIds).toEqual([HAZ_B]);
+
+    const deleted = await req("DELETE", `/hazid-libraries/tasks/${id}`);
+    expect(deleted.status).toBe(200);
+    const after = await req("GET", "/hazid-libraries/tasks");
+    expect(after.json.data.map((row: Row) => row.id)).not.toContain(id);
+    expect((await req("GET", `/hazid-libraries/tasks/${id}`)).status).toBe(404);
+    expect(state.audits.map((row) => row.action)).toEqual([
+      "create",
+      "update",
+      "update",
+      "update",
+      "delete",
+    ]);
+  });
+
+  test("E-N4 skor 6 / L=0 → 400; referensi asing → 400", async () => {
+    expect(
+      (await req("POST", "/hazid-libraries/tasks", { body: { name: "X", preSeverity: 6 } })).status,
+    ).toBe(400);
+    expect(
+      (await req("POST", "/hazid-libraries/tasks", { body: { name: "X", postLikelihood: 0 } })).status,
+    ).toBe(400);
+    const foreignHazard = await req("POST", "/hazid-libraries/tasks", {
+      body: { name: "X", hazardIds: [HAZ_OTHER] },
+    });
+    expect(foreignHazard.status).toBe(400);
+    expect(foreignHazard.json.error.code).toBe("invalid_reference");
+    const foreignDoc = await req("POST", "/hazid-libraries/tasks", {
+      body: { name: "X", swpDocumentId: "ddddddd3-dddd-4ddd-8ddd-ddddddddddd3" },
+    });
+    expect(foreignDoc.status).toBe(400);
+    expect(state.audits).toHaveLength(0);
+  });
+});
+
+/* --------------------------------- N E2 ---------------------------------- */
+describe("N — guard, tenant, dependensi E2", () => {
+  test("anon 401, non-HSE 403, CSRF salah 403, API-key tulis 403", async () => {
+    expect((await req("GET", "/hazid-libraries/hazard-sets", { cookie: null })).status).toBe(401);
+    expect((await req("GET", "/hazid-libraries/tasks", { cookie: null })).status).toBe(401);
+    expect((await req("GET", "/hazid-libraries/tasks", { cookie: NON_HSE_COOKIE })).status).toBe(403);
+    expect(
+      (await req("POST", "/hazid-libraries/hazard-sets", {
+        body: { name: "Ditolak" },
+        origin: "https://jahi.example.test",
+      })).status,
+    ).toBe(403);
+    expect(
+      (await req("GET", "/hazid-libraries/hazard-sets", { cookie: null, token: API_TOKEN })).status,
+    ).toBe(200);
+    expect(
+      (await req("POST", "/hazid-libraries/hazard-sets", {
+        cookie: null,
+        token: API_TOKEN,
+        body: { name: "Ditolak" },
+      })).status,
+    ).toBe(403);
+    expect(
+      (await req("POST", "/hazid-libraries/tasks", {
+        cookie: null,
+        token: API_TOKEN,
+        body: { name: "Ditolak" },
+      })).status,
+    ).toBe(403);
+    expect(
+      (await req("DELETE", `/hazid-libraries/tasks/${TASK_A}`, { cookie: null, token: API_TOKEN })).status,
+    ).toBe(403);
+    expect(state.audits).toHaveLength(0);
+  });
+
+  test("cross-tenant id → 404 (set/tugas/anggota); list hanya tenant sesi", async () => {
+    state.sets.push(setRow(SET_OTHER, "Set asing", { tenantId: OTHER_TENANT, hazardIds: [HAZ_OTHER] }));
+    state.tasks.push(taskRow(TASK_OTHER, "Task asing", { tenantId: OTHER_TENANT, hazardIds: [HAZ_OTHER] }));
+    expect((await req("GET", `/hazid-libraries/hazard-sets/${SET_OTHER}`)).status).toBe(404);
+    expect((await req("GET", `/hazid-libraries/tasks/${TASK_OTHER}`)).status).toBe(404);
+    expect(
+      (await req("PATCH", `/hazid-libraries/hazard-sets/${SET_OTHER}`, { body: { name: "X" } })).status,
+    ).toBe(404);
+    expect((await req("DELETE", `/hazid-libraries/tasks/${TASK_OTHER}`)).status).toBe(404);
+    expect(
+      (await req("POST", `/hazid-libraries/hazard-sets/${SET_OTHER}/members`, {
+        body: { hazardId: HAZ_A },
+      })).status,
+    ).toBe(404);
+    expect(
+      (await req("GET", `/hazid-libraries/tasks/${TASK_OTHER}/members`)).status,
+    ).toBe(404);
+    const sets = await req("GET", "/hazid-libraries/hazard-sets");
+    const tasks = await req("GET", "/hazid-libraries/tasks");
+    expect(sets.json.data.map((row: Row) => row.id)).not.toContain(SET_OTHER);
+    expect(tasks.json.data.map((row: Row) => row.id)).not.toContain(TASK_OTHER);
+    expect(gucTenants.length).toBeGreaterThan(0);
+    expect(gucTenants.every((tenant) => tenant === TENANT)).toBe(true);
+  });
+
+  test("D33-13 A: set dipakai jenis penilaian → 409, tugas dipakai assessment/lokasi → 409", async () => {
+    state.assessmentTypes.push({
+      id: ASTYPE,
+      tenantId: TENANT,
+      name: "Jenis aktif",
+      defaultHazardSetId: SET_A,
+      deletedAt: null,
+    });
+    const blockedSet = await req("DELETE", `/hazid-libraries/hazard-sets/${SET_A}`);
+    expect(blockedSet.status).toBe(409);
+    expect(blockedSet.json.error.code).toBe("hazard_set_in_use");
+    expect(blockedSet.json.error.message).toContain("1 jenis penilaian");
+
+    state.assessmentTasks.push({ id: ASTASK, tenantId: TENANT, taskId: TASK_A });
+    const blockedTask = await req("DELETE", `/hazid-libraries/tasks/${TASK_A}`);
+    expect(blockedTask.status).toBe(409);
+    expect(blockedTask.json.error.code).toBe("task_in_use");
+    expect(blockedTask.json.error.message).toContain("1 penilaian bahaya");
+
+    state.locationTasks.push({ id: LOCTASK, tenantId: TENANT, taskId: TASK_A });
+    const both = await req("DELETE", `/hazid-libraries/tasks/${TASK_A}`);
+    expect(both.json.error.message).toContain("dan");
+
+    const freeSet = await req("POST", "/hazid-libraries/hazard-sets", { body: { name: "Set bebas" } });
+    expect((await req("DELETE", `/hazid-libraries/hazard-sets/${freeSet.json.data.id}`)).status).toBe(200);
+    const freeTask = await req("POST", "/hazid-libraries/tasks", { body: { name: "Task bebas" } });
+    expect((await req("DELETE", `/hazid-libraries/tasks/${freeTask.json.data.id}`)).status).toBe(200);
+    expect(state.audits.map((row) => row.action)).toEqual(["create", "delete", "create", "delete"]);
+  });
+
+  test("id bukan uuid & body asing → 400", async () => {
+    expect((await req("GET", "/hazid-libraries/hazard-sets/bukan-uuid")).status).toBe(400);
+    expect((await req("GET", "/hazid-libraries/tasks/bukan-uuid")).status).toBe(400);
+    expect(
+      (await req("POST", "/hazid-libraries/tasks", {
         body: { name: "X", tenantId: OTHER_TENANT },
       })).status,
     ).toBe(400);

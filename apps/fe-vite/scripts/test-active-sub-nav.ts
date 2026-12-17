@@ -43,9 +43,10 @@ const MODULES: Record<string, Nav[]> = {
     ["Flows", "/hazard-assessments/flows"],
     ["Manage", "/hazard-assessments/manage"],
   ),
-  // Nav equipment hanya "Pemeliharaan" (entri lain dilepas dari nav).
+  // Nav equipment hanya "Peralatan" dan "Pemeliharaan" (entri lain dilepas dari nav).
   equipment: nav(
-    ["Maintenance", "/equipment/maintenance"],
+    ["Peralatan", "/equipment"],
+    ["Pemeliharaan", "/equipment/maintenance"],
   ),
   inspections: nav(
     ["Inspections", "/inspections"],
@@ -124,7 +125,8 @@ const cases: Case[] = [
   { name: "documents → Documents", path: "/documents", items: MODULES.documents!, expected: "/documents" },
   { name: "documents/ (trailing slash) → Documents", path: "/documents/", items: MODULES.documents!, expected: "/documents" },
   { name: "incidents/injury-types → hanya Injury types", path: "/incidents/injury-types", items: MODULES.incidents!, expected: "/incidents/injury-types" },
-  { name: "equipment/maintenance → hanya Maintenance", path: "/equipment/maintenance", items: MODULES.equipment!, expected: "/equipment/maintenance" },
+  { name: "equipment → hanya Peralatan", path: "/equipment", items: MODULES.equipment!, expected: "/equipment" },
+  { name: "equipment/maintenance → hanya Pemeliharaan", path: "/equipment/maintenance", items: MODULES.equipment!, expected: "/equipment/maintenance" },
   { name: "child route → induk terdekat", path: "/documents/categories/550e8400", items: MODULES.documents!, expected: "/documents/categories" },
   { name: "child route → induk terdekat (incidents)", path: "/incidents/injury-types/42", items: MODULES.incidents!, expected: "/incidents/injury-types" },
   { name: "query/hash diabaikan", path: "/documents/categories?page=2#rows", items: MODULES.documents!, expected: "/documents/categories" },

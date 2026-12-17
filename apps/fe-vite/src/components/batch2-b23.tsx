@@ -493,9 +493,10 @@ export function InspectionManagePage() {
 }
 
 /* ================================ EQUIPMENT =============================== */
-// Nav equipment hanya memuat "Pemeliharaan" — entri lain dilepas dari nav.
+// Nav equipment hanya memuat "Peralatan" dan "Pemeliharaan" — entri lain dilepas dari nav.
 // Rute/view sub-halaman tetap terdaftar di router (dipakai di tempat lain).
 const EQUIPMENT_NAV = [
+  { label: "Peralatan", href: "/equipment" },
   { label: "Pemeliharaan", href: "/equipment/maintenance" },
 ];
 const EQUIPMENT_STATUSES = ["all", "in_service", "out_of_service", "in_repair", "lost", "retired"] as const;

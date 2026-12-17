@@ -37,6 +37,8 @@ import {
 import { WorkspacePage } from "./components/workspace";
 // SA-HSE-0029 — admin Organisasi + Karyawan (A1 di bawah `appLayout`).
 import { EmployeesPage, OrganizationPage } from "./components/admin-org";
+// SA-HSE-0033 P9 — admin Audit Log (A1; guard sejati `admin.audit.read` di BE).
+import { AuditLogPage } from "./components/admin-audit";
 // B2-2 — 26 halaman incidents + corrective-actions + hazard-assessments.
 import {
   CorrectiveActionDetailPage,
@@ -386,6 +388,13 @@ const employeesRoute = createRoute({
   path: "/admin/employees",
   component: EmployeesPage,
 });
+/* SA-HSE-0033 P9 — `/admin/audit` tetap A1 (appLayout); BE yang memeriksa
+ * `admin.audit.read` dan tenant. TIDAK ada rute audit non-admin. */
+const auditLogRoute = createRoute({
+  getParentRoute: () => appLayout,
+  path: "/admin/audit",
+  component: AuditLogPage,
+});
 
 /* ---------------- B2-2 — incidents (2 rute, URL identik) ---------------- */
 const incidentsRoute = createRoute({ getParentRoute: () => appLayout, path: "/incidents", component: IncidentsPage });
@@ -617,6 +626,8 @@ const routeTree = rootRoute.addChildren([
     // SA-HSE-0029 — Organisasi + Karyawan (akun SSO) (2)
     organizationRoute,
     employeesRoute,
+    // SA-HSE-0033 P9 — Audit log (A1) (1)
+    auditLogRoute,
     // B2-2 — incidents (2)
     incidentsRoute,
     incidentDetailRoute,

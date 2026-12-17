@@ -33,6 +33,7 @@ import { documentDownloadRoutes } from "./routes/v1/document-downloads";
 import { domainEventRoutes } from "./routes/v1/domain-events";
 import { entityRoutes } from "./routes/v1/entity";
 // B2-6 — ekspor massal (statik SEBELUM generik `/:entity/:id`).
+import { auditLogRoutes } from "./routes/v1/audit-log";
 import { exportCsvRoutes } from "./routes/v1/exports-csv";
 import { exportPdfRoutes } from "./routes/v1/exports-pdf";
 import { exportSpecialRoutes } from "./routes/v1/exports-special";
@@ -103,6 +104,8 @@ app.route("/v1/equipment/qr", equipmentLabelRoutes); // GET "/labels"
 // B2-5 — STATIS SEBELUM generik: master + versi/download (R2 via BE).
 app.route("/v1/documents", documentDownloadRoutes);
 // B2-6 — STATIS SEBELUM generik: export.csv/pdf/certificate/qr/labels.
+// SA-HSE-0033 P9 — STATIS SEBELUM generik: /v1/audit-log[/export.csv].
+app.route("/v1", auditLogRoutes);
 app.route("/v1", exportCsvRoutes);
 app.route("/v1", exportPdfRoutes);
 app.route("/v1", exportSpecialRoutes);

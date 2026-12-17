@@ -118,6 +118,8 @@ const MODULE_NAV = [
 const ADMIN_NAV = [
   { label: "Organisasi", href: "/admin/organization" },
   { label: "Karyawan", href: "/admin/employees" },
+  // SA-HSE-0033 P9 — kosmetik; izin sejati `admin.audit.read` ada di BE.
+  { label: "Audit log", href: "/admin/audit" },
 ] as const;
 
 /**

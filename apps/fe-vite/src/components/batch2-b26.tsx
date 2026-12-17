@@ -22,6 +22,8 @@ const CSV_BY_PATH: Record<string, string> = {
   "/locations/manage": "/locations/export.csv",
   "/ppe": "/ppe/export.csv",
   "/training/courses": "/training/courses/export.csv",
+  // SA-HSE-0033 P9 (D33-15 = A) — CSV header HIRA, TANPA reviewNote/PII.
+  "/hazard-assessments": "/hazard-assessments/export.csv",
   "/apps/responses": "/apps/responses/export.csv",
   "/tools/safe-distance": "/tools/safe-distance/export.csv",
 };

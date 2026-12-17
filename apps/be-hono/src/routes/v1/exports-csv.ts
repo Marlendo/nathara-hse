@@ -178,6 +178,22 @@ const SPECS: readonly CsvSpec[] = [
       ["Requires evaluator", "requiresEvaluator"], ["Created", "createdAt"],
     ],
   },
+  // SA-HSE-0033 P9 (D33-15 = A) — header/kolom aman saja; TANPA `reviewNote`
+  // (teks bebas berisiko PII) dan tanpa nama/email penandatangan.
+  {
+    path: "/hazard-assessments/export.csv",
+    key: "hazard-assessments",
+    prefix: "hazard-assessment",
+    permission: ["hazid.read.all", "hazid.read.site", "hazid.read.self"],
+    filters: ["reviewStatus", "locked"],
+    columns: [
+      ["Reference", "reference"], ["Job scope", "jobScope"], ["Occurred", "occurredAt"],
+      ["Location", "locationOnSite"], ["Assessment type", "assessmentTypeId"],
+      ["Review status", "reviewStatus"], ["Signing revision", "signingRevision"],
+      ["Frozen at", "signingFrozenAt"], ["Locked", "locked"], ["Reviewed at", "reviewedAt"],
+      ["Created", "createdAt"],
+    ],
+  },
   {
     path: "/apps/responses/export.csv",
     key: "apps-responses",

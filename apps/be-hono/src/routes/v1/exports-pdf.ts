@@ -1,6 +1,6 @@
 /**
- * B2-6 — keluarga `pdf` (23 handler lama) + PDF label B2-3 + badge B2-4 +
- * QR/sertifikat (SA-HSE-0012 §6). Kontrak lama `pdfBufferResponse`:
+ * B2-6 — keluarga `pdf` + PDF label B2-3 + QR/sertifikat (SA-HSE-0012 §6).
+ * Kontrak lama `pdfBufferResponse`:
  * `Content-Type: application/pdf`, `Content-Disposition: inline; filename=…`,
  * `Content-Length`, `Cache-Control: no-store`; prefetch → 204; uuid invalid
  * → 404; tenant/record tak terlihat → 404; tanpa izin → 403; tanpa sesi → 401.
@@ -216,45 +216,6 @@ const bulkLabelHandler = (format: "pdf" | "image") =>
 
 exportPdfRoutes.get("/equipment/qr/labels/pdf", denyNonHseSession, requirePrincipal, bulkLabelHandler("pdf"));
 exportPdfRoutes.get("/equipment/qr/labels/image", denyNonHseSession, requirePrincipal, bulkLabelHandler("image"));
-
-/* ---------------------- badge PDF B2-4 (tanpa token) ---------------------- */
-
-exportPdfRoutes.get("/people/:id/badge/pdf", denyNonHseSession, requirePrincipal, async (c) => {
-  if (isPrefetch(c)) return prefetchResponse();
-  try {
-    const id = c.req.param("id");
-    if (!isUuid(id)) {
-      auditReject("people-badge-pdf-param", { status: 404 });
-      return apiError(c, 404, "not_found", "Person not found.");
-    }
-    const principal = c.get("principal");
-    if (!hasPermission(principal, "people.manage")) {
-      auditReject("people-badge-pdf-permission", { status: 403 });
-      return apiError(c, 403, "forbidden", "Tidak memiliki izin mencetak badge people.");
-    }
-    const tenantId = await tenantIdFor(principal);
-    if (!tenantId) return apiError(c, 403, "forbidden", "Tenant HSE tidak ditemukan untuk sesi ini.");
-    const row = await fetchExportRecord("people", principal, id, tenantId);
-    if (!row) return apiError(c, 404, "not_found", "Person not found.");
-    const display = String(row.formalName ?? [row.firstName, row.lastName].filter(Boolean).join(" ").trim());
-    auditExport("people-badge-pdf", { id, format: "pdf" });
-    return pdfResponse(
-      c,
-      principal,
-      "Nathara HSE — ID badge",
-      [
-        `Name: ${display}`,
-        `Employee no: ${String(row.employeeNo ?? "")}`,
-        `Status: ${String(row.status ?? "")}`,
-        `Verify: ${appBase()}/verify/person/{badgeToken}`,
-      ],
-      `badge-${id.slice(0, 8)}.pdf`,
-    );
-  } catch (err) {
-    auditReject("people-badge-pdf", { reason: err instanceof Error ? err.name : "unknown" });
-    return apiError(c, 500, "internal", "Gagal membuat badge PDF.");
-  }
-});
 
 /* -------------------------- blank / vehicle-log --------------------------- */
 

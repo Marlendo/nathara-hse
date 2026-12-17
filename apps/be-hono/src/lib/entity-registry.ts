@@ -26,7 +26,6 @@ import {
   inspectionRecords,
   journalEntries,
   orgUnits,
-  people,
   ppeItems,
   reportDefinitions,
   reportRuns,
@@ -103,7 +102,6 @@ const READ_PERMISSION: Record<string, string> = {
   ppe: "ppe.read.all",
   corrective_actions: "ca.read.all",
   compliance: "compliance.read",
-  people: "people.read.all",
   reports: "reports.read",
   journals: "journals.read.all",
   locations: "locations.read.all",
@@ -118,7 +116,6 @@ const WRITE_PERMISSION: Record<string, string> = {
   equipment: "equipment.manage",
   ppe: "ppe.manage",
   corrective_actions: "ca.manage",
-  people: "people.manage",
   journals: "journals.manage",
   locations: "locations.manage",
   // B2-5 — entitas baru (reportDefinitions/complianceObligations).
@@ -131,7 +128,6 @@ const PATCH_PERMISSION = WRITE_PERMISSION;
 const DELETE_PERMISSION: Record<string, string> = {
   incidents: "incidents.delete",
   documents: "documents.delete",
-  people: "people.delete",
   equipment: "equipment.delete",
 };
 
@@ -139,7 +135,6 @@ export const ENTITIES: readonly EntityDef[] = [
   def("incidents", "Insiden", incidents, "incidents", ["reference", "title", "description"]),
   def("inspections", "Inspeksi", inspectionRecords, "inspections", ["reference"]),
   def("equipment", "Peralatan", equipmentItems, "equipment", ["assetTag", "name", "serialNumber"]),
-  def("people", "People", people, "people", ["firstName", "lastName", "employeeNo", "email"]),
   def("training", "Pelatihan", trainingRecords, "training", ["title", "code"]),
   def("documents", "Dokumen", documents, "documents", ["title", "key", "description"]),
   def("compliance", "Kepatuhan", documents, "compliance", ["title", "key"]),

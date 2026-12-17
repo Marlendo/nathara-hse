@@ -11,7 +11,6 @@ import {
   equipmentItems as equipmentItemsSchema,
   hazidAssessments as hazidAssessmentsSchema,
   incidents as incidentsSchema,
-  people as peopleSchema,
 } from "@beaconhs/db/schema";
 // Boundary any: schema @beaconhs/db (drizzle 0.45.2) vs BE (0.45.4).
 const correctiveActions: any = correctiveActionsSchema;
@@ -19,7 +18,6 @@ const documents: any = documentsSchema;
 const equipmentItems: any = equipmentItemsSchema;
 const hazidAssessments: any = hazidAssessmentsSchema;
 const incidents: any = incidentsSchema;
-const people: any = peopleSchema;
 import { getDb, withTenantDb } from "../../lib/db";
 import { apiError, apiHeaders } from "../../lib/http";
 // SA-HSE-0016 — `/v1/search` global TETAP A1 (non-HSE → 403 jelas + audit).
@@ -29,7 +27,7 @@ import { searchQuery } from "../../schemas/v1";
 
 export const searchRoutes = new Hono<PrincipalEnv>();
 
-type GroupType = "incidents" | "corrective_actions" | "people" | "equipment" | "documents" | "hazid_assessments";
+type GroupType = "incidents" | "corrective_actions" | "equipment" | "documents" | "hazid_assessments";
 type Item = { id: string; label: string; sublabel?: string; href: string };
 type Group = { type: GroupType; total: number; items: Item[] };
 
@@ -108,14 +106,6 @@ searchRoutes.get("/", denyNonHseSession, requirePrincipal, async (c) => {
         label: (r) => `${r.reference ?? ""} · ${r.title ?? ""}`.trim(),
         sublabel: () => undefined,
         href: (id) => `/corrective-actions/${id}`,
-      },
-      {
-        type: "people",
-        table: people as unknown as PgTable,
-        fields: ["firstName", "lastName", "employeeNo", "email"],
-        label: (r) => `${r.firstName ?? ""} ${r.lastName ?? ""}`.trim(),
-        sublabel: (r) => (r.email ? String(r.email) : undefined),
-        href: (id) => `/people/${id}`,
       },
       {
         type: "equipment",

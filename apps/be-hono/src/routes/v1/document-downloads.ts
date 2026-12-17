@@ -42,7 +42,7 @@ const docParam = z.object({ id: z.uuid("Document id must be a uuid") });
 const versionParam = docParam.extend({ versionId: z.uuid("Version id must be a uuid") });
 
 // Boundary any: schema `@beaconhs/db` terikat drizzle 0.45.2, BE 0.45.4
-// (sama seperti `people-badges.ts`) — TANPA ubah dep/lockfile.
+// (sama seperti boundary modul lain) — TANPA ubah dep/lockfile.
 const documentsTable: any = documents;
 const documentVersionsTable: any = documentVersions;
 const attachmentsTable: any = attachments;

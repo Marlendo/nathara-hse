@@ -227,7 +227,6 @@ const INTERNAL_NEXT = [
   "/inspections",
   "/equipment",
   "/locations",
-  "/people",
   "/ppe",
   "/documents",
   "/compliance",

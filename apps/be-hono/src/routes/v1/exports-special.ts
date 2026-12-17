@@ -1,6 +1,6 @@
 /**
  * B2-6 — handler ekspor POST + unduhan biner khusus (kontrak method/body/
- * query/header TETAP): badge/certificate print, wallet-cards, credential
+ * query/header TETAP): certificate print, wallet-cards, credential
  * preview, PPTX master via R2, skill view redirect.
  *
  * Guard kanonis: denyNonHseSession → requirePrincipal → permission → tenant.
@@ -93,13 +93,6 @@ const printHandler = (key: string, permissions: readonly string[], downloadPath:
     }
   };
 
-exportSpecialRoutes.post(
-  "/people/:id/badge/print",
-  denyNonHseSession,
-  requirePrincipal,
-  csrfGuard,
-  printHandler("people", ["people.manage"], (id) => `/v1/people/${id}/badge/pdf`),
-);
 exportSpecialRoutes.post(
   "/training/records/:id/certificate/print",
   denyNonHseSession,

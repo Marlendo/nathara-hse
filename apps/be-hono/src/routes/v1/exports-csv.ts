@@ -1,5 +1,5 @@
 /**
- * B2-6 — keluarga `export.csv` (13 handler lama) + 2 ekspor laporan/insight.
+ * B2-6 — keluarga `export.csv` (12 handler lama) + 2 ekspor laporan/insight.
  *
  * Port 1:1 kontrak `apps/web/src/app/(app)/**\/export.csv/route.ts`:
  * GET, prefetch → 204, `q`/`status`/`type`/`columns`/`sort`/`dir` diproses,
@@ -139,20 +139,6 @@ const SPECS: readonly CsvSpec[] = [
       ["Name", "name"], ["Code", "code"], ["Level", "level"], ["Parent", "parentId"],
       ["Geofence (m)", "geofenceMeters"], ["Equipment base", "isEquipmentBase"],
       ["Address", "address"],
-    ],
-  },
-  {
-    path: "/people/export.csv",
-    key: "people",
-    prefix: "people",
-    permission: ["people.read.all", "admin.users.manage"],
-    defaultStatus: "active",
-    filters: ["department", "location", "personType"],
-    columns: [
-      ["Employee no", "employeeNo"], ["First name", "firstName"], ["Last name", "lastName"],
-      ["Formal name", "formalName"], ["Email", "email"], ["Phone", "phone"],
-      ["Department", "departmentId"], ["Location", "locationOrgUnitId"],
-      ["Status", "status"], ["Hire date", "hireDate"],
     ],
   },
   {

@@ -40,7 +40,6 @@ import { equipmentLabelRoutes } from "./routes/v1/equipment-labels";
 import { hazardSignatureRoutes } from "./routes/v1/hazard-signatures";
 import { metaRoutes } from "./routes/v1/meta";
 import { moduleRoutes } from "./routes/v1/modules";
-import { peopleBadgeRoutes } from "./routes/v1/people-badges";
 import { pickerRoutes } from "./routes/v1/picker";
 import { recordRoutes } from "./routes/v1/records";
 import { searchRoutes } from "./routes/v1/search";
@@ -93,11 +92,9 @@ app.route("/v1/internal/domain-events", domainEventRoutes); // POST "/:id"
 app.route("/v1/hazard-assessments", hazardSignatureRoutes); // GET "/:id/signatures"
 // B2-3 — STATIS SEBELUM generik: GET /v1/equipment/qr/labels (read JSON, non-PDF).
 app.route("/v1/equipment/qr", equipmentLabelRoutes); // GET "/labels"
-// B2-4 — STATIS SEBELUM generik: GET /v1/people/:id/badge (read JSON, non-PDF).
-app.route("/v1/people", peopleBadgeRoutes); // GET "/:id/badge"
 // B2-5 — STATIS SEBELUM generik: master + versi/download (R2 via BE).
 app.route("/v1/documents", documentDownloadRoutes);
-// B2-6 — STATIS SEBELUM generik: export.csv/pdf/certificate/badge/qr/labels.
+// B2-6 — STATIS SEBELUM generik: export.csv/pdf/certificate/qr/labels.
 app.route("/v1", exportCsvRoutes);
 app.route("/v1", exportPdfRoutes);
 app.route("/v1", exportSpecialRoutes);

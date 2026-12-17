@@ -1,5 +1,5 @@
 /**
- * B2-2 — 32 halaman code-based: incidents (7) + corrective-actions (10) +
+ * B2-2 — 26 halaman code-based: incidents (7) + corrective-actions (4) +
  * hazard-assessments (15) (SA-HSE-0012 §6/§7.2). SA-HSE-0011 §6: URL identik,
  * UI/UX mengikuti source Next lama (judulEnglish dari `en.json`, struktur card,
  * class name, sub-nav) — HANYA pengambilan data yang berubah RSC → fetch
@@ -572,34 +572,6 @@ function ModulePage({ title, description, nav, back }: { title: string; descript
   );
 }
 
-/* --------------------------- report pages --------------------------------- */
-type ReportSpec = { title: string; basePath: string; entity: string; groupBy: string; nav: { label: string; href: string }[] };
-
-function DomainReportPage({ spec }: { spec: ReportSpec }) {
-  const { rows, loading } = useList(spec.entity);
-  const groups = new Map<string, number>();
-  for (const row of rows) {
-    const key = str(row[spec.groupBy], "Tidak diketahui");
-    groups.set(key, (groups.get(key) ?? 0) + 1);
-  }
-  return (
-    <div className="space-y-5">
-      <PageHead title={spec.title} actions={<Link to={spec.basePath as never} className="btn">Kembali</Link>} />
-      <SubNav items={spec.nav} />
-      <ListExport basePath={spec.basePath} />
-      <section className="card">
-        {loading ? <Notice>Memuat…</Notice> : groups.size === 0 ? <Notice>Tidak ada data.</Notice> : (
-          <DataTable columns={[{ key: "groupBy", label: fieldLabelId(spec.groupBy) }, { key: "count", label: "Jumlah" }]}>
-            {[...groups.entries()].map(([key, count]) => (
-              <tr key={key}><td>{key}</td><td>{count}</td></tr>
-            ))}
-          </DataTable>
-        )}
-      </section>
-    </div>
-  );
-}
-
 /* ----------------------------- signature pages ---------------------------- */
 type PickerOption = { value: string; label: string; hint?: string };
 
@@ -921,12 +893,6 @@ export function IncidentDetailPage() {
 }
 
 /* ============================ CORRECTIVE ACTIONS ========================== */
-const CA_NAV = [
-  { label: "Tindakan korektif", href: "/corrective-actions" },
-  { label: "Laporan", href: "/corrective-actions/reports/aging" },
-  { label: "Alur", href: "/corrective-actions/flows" },
-  { label: "Kelola", href: "/corrective-actions/manage" },
-];
 const CA_STATUSES = ["all", "open", "in_progress", "pending_verification", "closed", "cancelled"] as const;
 
 export function CorrectiveActionsPage() {
@@ -993,24 +959,6 @@ export function CorrectiveActionPrintPage() {
 
 export function CorrectiveActionNewPage() {
   return <NewRedirect to="/corrective-actions" />;
-}
-export function CorrectiveActionFlowsPage() {
-  return <ModulePage title="Otomasi tindakan korektif" description="Alur otomasi tindakan korektif. Konfigurasi alur dikelola di modul admin." back="/corrective-actions" nav={CA_NAV} />;
-}
-export function CorrectiveActionManagePage() {
-  return <ModulePage title="Administrasi tindakan korektif" description="Pengelolaan modul tindakan korektif tersedia di halaman admin Nathara HSE." back="/corrective-actions" nav={CA_NAV} />;
-}
-export function CorrectiveAgingReportPage() {
-  return <DomainReportPage spec={{ title: "Laporan umur", basePath: "/corrective-actions", entity: "corrective-actions", groupBy: "status", nav: CA_NAV }} />;
-}
-export function CorrectiveByAssigneeReportPage() {
-  return <DomainReportPage spec={{ title: "Per penanggung jawab", basePath: "/corrective-actions", entity: "corrective-actions", groupBy: "ownerTenantUserId", nav: CA_NAV }} />;
-}
-export function CorrectiveBySourceReportPage() {
-  return <DomainReportPage spec={{ title: "Per sumber", basePath: "/corrective-actions", entity: "corrective-actions", groupBy: "source", nav: CA_NAV }} />;
-}
-export function CorrectiveOverdueReportPage() {
-  return <DomainReportPage spec={{ title: "Terlambat", basePath: "/corrective-actions", entity: "corrective-actions", groupBy: "dueOn", nav: CA_NAV }} />;
 }
 
 /* ============================ HAZARD ASSESSMENTS ========================== */

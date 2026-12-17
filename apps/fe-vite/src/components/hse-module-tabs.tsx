@@ -23,7 +23,7 @@ const canonical = (value: string): string =>
 /**
  * SATU pemenang, dua prioritas:
  *  1. exact match — menang walau ada item lain yang merupakan awalannya
- *     (`/documents/categories` TIDAK boleh mengaktifkan `/documents`).
+ *     (`/inspections/records` TIDAK boleh mengaktifkan `/inspections`).
  *  2. tanpa exact → awalan TERPANJANG (`path === href || path.startsWith(href + "/")`).
  * Item dengan awalan lebih pendek sengaja tidak dikembalikan; pemakai
  * (`activeHref === item.href`) dengan demikian hanya menandai satu tab.

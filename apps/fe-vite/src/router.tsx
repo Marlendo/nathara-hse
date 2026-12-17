@@ -37,18 +37,12 @@ import {
 import { WorkspacePage } from "./components/workspace";
 // SA-HSE-0029 — admin Organisasi + Karyawan (A1 di bawah `appLayout`).
 import { EmployeesPage, OrganizationPage } from "./components/admin-org";
-// B2-2 — 32 halaman incidents + corrective-actions + hazard-assessments.
+// B2-2 — 26 halaman incidents + corrective-actions + hazard-assessments.
 import {
   CorrectiveActionDetailPage,
-  CorrectiveActionFlowsPage,
-  CorrectiveActionManagePage,
   CorrectiveActionNewPage,
   CorrectiveActionPrintPage,
   CorrectiveActionsPage,
-  CorrectiveAgingReportPage,
-  CorrectiveByAssigneeReportPage,
-  CorrectiveBySourceReportPage,
-  CorrectiveOverdueReportPage,
   HazardAssessmentDetailPage,
   HazardAssessmentFlowsPage,
   HazardAssessmentHazardSetsPage,
@@ -67,41 +61,22 @@ import {
   IncidentDetailPage,
   IncidentsPage,
 } from "./components/batch2-b22";
-// B2-3 — 49 halaman inspections + equipment + locations (URL identik).
+// B2-3 — 30 halaman inspections + equipment + locations (URL identik).
 import {
   EquipmentAssetsFlowsPage,
-  EquipmentCategoriesPage,
   EquipmentCustomFieldsPage,
   EquipmentDetailPage,
   EquipmentFlowsPage,
-  EquipmentInspectionDetailPage,
-  EquipmentInspectionFlowsPage,
-  EquipmentInspectionNewPage,
   EquipmentInspectionTypeDetailPage,
   EquipmentInspectionTypesPage,
-  EquipmentInspectionsPage,
   EquipmentLabelDesignPage,
   EquipmentMaintenanceInspectionStatusPage,
   EquipmentMaintenancePage,
   EquipmentMaintenanceSettingsPage,
-  EquipmentManagePage,
-  EquipmentMapPage,
   EquipmentNewPage,
   EquipmentPage,
   EquipmentQrPageRoute,
   EquipmentScanPageRoute,
-  EquipmentStationPage,
-  EquipmentStationSettingsPage,
-  EquipmentTypesPage,
-  EquipmentVehicleLogDetailPage,
-  EquipmentVehicleLogFlowsPage,
-  EquipmentVehicleLogNewPage,
-  EquipmentVehicleLogPage,
-  EquipmentVehicleLogSettingsPage,
-  EquipmentVehicleLogSummaryPage,
-  EquipmentWorkOrderDetailPage,
-  EquipmentWorkOrderNewPage,
-  EquipmentWorkOrdersPage,
   InspectionBankDetailPage,
   InspectionBanksPage,
   InspectionFlowsPage,
@@ -165,24 +140,15 @@ import {
   PpeTypeDetailPage,
   PpeTypeNewPage,
 } from "./components/batch2-b24";
-// B2-5 — 42 halaman documents (16) + compliance (8) + journals (6) + reports (12).
+// B2-5 — 33 halaman documents (7) + compliance (8) + journals (6) + reports (12).
 import {
   DocumentsPage,
-  DocumentManagePage,
   DocumentDetailPage,
   DocumentEditorPage,
   DocumentReadPage,
   DocumentSignOffPage,
   DocumentVersionChangesPage,
-  DocumentBooksPage,
-  DocumentBookDetailPage,
-  DocumentCategoriesPage,
-  DocumentFlowsPage,
-  DocumentManagementReviewsPage,
-  DocumentManagementReviewDetailPage,
-  DocumentManagementReviewFlowsPage,
   DocumentSignOffSessionPage,
-  DocumentTypesPage,
   CompliancePage,
   ComplianceObligationsPage,
   ComplianceAgingPage,
@@ -425,17 +391,11 @@ const employeesRoute = createRoute({
 const incidentsRoute = createRoute({ getParentRoute: () => appLayout, path: "/incidents", component: IncidentsPage });
 const incidentDetailRoute = createRoute({ getParentRoute: () => appLayout, path: "/incidents/$id", component: IncidentDetailPage });
 
-/* ---------------- B2-2 — corrective-actions (10 rute) ---------------- */
+/* ---------------- B2-2 — corrective-actions (4 rute) ---------------- */
 const correctiveActionsRoute = createRoute({ getParentRoute: () => appLayout, path: "/corrective-actions", component: CorrectiveActionsPage });
 const correctiveActionDetailRoute = createRoute({ getParentRoute: () => appLayout, path: "/corrective-actions/$id", component: CorrectiveActionDetailPage });
 const correctiveActionPrintRoute = createRoute({ getParentRoute: () => appLayout, path: "/corrective-actions/$id/print", component: CorrectiveActionPrintPage });
 const correctiveActionNewRoute = createRoute({ getParentRoute: () => appLayout, path: "/corrective-actions/new", component: CorrectiveActionNewPage });
-const correctiveActionFlowsRoute = createRoute({ getParentRoute: () => appLayout, path: "/corrective-actions/flows", component: CorrectiveActionFlowsPage });
-const correctiveActionManageRoute = createRoute({ getParentRoute: () => appLayout, path: "/corrective-actions/manage", component: CorrectiveActionManagePage });
-const correctiveAgingReportRoute = createRoute({ getParentRoute: () => appLayout, path: "/corrective-actions/reports/aging", component: CorrectiveAgingReportPage });
-const correctiveByAssigneeReportRoute = createRoute({ getParentRoute: () => appLayout, path: "/corrective-actions/reports/by-assignee", component: CorrectiveByAssigneeReportPage });
-const correctiveBySourceReportRoute = createRoute({ getParentRoute: () => appLayout, path: "/corrective-actions/reports/by-source", component: CorrectiveBySourceReportPage });
-const correctiveOverdueReportRoute = createRoute({ getParentRoute: () => appLayout, path: "/corrective-actions/reports/overdue", component: CorrectiveOverdueReportPage });
 
 /* ---------------- B2-2 — hazard-assessments (15 rute) ---------------- */
 const hazardAssessmentsRoute = createRoute({ getParentRoute: () => appLayout, path: "/hazard-assessments", component: HazardAssessmentsPage });
@@ -466,40 +426,21 @@ const inspectionBankDetailRoute = createRoute({ getParentRoute: () => appLayout,
 const inspectionFlowsRoute = createRoute({ getParentRoute: () => appLayout, path: "/inspections/flows", component: InspectionFlowsPage });
 const inspectionManageRoute = createRoute({ getParentRoute: () => appLayout, path: "/inspections/manage", component: InspectionManagePage });
 
-/* ---------------- B2-3 — equipment (33 rute, URL identik) ------------------ */
+/* ---------------- B2-3 — equipment (14 rute, URL identik) ------------------ */
 const equipmentRoute = createRoute({ getParentRoute: () => appLayout, path: "/equipment", component: EquipmentPage });
 const equipmentNewRoute = createRoute({ getParentRoute: () => appLayout, path: "/equipment/new", component: EquipmentNewPage });
 const equipmentDetailRoute = createRoute({ getParentRoute: () => appLayout, path: "/equipment/$id", component: EquipmentDetailPage });
 const equipmentQrRoute = createRoute({ getParentRoute: () => appLayout, path: "/equipment/$id/qr", component: EquipmentQrPageRoute });
 const equipmentLabelDesignRoute = createRoute({ getParentRoute: () => appLayout, path: "/equipment/labels/design", component: EquipmentLabelDesignPage });
 const equipmentScanRoute = createRoute({ getParentRoute: () => appLayout, path: "/equipment/scan/$qrToken", component: EquipmentScanPageRoute });
-const equipmentTypesRoute = createRoute({ getParentRoute: () => appLayout, path: "/equipment/types", component: EquipmentTypesPage });
-const equipmentCategoriesRoute = createRoute({ getParentRoute: () => appLayout, path: "/equipment/categories", component: EquipmentCategoriesPage });
 const equipmentCustomFieldsRoute = createRoute({ getParentRoute: () => appLayout, path: "/equipment/custom-fields", component: EquipmentCustomFieldsPage });
 const equipmentFlowsRoute = createRoute({ getParentRoute: () => appLayout, path: "/equipment/flows", component: EquipmentFlowsPage });
-const equipmentManageRoute = createRoute({ getParentRoute: () => appLayout, path: "/equipment/manage", component: EquipmentManagePage });
-const equipmentMapRoute = createRoute({ getParentRoute: () => appLayout, path: "/equipment/map", component: EquipmentMapPage });
-const equipmentStationRoute = createRoute({ getParentRoute: () => appLayout, path: "/equipment/station", component: EquipmentStationPage });
-const equipmentStationSettingsRoute = createRoute({ getParentRoute: () => appLayout, path: "/equipment/station/settings", component: EquipmentStationSettingsPage });
 const equipmentInspectionTypesRoute = createRoute({ getParentRoute: () => appLayout, path: "/equipment/inspection-types", component: EquipmentInspectionTypesPage });
 const equipmentInspectionTypeDetailRoute = createRoute({ getParentRoute: () => appLayout, path: "/equipment/inspection-types/$id", component: EquipmentInspectionTypeDetailPage });
-const equipmentInspectionsRoute = createRoute({ getParentRoute: () => appLayout, path: "/equipment/inspections", component: EquipmentInspectionsPage });
-const equipmentInspectionNewRoute = createRoute({ getParentRoute: () => appLayout, path: "/equipment/inspections/new", component: EquipmentInspectionNewPage });
-const equipmentInspectionDetailRoute = createRoute({ getParentRoute: () => appLayout, path: "/equipment/inspections/$id", component: EquipmentInspectionDetailPage });
-const equipmentInspectionFlowsRoute = createRoute({ getParentRoute: () => appLayout, path: "/equipment/inspections/flows", component: EquipmentInspectionFlowsPage });
 const equipmentMaintenanceRoute = createRoute({ getParentRoute: () => appLayout, path: "/equipment/maintenance", component: EquipmentMaintenancePage });
 const equipmentMaintenanceInspectionStatusRoute = createRoute({ getParentRoute: () => appLayout, path: "/equipment/maintenance/inspection-status", component: EquipmentMaintenanceInspectionStatusPage });
 const equipmentMaintenanceSettingsRoute = createRoute({ getParentRoute: () => appLayout, path: "/equipment/maintenance/settings", component: EquipmentMaintenanceSettingsPage });
 const equipmentAssetsFlowsRoute = createRoute({ getParentRoute: () => appLayout, path: "/equipment/assets/flows", component: EquipmentAssetsFlowsPage });
-const equipmentVehicleLogRoute = createRoute({ getParentRoute: () => appLayout, path: "/equipment/vehicle-log", component: EquipmentVehicleLogPage });
-const equipmentVehicleLogNewRoute = createRoute({ getParentRoute: () => appLayout, path: "/equipment/vehicle-log/new", component: EquipmentVehicleLogNewPage });
-const equipmentVehicleLogDetailRoute = createRoute({ getParentRoute: () => appLayout, path: "/equipment/vehicle-log/$id", component: EquipmentVehicleLogDetailPage });
-const equipmentVehicleLogFlowsRoute = createRoute({ getParentRoute: () => appLayout, path: "/equipment/vehicle-log/flows", component: EquipmentVehicleLogFlowsPage });
-const equipmentVehicleLogSettingsRoute = createRoute({ getParentRoute: () => appLayout, path: "/equipment/vehicle-log/settings", component: EquipmentVehicleLogSettingsPage });
-const equipmentVehicleLogSummaryRoute = createRoute({ getParentRoute: () => appLayout, path: "/equipment/vehicle-log/summary", component: EquipmentVehicleLogSummaryPage });
-const equipmentWorkOrdersRoute = createRoute({ getParentRoute: () => appLayout, path: "/equipment/work-orders", component: EquipmentWorkOrdersPage });
-const equipmentWorkOrderNewRoute = createRoute({ getParentRoute: () => appLayout, path: "/equipment/work-orders/new", component: EquipmentWorkOrderNewPage });
-const equipmentWorkOrderDetailRoute = createRoute({ getParentRoute: () => appLayout, path: "/equipment/work-orders/$id", component: EquipmentWorkOrderDetailPage });
 
 /* ---------------- B2-3 — locations (6 rute, URL identik) ------------------- */
 const locationsRoute = createRoute({ getParentRoute: () => appLayout, path: "/locations", component: LocationsPage });
@@ -556,23 +497,14 @@ const ppeTypesRoute = createRoute({ getParentRoute: () => appLayout, path: "/ppe
 const ppeTypeDetailRoute = createRoute({ getParentRoute: () => appLayout, path: "/ppe/types/$id", component: PpeTypeDetailPage });
 const ppeTypeNewRoute = createRoute({ getParentRoute: () => appLayout, path: "/ppe/types/new", component: PpeTypeNewPage });
 
-/* ---------------- B2-5 — documents (16 rute, URL identik) ----------------- */
+/* ---------------- B2-5 — documents (7 rute, URL identik) ----------------- */
 const documentsRoute = createRoute({ getParentRoute: () => appLayout, path: "/documents", component: DocumentsPage });
 const documentDetailRoute = createRoute({ getParentRoute: () => appLayout, path: "/documents/$id", component: DocumentDetailPage });
 const documentEditorRoute = createRoute({ getParentRoute: () => appLayout, path: "/documents/$id/editor", component: DocumentEditorPage });
 const documentReadRoute = createRoute({ getParentRoute: () => appLayout, path: "/documents/$id/read", component: DocumentReadPage });
 const documentSignOffRoute = createRoute({ getParentRoute: () => appLayout, path: "/documents/$id/sign-off", component: DocumentSignOffPage });
 const documentVersionChangesRoute = createRoute({ getParentRoute: () => appLayout, path: "/documents/$id/versions/$versionId/changes", component: DocumentVersionChangesPage });
-const documentBooksRoute = createRoute({ getParentRoute: () => appLayout, path: "/documents/books", component: DocumentBooksPage });
-const documentBookDetailRoute = createRoute({ getParentRoute: () => appLayout, path: "/documents/books/$id", component: DocumentBookDetailPage });
-const documentCategoriesRoute = createRoute({ getParentRoute: () => appLayout, path: "/documents/categories", component: DocumentCategoriesPage });
-const documentFlowsRoute = createRoute({ getParentRoute: () => appLayout, path: "/documents/flows", component: DocumentFlowsPage });
-const documentManageRoute = createRoute({ getParentRoute: () => appLayout, path: "/documents/manage", component: DocumentManagePage });
-const documentManagementReviewsRoute = createRoute({ getParentRoute: () => appLayout, path: "/documents/management-reviews", component: DocumentManagementReviewsPage });
-const documentManagementReviewFlowsRoute = createRoute({ getParentRoute: () => appLayout, path: "/documents/management-reviews/flows", component: DocumentManagementReviewFlowsPage });
-const documentManagementReviewDetailRoute = createRoute({ getParentRoute: () => appLayout, path: "/documents/management-reviews/$id", component: DocumentManagementReviewDetailPage });
 const documentSignOffSessionRoute = createRoute({ getParentRoute: () => appLayout, path: "/documents/sign-off-sessions/$sessionId", component: DocumentSignOffSessionPage });
-const documentTypesRoute = createRoute({ getParentRoute: () => appLayout, path: "/documents/types", component: DocumentTypesPage });
 
 /* ---------------- B2-5 — compliance (8 rute, URL identik) ----------------- */
 const complianceRoute = createRoute({ getParentRoute: () => appLayout, path: "/compliance", component: CompliancePage });
@@ -688,17 +620,11 @@ const routeTree = rootRoute.addChildren([
     // B2-2 — incidents (2)
     incidentsRoute,
     incidentDetailRoute,
-    // B2-2 — corrective-actions (10)
+    // B2-2 — corrective-actions (4)
     correctiveActionsRoute,
     correctiveActionDetailRoute,
     correctiveActionPrintRoute,
     correctiveActionNewRoute,
-    correctiveActionFlowsRoute,
-    correctiveActionManageRoute,
-    correctiveAgingReportRoute,
-    correctiveByAssigneeReportRoute,
-    correctiveBySourceReportRoute,
-    correctiveOverdueReportRoute,
     // B2-2 — hazard-assessments (15)
     hazardAssessmentsRoute,
     hazardAssessmentDetailRoute,
@@ -726,40 +652,21 @@ const routeTree = rootRoute.addChildren([
     inspectionBankDetailRoute,
     inspectionFlowsRoute,
     inspectionManageRoute,
-    // B2-3 — equipment (33)
+    // B2-3 — equipment (14)
     equipmentRoute,
     equipmentNewRoute,
     equipmentDetailRoute,
     equipmentQrRoute,
     equipmentLabelDesignRoute,
     equipmentScanRoute,
-    equipmentTypesRoute,
-    equipmentCategoriesRoute,
     equipmentCustomFieldsRoute,
     equipmentFlowsRoute,
-    equipmentManageRoute,
-    equipmentMapRoute,
-    equipmentStationRoute,
-    equipmentStationSettingsRoute,
     equipmentInspectionTypesRoute,
     equipmentInspectionTypeDetailRoute,
-    equipmentInspectionsRoute,
-    equipmentInspectionNewRoute,
-    equipmentInspectionDetailRoute,
-    equipmentInspectionFlowsRoute,
     equipmentMaintenanceRoute,
     equipmentMaintenanceInspectionStatusRoute,
     equipmentMaintenanceSettingsRoute,
     equipmentAssetsFlowsRoute,
-    equipmentVehicleLogRoute,
-    equipmentVehicleLogNewRoute,
-    equipmentVehicleLogDetailRoute,
-    equipmentVehicleLogFlowsRoute,
-    equipmentVehicleLogSettingsRoute,
-    equipmentVehicleLogSummaryRoute,
-    equipmentWorkOrdersRoute,
-    equipmentWorkOrderNewRoute,
-    equipmentWorkOrderDetailRoute,
     // B2-3 — locations (6)
     locationsRoute,
     locationDetailRoute,
@@ -808,23 +715,14 @@ const routeTree = rootRoute.addChildren([
     ppeTypesRoute,
     ppeTypeDetailRoute,
     ppeTypeNewRoute,
-    // B2-5 — documents (16)
+    // B2-5 — documents (7)
     documentsRoute,
     documentDetailRoute,
     documentEditorRoute,
     documentReadRoute,
     documentSignOffRoute,
     documentVersionChangesRoute,
-    documentBooksRoute,
-    documentBookDetailRoute,
-    documentCategoriesRoute,
-    documentFlowsRoute,
-    documentManageRoute,
-    documentManagementReviewsRoute,
-    documentManagementReviewFlowsRoute,
-    documentManagementReviewDetailRoute,
     documentSignOffSessionRoute,
-    documentTypesRoute,
     // B2-5 — compliance (8)
     complianceRoute,
     complianceAgingRoute,

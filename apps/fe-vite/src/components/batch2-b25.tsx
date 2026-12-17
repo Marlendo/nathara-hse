@@ -1,5 +1,5 @@
 /**
- * B2-5 — 42 halaman code-based: documents (16) + compliance (8) + journals (6)
+ * B2-5 — 33 halaman code-based: documents (7) + compliance (8) + journals (6)
  * + reports (12) (SA-HSE-0012 §6/§7.2). URL identik dengan page Next lama
  * (`[x]` → `$x`, group `(app)` → pathless layout + <Outlet/>).
  *
@@ -400,15 +400,6 @@ function DownloadLinks({ id, versionId }: { id: string; versionId?: string }) {
 }
 
 /* ================================= DOCUMENTS ============================== */
-const DOC_NAV = [
-  { label: "Dokumen", href: "/documents" },
-  { label: "Buku", href: "/documents/books" },
-  { label: "Kategori", href: "/documents/categories" },
-  { label: "Jenis", href: "/documents/types" },
-  { label: "Tinjauan manajemen", href: "/documents/management-reviews" },
-  { label: "Alur", href: "/documents/flows" },
-  { label: "Kelola", href: "/documents/manage" },
-];
 const DOC_STATUSES = ["all", "draft", "under_review", "published", "archived"] as const;
 const DOC_COLUMNS: Column[] = [
   { key: "title", label: "Judul", link: true },
@@ -417,15 +408,14 @@ const DOC_COLUMNS: Column[] = [
   { key: "nextReviewOn", label: "Tinjauan berikutnya" },
 ];
 
-function docListSpec(basePath = "/documents", title = "Dokumen", withNav = true): ListSpec {
+function docListSpec(): ListSpec {
   return {
-    title,
+    title: "Dokumen",
     description: "Dokumen terkendali Nathara HSE — siklus hidup draft, tinjau, terbit, arsip.",
     entity: "documents",
-    basePath,
+    basePath: "/documents",
     statuses: DOC_STATUSES,
     columns: DOC_COLUMNS,
-    ...(withNav ? { nav: DOC_NAV } : {}),
     createLabel: "Dokumen baru",
     createFields: [
       { name: "title", label: "Judul", required: true },
@@ -437,8 +427,7 @@ function docListSpec(basePath = "/documents", title = "Dokumen", withNav = true)
 }
 
 // Tanpa sub-nav: halaman dokumen langsung judul + aksi + filter + tabel.
-export function DocumentsPage() { return <DomainListPage spec={docListSpec("/documents", "Dokumen", false)} />; }
-export function DocumentManagePage() { return <DomainListPage spec={docListSpec("/documents/manage", "Administrasi dokumen")} />; }
+export function DocumentsPage() { return <DomainListPage spec={docListSpec()} />; }
 
 export function DocumentDetailPage() {
   const params = useParams({ strict: false }) as { id?: string };
@@ -455,39 +444,26 @@ export function DocumentDetailPage() {
 }
 export function DocumentEditorPage() {
   const params = useParams({ strict: false }) as { id?: string };
-  return <ModulePage title="Editor dokumen" description="Editor Collabora/WOPI memakai kredensial yang dibuat BE (server-side); master tetap dapat diunduh lewat BE." back={`/documents/${params.id ?? ""}`} nav={DOC_NAV} extra={<section className="card space-y-3"><a className="btn" href={`/wopi/files/${params.id ?? ""}`}>Buka editor</a><DownloadLinks id={params.id ?? ""} /></section>} />;
+  return <ModulePage title="Editor dokumen" description="Editor Collabora/WOPI memakai kredensial yang dibuat BE (server-side); master tetap dapat diunduh lewat BE." back={`/documents/${params.id ?? ""}`} extra={<section className="card space-y-3"><a className="btn" href={`/wopi/files/${params.id ?? ""}`}>Buka editor</a><DownloadLinks id={params.id ?? ""} /></section>} />;
 }
 export function DocumentReadPage() {
   const params = useParams({ strict: false }) as { id?: string };
   const search = useSearch({ strict: false }) as Record<string, unknown>;
   const versionId = search.versionId ? String(search.versionId) : undefined;
-  return <ModulePage title="Baca dokumen" description="Tampilan pembaca memakai attachment versi publish dari R2 via BE." back={`/documents/${params.id ?? ""}`} nav={DOC_NAV} extra={<DownloadLinks id={params.id ?? ""} versionId={versionId} />} />;
+  return <ModulePage title="Baca dokumen" description="Tampilan pembaca memakai attachment versi publish dari R2 via BE." back={`/documents/${params.id ?? ""}`} extra={<DownloadLinks id={params.id ?? ""} versionId={versionId} />} />;
 }
 export function DocumentSignOffPage() {
   return <DomainDetailPage entity="documents" basePath="/documents" title="Persetujuan" fields={["title", "key", "status", "headerApprovedBy", "headerVersionLabel"]} workflow={{ field: "status", statuses: DOC_STATUSES.filter((s) => s !== "all") }} />;
 }
 export function DocumentVersionChangesPage() {
   const params = useParams({ strict: false }) as { id?: string; versionId?: string };
-  return <ModulePage title="Perubahan versi" description={`Perbandingan perubahan versi ${str(params.versionId)} dari dokumen ${str(params.id)} — ringkasan teks menyusul pada modul ekspor.`} back={`/documents/${params.id ?? ""}`} nav={DOC_NAV} extra={<DownloadLinks id={params.id ?? ""} versionId={params.versionId} />} />;
+  return <ModulePage title="Perubahan versi" description={`Perbandingan perubahan versi ${str(params.versionId)} dari dokumen ${str(params.id)} — ringkasan teks menyusul pada modul ekspor.`} back={`/documents/${params.id ?? ""}`} extra={<DownloadLinks id={params.id ?? ""} versionId={params.versionId} />} />;
 }
-export function DocumentBooksPage() { return <DomainListPage spec={{ title: "Buku dokumen", entity: "document-books", basePath: "/documents/books", columns: [{ key: "title", label: "Judul", link: true }, { key: "status", label: "Status" }], nav: DOC_NAV }} />; }
-export function DocumentBookDetailPage() {
-  const params = useParams({ strict: false }) as { id?: string };
-  return <ModulePage title="Buku dokumen" description={`Buku dokumen ${str(params.id)} — cetak PDF menyusul pada modul ekspor (B2-6).`} back="/documents/books" nav={DOC_NAV} />;
-}
-export function DocumentCategoriesPage() { return <DomainListPage spec={{ title: "Kategori dokumen", entity: "document-categories", basePath: "/documents/categories", columns: [{ key: "name", label: "Nama", link: true }, { key: "description", label: "Deskripsi" }], nav: DOC_NAV }} />; }
-export function DocumentFlowsPage() { return <ModulePage title="Alur dokumen" description="Alur otomasi dokumen. Konfigurasi alur dikelola di modul admin." back="/documents" nav={DOC_NAV} />; }
-export function DocumentManagementReviewsPage() { return <DomainListPage spec={{ title: "Tinjauan manajemen", entity: "documents", basePath: "/documents/management-reviews", columns: DOC_COLUMNS, nav: DOC_NAV }} />; }
-export function DocumentManagementReviewDetailPage() {
-  const params = useParams({ strict: false }) as { id?: string };
-  return <ModulePage title="Tinjauan manajemen" description={`Detail tinjauan manajemen ${str(params.id)}. Cetak PDF menyusul pada modul ekspor (B2-6).`} back="/documents/management-reviews" nav={DOC_NAV} />;
-}
-export function DocumentManagementReviewFlowsPage() { return <ModulePage title="Alur tinjauan manajemen" description="Alur otomasi tinjauan manajemen. Konfigurasi alur dikelola di modul admin." back="/documents/management-reviews" nav={DOC_NAV} />; }
+// Sesi persetujuan dipertahankan: yatim di luar scope (tidak pernah ada di nav dokumen).
 export function DocumentSignOffSessionPage() {
   const params = useParams({ strict: false }) as { sessionId?: string };
-  return <ModulePage title="Sesi persetujuan" description={`Sesi tanda tangan ${str(params.sessionId)} — bukti tanda tangan dibaca dari dokumen terkait.`} back="/documents" nav={DOC_NAV} />;
+  return <ModulePage title="Sesi persetujuan" description={`Sesi tanda tangan ${str(params.sessionId)} — bukti tanda tangan dibaca dari dokumen terkait.`} back="/documents" />;
 }
-export function DocumentTypesPage() { return <DomainListPage spec={{ title: "Jenis dokumen", entity: "document-types", basePath: "/documents/types", columns: [{ key: "name", label: "Nama", link: true }, { key: "key", label: "Kunci" }], nav: DOC_NAV }} />; }
 
 /* =============================== COMPLIANCE =============================== */
 const COMP_NAV = [

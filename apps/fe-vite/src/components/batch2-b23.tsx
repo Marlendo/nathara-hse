@@ -1,5 +1,5 @@
 /**
- * B2-3 — 49 halaman code-based: inspections (10) + equipment (33) +
+ * B2-3 — 30 halaman code-based: inspections (10) + equipment (14) +
  * locations (6) (SA-HSE-0012 §6/§7.2). URL identik dengan page Next lama
  * (`[x]` → `$x`, group `(app)` → pathless layout + <Outlet/>).
  *
@@ -549,29 +549,11 @@ export function EquipmentLabelDesignPage() {
 
 export function EquipmentScanPageRoute() { return <EquipmentScanPage />; }
 
-export function EquipmentTypesPage() {
-  return <ModulePage title="Jenis peralatan" description="Jenis peralatan yang dipakai saat pendataan aset." back="/equipment" nav={EQUIPMENT_NAV} />;
-}
-export function EquipmentCategoriesPage() {
-  return <ModulePage title="Kategori peralatan" description="Kategori peralatan untuk pengelompokan aset." back="/equipment" nav={EQUIPMENT_NAV} />;
-}
 export function EquipmentCustomFieldsPage() {
   return <ModulePage title="Field kustom" description="Field tambahan untuk data peralatan. Konfigurasi dikelola di modul admin." back="/equipment" nav={EQUIPMENT_NAV} />;
 }
 export function EquipmentFlowsPage() {
   return <ModulePage title="Otomasi peralatan" description="Alur otomasi peralatan. Konfigurasi alur dikelola di modul admin." back="/equipment" nav={EQUIPMENT_NAV} />;
-}
-export function EquipmentManagePage() {
-  return <ModulePage title="Administrasi peralatan" description="Pengelolaan modul peralatan tersedia di halaman admin Nathara HSE." back="/equipment" nav={EQUIPMENT_NAV} />;
-}
-export function EquipmentMapPage() {
-  return <ModulePage title="Peta peralatan" description="Peta sebaran peralatan berdasarkan lokasi saat ini." back="/equipment" nav={EQUIPMENT_NAV} />;
-}
-export function EquipmentStationPage() {
-  return <ModulePage title="Stasiun peralatan" description="Stasiun masuk/keluar peralatan." back="/equipment" nav={EQUIPMENT_NAV} />;
-}
-export function EquipmentStationSettingsPage() {
-  return <ModulePage title="Pengaturan stasiun" description="Pengaturan mode pindai stasiun peralatan." back="/equipment/station" nav={EQUIPMENT_NAV} />;
 }
 export function EquipmentInspectionTypesPage() {
   return <ModulePage title="Jenis inspeksi peralatan" description="Templat inspeksi pra-pakai dan berkala peralatan." back="/equipment" nav={EQUIPMENT_NAV} />;
@@ -579,29 +561,6 @@ export function EquipmentInspectionTypesPage() {
 export function EquipmentInspectionTypeDetailPage() {
   const params = useParams({ strict: false }) as { id?: string };
   return <ModulePage title="Jenis inspeksi peralatan" description={`Detail templat inspeksi ${str(params.id)}.`} back="/equipment/inspection-types" nav={EQUIPMENT_NAV} />;
-}
-export function EquipmentInspectionsPage() {
-  return <DomainListPage spec={{
-    title: "Inspeksi peralatan",
-    entity: "inspections",
-    basePath: "/equipment/inspections",
-    statuses: INSPECTION_STATUSES,
-    columns: INSPECTION_COLUMNS,
-    nav: EQUIPMENT_NAV,
-  }} />;
-}
-export function EquipmentInspectionNewPage() {
-  return <NewRedirect to="/equipment/inspections" />;
-}
-export function EquipmentInspectionDetailPage() {
-  return <DomainDetailPage
-    entity="inspections" basePath="/equipment/inspections" title="Inspeksi peralatan"
-    fields={["reference", "typeId", "status", "occurredAt", "siteOrgUnitId", "locationOnSite", "notes", "closedAt"]}
-    workflow={{ field: "status", statuses: INSPECTION_STATUSES.filter((s) => s !== "all") }}
-  />;
-}
-export function EquipmentInspectionFlowsPage() {
-  return <ModulePage title="Otomasi inspeksi" description="Alur otomasi inspeksi peralatan. Konfigurasi alur dikelola di modul admin." back="/equipment/inspections" nav={EQUIPMENT_NAV} />;
 }
 export function EquipmentMaintenancePage() {
   return <ModulePage title="Pemeliharaan" description="Jadwal dan catatan pemeliharaan peralatan." back="/equipment" nav={EQUIPMENT_NAV} />;
@@ -615,36 +574,6 @@ export function EquipmentMaintenanceSettingsPage() {
 export function EquipmentAssetsFlowsPage() {
   return <ModulePage title="Otomasi aset" description="Alur otomasi aset. Konfigurasi alur dikelola di modul admin." back="/equipment" nav={EQUIPMENT_NAV} />;
 }
-export function EquipmentVehicleLogPage() {
-  return <ModulePage title="Catatan kendaraan" description="Catatan pemakaian kendaraan: km, jam, dan operator." back="/equipment" nav={EQUIPMENT_NAV} />;
-}
-export function EquipmentVehicleLogNewPage() {
-  return <NewRedirect to="/equipment/vehicle-log" />;
-}
-export function EquipmentVehicleLogDetailPage() {
-  const params = useParams({ strict: false }) as { id?: string };
-  return <ModulePage title="Entri catatan kendaraan" description={`Detail catatan kendaraan ${str(params.id)}.`} back="/equipment/vehicle-log" nav={EQUIPMENT_NAV} />;
-}
-export function EquipmentVehicleLogFlowsPage() {
-  return <ModulePage title="Otomasi catatan kendaraan" description="Alur otomasi catatan kendaraan. Konfigurasi alur dikelola di modul admin." back="/equipment/vehicle-log" nav={EQUIPMENT_NAV} />;
-}
-export function EquipmentVehicleLogSettingsPage() {
-  return <ModulePage title="Pengaturan catatan kendaraan" description="Pengaturan pencatatan kendaraan." back="/equipment/vehicle-log" nav={EQUIPMENT_NAV} />;
-}
-export function EquipmentVehicleLogSummaryPage() {
-  return <ModulePage title="Ringkasan catatan kendaraan" description="Rekap pemakaian kendaraan per periode." back="/equipment/vehicle-log" nav={EQUIPMENT_NAV} />;
-}
-export function EquipmentWorkOrdersPage() {
-  return <ModulePage title="Perintah kerja" description="Perintah kerja peralatan dan status penyelesaiannya." back="/equipment" nav={EQUIPMENT_NAV} />;
-}
-export function EquipmentWorkOrderNewPage() {
-  return <NewRedirect to="/equipment/work-orders" />;
-}
-export function EquipmentWorkOrderDetailPage() {
-  const params = useParams({ strict: false }) as { id?: string };
-  return <ModulePage title="Perintah kerja" description={`Detail perintah kerja ${str(params.id)}.`} back="/equipment/work-orders" nav={EQUIPMENT_NAV} />;
-}
-
 /* ================================ LOCATIONS =============================== */
 const LOCATION_NAV = [
   { label: "Lokasi", href: "/locations" },

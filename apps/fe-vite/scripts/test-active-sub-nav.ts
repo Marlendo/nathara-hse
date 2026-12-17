@@ -2,7 +2,7 @@
  * Regression test logika tab modul — TANPA dependency baru (Bun built-in).
  * Dijalankan: bun apps/fe-vite/scripts/test-active-sub-nav.ts
  *
- * Fokus: TEPAT SATU tab aktif. `/documents` adalah awalan `/documents/categories`,
+ * Fokus: TEPAT SATU tab aktif. `/inspections` adalah awalan `/inspections/records`,
  * jadi exact match harus menang dan tab induk TIDAK boleh ikut aktif.
  */
 import { activeSubNavHref } from "../src/components/hse-module-tabs";
@@ -15,12 +15,6 @@ const nav = (...entries: [string, string][]): Nav[] =>
 const MODULES: Record<string, Nav[]> = {
   documents: nav(
     ["Documents", "/documents"],
-    ["Books", "/documents/books"],
-    ["Categories", "/documents/categories"],
-    ["Types", "/documents/types"],
-    ["Management reviews", "/documents/management-reviews"],
-    ["Flows", "/documents/flows"],
-    ["Manage", "/documents/manage"],
   ),
   incidents: nav(
     ["Incidents", "/incidents"],
@@ -31,8 +25,6 @@ const MODULES: Record<string, Nav[]> = {
   ),
   "corrective-actions": nav(
     ["Corrective Actions", "/corrective-actions"],
-    ["Flows", "/corrective-actions/flows"],
-    ["Manage", "/corrective-actions/manage"],
   ),
   "hazard-assessments": nav(
     ["Hazard Assessments", "/hazard-assessments"],
@@ -121,15 +113,15 @@ const MODULES: Record<string, Nav[]> = {
 type Case = { name: string; path: string; items: Nav[]; expected: string | null };
 
 const cases: Case[] = [
-  { name: "documents/categories → hanya Categories", path: "/documents/categories", items: MODULES.documents!, expected: "/documents/categories" },
+  { name: "inspections/records → hanya Records", path: "/inspections/records", items: MODULES.inspections!, expected: "/inspections/records" },
   { name: "documents → Documents", path: "/documents", items: MODULES.documents!, expected: "/documents" },
   { name: "documents/ (trailing slash) → Documents", path: "/documents/", items: MODULES.documents!, expected: "/documents" },
   { name: "incidents/injury-types → hanya Injury types", path: "/incidents/injury-types", items: MODULES.incidents!, expected: "/incidents/injury-types" },
   { name: "equipment → hanya Peralatan", path: "/equipment", items: MODULES.equipment!, expected: "/equipment" },
   { name: "equipment/maintenance → hanya Pemeliharaan", path: "/equipment/maintenance", items: MODULES.equipment!, expected: "/equipment/maintenance" },
-  { name: "child route → induk terdekat", path: "/documents/categories/550e8400", items: MODULES.documents!, expected: "/documents/categories" },
+  { name: "child route → induk terdekat", path: "/inspections/records/550e8400", items: MODULES.inspections!, expected: "/inspections/records" },
   { name: "child route → induk terdekat (incidents)", path: "/incidents/injury-types/42", items: MODULES.incidents!, expected: "/incidents/injury-types" },
-  { name: "query/hash diabaikan", path: "/documents/categories?page=2#rows", items: MODULES.documents!, expected: "/documents/categories" },
+  { name: "query/hash diabaikan", path: "/inspections/records?page=2#rows", items: MODULES.inspections!, expected: "/inspections/records" },
   { name: "tanpa cocokan → nol tab aktif", path: "/dashboard", items: MODULES.documents!, expected: null },
 ];
 

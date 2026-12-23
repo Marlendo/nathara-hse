@@ -21,6 +21,7 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { apiFetch } from "../lib/api";
 import { fetchGeneralMe } from "../lib/auth";
 import {
+  actionLabel,
   ButtonGroup,
   DataTable,
   EmptyState,
@@ -919,7 +920,7 @@ export function OrganizationPage() {
               <span>Tambahkan saya sebagai anggota</span>
             </label>
             <button type="submit" className="btn" disabled={busy}>
-              {busy ? "Membuat…" : "Buat organisasi"}
+              {busy ? "Membuat…" : `${actionLabel("create")} organisasi`}
             </button>
           </form>
         </section>
@@ -1267,7 +1268,7 @@ export function OrganizationPage() {
                         className="btn hse-modal-btn-save"
                         disabled={busy}
                       >
-                        {busy ? "Menyimpan…" : "Simpan perubahan"}
+                        {busy ? "Menyimpan…" : actionLabel("saveChanges")}
                       </button>
                     </div>
                   </footer>

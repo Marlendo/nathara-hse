@@ -57,9 +57,13 @@ import {
   StatusBadge,
   StatusFilterSelect,
   ToastCard,
+  actionLabel,
   fieldLabelId,
   hiraStateLabel,
+  moduleLabel,
+  navLabel,
   statusLabelId,
+  termLabel,
   type DataTableColumn,
 } from "./ui/shared";
 
@@ -154,7 +158,7 @@ function DetailView({ fields, row }: { fields: readonly string[]; row: Row }) {
       {fields.map((field) => (
         <DetailField
           key={field}
-          label={field === "Dilaporkan oleh" ? field : fieldLabelId(field)}
+          label={field === "Dilaporkan oleh" ? termLabel("reportedBy") : fieldLabelId(field)}
           value={formatValue(field, row[field], row)}
         />
       ))}
@@ -245,9 +249,9 @@ function MineListCard({
   statusLabelOf?: (value: string) => string;
 }) {
   const columns: DataTableColumn[] = [
-    { key: "reference", label: "Referensi" },
-    { key: "title", label: "Judul" },
-    { key: "status", label: "Status" },
+    { key: "reference", label: fieldLabelId("reference") },
+    { key: "title", label: fieldLabelId("title") },
+    { key: "status", label: fieldLabelId("status") },
     { key: "date", label: dateLabel },
   ];
   return (
@@ -424,7 +428,7 @@ function IncidentSection({ notify, mapped }: { notify: Notify; mapped: boolean }
 
   async function cancelReport() {
     if (!detail) return;
-    if (!window.confirm("Batalkan laporan ini? Laporan yang sudah berstatus dilaporkan akan dihapus.")) {
+    if (!window.confirm(`Batalkan laporan ini? Laporan yang sudah berstatus ${statusLabelId("reported").toLowerCase()} akan dihapus.`)) {
       return;
     }
     setBusy(true);
@@ -442,7 +446,7 @@ function IncidentSection({ notify, mapped }: { notify: Notify; mapped: boolean }
   return (
     <div className="space-y-4">
       <MineListCard
-        title="Insiden saya"
+        title={`${moduleLabel("incidents")} saya`}
         options={INCIDENT_STATUS_OPTIONS}
         status={status}
         onStatusChange={(value) => { setStatus(value); setDetail(null); }}
@@ -453,11 +457,11 @@ function IncidentSection({ notify, mapped }: { notify: Notify; mapped: boolean }
         titleKey="title"
         statusKey="status"
         dateKey="occurredAt"
-        dateLabel="Terjadi"
-        openLabel="Lihat detail"
+        dateLabel={termLabel("occurredAt")}
+        openLabel={actionLabel("viewDetail")}
         onOpen={(id) => void openDetail(id)}
         mapped={mapped}
-        emptyText="Belum ada laporan. Klik “Lapor insiden” untuk melapor."
+        emptyText={`Belum ada laporan. Klik “${actionLabel("reportIncident")}” untuk melapor.`}
         actions={(
           <button
             ref={reportTriggerRef}
@@ -466,7 +470,7 @@ function IncidentSection({ notify, mapped }: { notify: Notify; mapped: boolean }
             disabled={!mapped}
             onClick={openReportModal}
           >
-            Lapor insiden
+            {actionLabel("reportIncident")}
           </button>
         )}
       />
@@ -477,50 +481,50 @@ function IncidentSection({ notify, mapped }: { notify: Notify; mapped: boolean }
           <section className="card space-y-3">
             <h2 className="text-lg font-semibold">Detail laporan {str(detail.reference)}</h2>
             {String(detail.status) === "closed" && detail.rootCause ? (
-              <p className="text-sm"><span className="font-medium">Penyebab akar: </span>{str(detail.rootCause)}</p>
+              <p className="text-sm"><span className="font-medium">{fieldLabelId("rootCause")}: </span>{str(detail.rootCause)}</p>
             ) : (
               <p className="muted text-sm">Hasil investigasi ditampilkan setelah laporan selesai.</p>
             )}
 
             {String(detail.status) === "reported" && (
               <div className="space-y-3 border-t pt-3">
-                <h3 className="font-semibold">Ubah laporan</h3>
-                <Field label="Judul *">
+                <h3 className="font-semibold">{`${actionLabel("edit")} laporan`}</h3>
+                <Field label={`${fieldLabelId("title")} *`}>
                   <input className={inputClass} value={editTitle} maxLength={240}
                     onChange={(e) => setEditTitle(e.target.value)} />
                 </Field>
-                <Field label="Jenis insiden">
+                <Field label={termLabel("incidentType")}>
                   <select className={inputClass} value={editType} onChange={(e) => setEditType(e.target.value)}>
                     {Object.entries(INCIDENT_TYPES).map(([value, label]) => (
                       <option key={value} value={value}>{label}</option>
                     ))}
                   </select>
                 </Field>
-                <Field label="Tingkat keparahan">
+                <Field label={fieldLabelId("severity")}>
                   <select className={inputClass} value={editSeverity} onChange={(e) => setEditSeverity(e.target.value)}>
                     {Object.entries(INCIDENT_SEVERITIES).map(([value, label]) => (
                       <option key={value} value={value}>{label}</option>
                     ))}
                   </select>
                 </Field>
-                <Field label="Waktu kejadian">
+                <Field label={fieldLabelId("occurredAt")}>
                   <input className={inputClass} type="datetime-local" value={editOccurredAt}
                     onChange={(e) => setEditOccurredAt(e.target.value)} />
                 </Field>
-                <Field label="Lokasi">
+                <Field label={fieldLabelId("location")}>
                   <input className={inputClass} value={editLocation} maxLength={500}
                     onChange={(e) => setEditLocation(e.target.value)} />
                 </Field>
-                <Field label="Deskripsi">
+                <Field label={fieldLabelId("description")}>
                   <textarea className={inputClass} rows={3} maxLength={5000} value={editDescription}
                     onChange={(e) => setEditDescription(e.target.value)} />
                 </Field>
                 <ButtonGroup>
                   <button type="button" className="btn" disabled={busy} onClick={() => void saveEdit()}>
-                    Simpan perubahan
+                    {actionLabel("saveChanges")}
                   </button>
                   <button type="button" className="btn" disabled={busy} onClick={() => void cancelReport()}>
-                    Batalkan laporan
+                    {`${actionLabel("cancel")} laporan`}
                   </button>
                 </ButtonGroup>
               </div>
@@ -531,7 +535,7 @@ function IncidentSection({ notify, mapped }: { notify: Notify; mapped: boolean }
 
       <IncidentFormModal
         open={reportOpen}
-        title="Lapor insiden baru"
+        title={`${actionLabel("reportIncident")} baru`}
         values={form}
         onChange={(name, value) => setForm((prev) => ({ ...prev, [name]: value }))}
         onSubmit={(e) => void submit(e)}
@@ -569,7 +573,7 @@ function HiraSection({ notify, mapped }: { notify: Notify; mapped: boolean }) {
   const [status, setStatus] = useState("active");
   const [page, setPage] = useState(1);
   const { rows, total, reload } = useMineList<Row>(
-    "hira", status, page, mapped, notify, "Gagal memuat daftar penilaian HIRA saya.",
+    "hira", status, page, mapped, notify, `Gagal memuat daftar ${moduleLabel("hira").toLowerCase()} saya.`,
   );
   const [detail, setDetail] = useState<HiraDetail | null>(null);
   const [signing, setSigning] = useState(false);
@@ -599,7 +603,7 @@ function HiraSection({ notify, mapped }: { notify: Notify; mapped: boolean }) {
   async function openDetail(id: string) {
     const result = await apiFetch<{ data?: HiraDetail }>(`/general/hira/${id}`);
     if (!result.ok) {
-      notify("error", errorText(result, "Gagal memuat detail penilaian HIRA."));
+      notify("error", errorText(result, `Gagal memuat detail ${moduleLabel("hira").toLowerCase()}.`));
       setDetail(null);
       return;
     }
@@ -628,10 +632,10 @@ function HiraSection({ notify, mapped }: { notify: Notify; mapped: boolean }) {
     });
     setFormSaving(false);
     if (!result.ok) {
-      notify("error", errorText(result, "Gagal mengajukan HIRA."));
+      notify("error", errorText(result, `Gagal mengajukan ${moduleLabel("hira").toLowerCase()}.`));
       return;
     }
-    notify("success", "Draft HIRA berhasil dibuat. Lengkapi lalu kirim pengajuan.");
+    notify("success", `Draft ${moduleLabel("hira").toLowerCase()} berhasil dibuat. Lengkapi lalu kirim pengajuan.`);
     setForm(emptyHiraForm());
     setFormOpen(false);
     setPage(1);
@@ -669,25 +673,25 @@ function HiraSection({ notify, mapped }: { notify: Notify; mapped: boolean }) {
     const result = await apiFetch(`/general/hira/${detail.assessment.id}/submit`, { method: "POST" });
     setBusy(false);
     if (!result.ok) {
-      notify("error", errorText(result, "Gagal mengirim pengajuan HIRA."));
+      notify("error", errorText(result, `Gagal mengirim pengajuan ${moduleLabel("hira").toLowerCase()}.`));
       return;
     }
-    notify("success", "Pengajuan HIRA dikirim untuk ditinjau admin.");
+    notify("success", `Pengajuan ${moduleLabel("hira").toLowerCase()} dikirim untuk ditinjau admin.`);
     void reload();
     void openDetail(String(detail.assessment.id));
   }
 
   async function cancelDraft() {
     if (!detail || !canEditDraft) return;
-    if (!window.confirm("Batalkan draft HIRA ini? Draft akan dihapus dari daftar Anda.")) return;
+    if (!window.confirm(`Batalkan draft ${moduleLabel("hira").toLowerCase()} ini? Draft akan dihapus dari daftar Anda.`)) return;
     setBusy(true);
     const result = await apiFetch(`/general/hira/${detail.assessment.id}`, { method: "DELETE" });
     setBusy(false);
     if (!result.ok) {
-      notify("error", errorText(result, "Gagal membatalkan draft HIRA."));
+      notify("error", errorText(result, `Gagal membatalkan draft ${moduleLabel("hira").toLowerCase()}.`));
       return;
     }
-    notify("success", "Draft HIRA dibatalkan.");
+    notify("success", `Draft ${moduleLabel("hira").toLowerCase()} dibatalkan.`);
     setDetail(null);
     void reload();
   }
@@ -723,7 +727,7 @@ function HiraSection({ notify, mapped }: { notify: Notify; mapped: boolean }) {
       {/* SA-0033 P3: badge "Aktif" pada item aktif (definisi BE), tetap
           tampilkan label state + status tanda tangan milik sendiri. */}
       <MineListCard
-        title="Penilaian HIRA saya"
+        title={`${moduleLabel("hira")} saya`}
         options={HIRA_STATUS_OPTIONS}
         statusLabelOf={hiraStateLabel}
         status={status}
@@ -735,11 +739,11 @@ function HiraSection({ notify, mapped }: { notify: Notify; mapped: boolean }) {
         titleKey="jobScope"
         statusKey="state"
         dateKey="occurredAt"
-        dateLabel="Terjadi"
-        openLabel="Lihat detail"
+        dateLabel={termLabel("occurredAt")}
+        openLabel={actionLabel("viewDetail")}
         onOpen={(id) => void openDetail(id)}
         mapped={mapped}
-        emptyText="Belum ada penilaian HIRA. Klik “Ajukan HIRA” untuk mengajukan."
+        emptyText={`Belum ada ${moduleLabel("hira").toLowerCase()}. Klik “${actionLabel("submitHira")}” untuk mengajukan.`}
         extraStatusCell={(row) => (
           <>
             {row.active === true ? (
@@ -756,7 +760,7 @@ function HiraSection({ notify, mapped }: { notify: Notify; mapped: boolean }) {
             disabled={!mapped}
             onClick={openForm}
           >
-            Ajukan HIRA
+            {actionLabel("submitHira")}
           </button>
         )}
       />
@@ -769,28 +773,28 @@ function HiraSection({ notify, mapped }: { notify: Notify; mapped: boolean }) {
           )}
           {canEditDraft && (
             <section className="card space-y-3">
-              <h2 className="text-lg font-semibold">Ubah draft pengajuan</h2>
-              <Field label="Lingkup pekerjaan *">
+              <h2 className="text-lg font-semibold">{`${actionLabel("edit")} draft pengajuan`}</h2>
+              <Field label={`${fieldLabelId("jobScope")} *`}>
                 <textarea className={inputClass} rows={4} maxLength={5000} value={editJobScope}
                   onChange={(e) => setEditJobScope(e.target.value)} />
               </Field>
-              <Field label="Waktu penilaian">
+              <Field label={fieldLabelId("occurredAt")}>
                 <input className={inputClass} type="datetime-local" value={editOccurredAt}
                   onChange={(e) => setEditOccurredAt(e.target.value)} />
               </Field>
-              <Field label="Lokasi di site">
+              <Field label={fieldLabelId("locationOnSite")}>
                 <input className={inputClass} value={editLocation} maxLength={500}
                   onChange={(e) => setEditLocation(e.target.value)} />
               </Field>
               <ButtonGroup>
                 <button type="button" className="btn" disabled={busy} onClick={() => void saveDraftEdit()}>
-                  Simpan perubahan
+                  {actionLabel("saveChanges")}
                 </button>
                 <button type="button" className="btn" disabled={busy} onClick={() => void submitDraft()}>
-                  Kirim pengajuan
+                  {`${actionLabel("send")} pengajuan`}
                 </button>
                 <button type="button" className="btn" disabled={busy} onClick={() => void cancelDraft()}>
-                  Batalkan draft
+                  {`${actionLabel("cancel")} draft`}
                 </button>
               </ButtonGroup>
             </section>
@@ -831,7 +835,7 @@ function HiraSection({ notify, mapped }: { notify: Notify; mapped: boolean }) {
               )}
               {detail.ppe.length > 0 && (
                 <div>
-                  <p className="font-medium text-sm">Alat pelindung diri</p>
+                  <p className="font-medium text-sm">{termLabel("apd")}</p>
                   <ul className="list-disc pl-5 text-sm">
                     {detail.ppe.map((p, i) => (
                       <li key={String(p.id ?? i)}>{str(p.name)}{p.answer ? ` — jawaban: ${str(p.answer)}` : ""}</li>
@@ -861,7 +865,7 @@ function HiraSection({ notify, mapped }: { notify: Notify; mapped: boolean }) {
 
             <div className="space-y-2 border-t pt-3">
               <h3 className="font-semibold">
-                Roster tanda tangan ({detail.signed}/{detail.crewTotal} selesai)
+                {`${termLabel("crewRoster")} (${detail.signed}/${detail.crewTotal} selesai)`}
               </h3>
               <ul className="divide-y text-sm">
                 {detail.roster.map((entry) => (
@@ -894,7 +898,7 @@ function HiraSection({ notify, mapped }: { notify: Notify; mapped: boolean }) {
 
       {signing && detail && (
         <SignaturePad
-          title="Tanda tangan penilaian HIRA"
+          title={`${termLabel("signature")} ${moduleLabel("hira")}`}
           saving={saving}
           error={signError}
           onCancel={() => setSigning(false)}
@@ -904,7 +908,7 @@ function HiraSection({ notify, mapped }: { notify: Notify; mapped: boolean }) {
 
       <HiraFormModal
         open={formOpen}
-        title="Ajukan HIRA baru"
+        title={`${actionLabel("submitHira")} baru`}
         values={form}
         onChange={(name, value) => setForm((prev) => ({ ...prev, [name]: value }))}
         onSubmit={(e) => void createDraft(e)}
@@ -968,7 +972,7 @@ function CapaSection({ notify, mapped }: { notify: Notify; mapped: boolean }) {
   return (
     <div className="space-y-4">
       <MineListCard
-        title="Tindakan korektif saya"
+        title={`${moduleLabel("capa")} saya`}
         options={CAPA_STATUS_OPTIONS}
         status={status}
         onStatusChange={(value) => { setStatus(value); setDetail(null); }}
@@ -979,11 +983,11 @@ function CapaSection({ notify, mapped }: { notify: Notify; mapped: boolean }) {
         titleKey="title"
         statusKey="status"
         dateKey="createdAt"
-        dateLabel="Dibuat"
-        openLabel="Lihat detail"
+        dateLabel={termLabel("createdAt")}
+        openLabel={actionLabel("viewDetail")}
         onOpen={(id) => void openDetail(id)}
         mapped={mapped}
-        emptyText="Tidak ada tindakan korektif yang ditugaskan kepada Anda."
+        emptyText={`Tidak ada ${moduleLabel("capa")} yang ditugaskan kepada Anda.`}
       />
 
       {detail && (
@@ -995,15 +999,15 @@ function CapaSection({ notify, mapped }: { notify: Notify; mapped: boolean }) {
             {statusValue === "open" && (
               <div className="border-t pt-3">
                 <button type="button" className="btn" disabled={busy}
-                  onClick={() => void patch({ status: "in_progress" }, "Tindakan korektif mulai dikerjakan.")}>
-                  Mulai kerjakan
+                  onClick={() => void patch({ status: "in_progress" }, `${moduleLabel("capa")} mulai dikerjakan.`)}>
+                  {actionLabel("startWork")}
                 </button>
               </div>
             )}
 
             {statusValue === "in_progress" && (
               <div className="space-y-3 border-t pt-3">
-                <Field label="Tindakan yang dilakukan">
+                <Field label={fieldLabelId("actionTaken")}>
                   <textarea className={inputClass} rows={4} maxLength={5000} value={actionTaken}
                     onChange={(e) => setActionTaken(e.target.value)}
                     placeholder="Tuliskan perbaikan yang sudah/sedang dilakukan" />
@@ -1027,7 +1031,7 @@ function CapaSection({ notify, mapped }: { notify: Notify; mapped: boolean }) {
                       },
                       "Dikirim untuk verifikasi admin/HSE.",
                     )}>
-                    Kirim verifikasi
+                    {actionLabel("sendVerification")}
                   </button>
                 </ButtonGroup>
               </div>
@@ -1039,7 +1043,7 @@ function CapaSection({ notify, mapped }: { notify: Notify; mapped: boolean }) {
               </p>
             )}
             {(statusValue === "closed" || statusValue === "cancelled") && (
-              <p className="muted border-t pt-3 text-sm">Tindakan korektif ini sudah selesai.</p>
+              <p className="muted border-t pt-3 text-sm">{`${moduleLabel("capa")} ini sudah selesai.`}</p>
             )}
           </section>
         </div>
@@ -1090,7 +1094,7 @@ export function WorkspacePage() {
         <section className="card space-y-3">
           <p>
             Halaman ini khusus pengguna non-admin. Sebagai admin/HSE, gunakan modul
-            Insiden, Penilaian bahaya, dan Tindakan korektif dari menu utama.
+            {` ${moduleLabel("incidents")}, ${moduleLabel("hira")}, dan ${moduleLabel("capa")} `}dari menu utama.
           </p>
           <Link to={"/dashboard" as never} className="btn">Ke beranda</Link>
         </section>
@@ -1099,16 +1103,16 @@ export function WorkspacePage() {
   }
 
   const tabs: Array<{ key: Tab; label: string }> = [
-    { key: "incidents", label: "Insiden" },
-    { key: "hira", label: "HIRA" },
-    { key: "capa", label: "CAPA" },
+    { key: "incidents", label: navLabel("incidents") },
+    { key: "hira", label: navLabel("hira") },
+    { key: "capa", label: navLabel("capa") },
   ];
 
   return (
     <div className="mx-auto max-w-4xl space-y-4">
       <PageHeader
         title="Ruang kerja saya"
-        description="Lapor insiden, tanda tangan penilaian HIRA, dan kerjakan tindakan korektif yang ditugaskan kepada Anda."
+        description={`${actionLabel("reportIncident")}, ${termLabel("signature")} ${moduleLabel("hira")}, dan kerjakan ${moduleLabel("capa")} yang ditugaskan kepada Anda.`}
       />
 
       {mapped === false && mappingStatus === "inactive" && (

@@ -11,6 +11,7 @@ import { useCallback, useEffect, useState } from "react";
 import { apiFetch } from "../lib/api";
 import { ExportLinks } from "./batch2-b26";
 import {
+  actionLabel,
   ButtonGroup,
   DataTable,
   EmptyState,
@@ -180,7 +181,7 @@ export function AuditLogPage() {
       <PageHeader
         title="Audit log"
         description="Riwayat aksi HSE. Sesuai kebijakan privasi, ekspor ini TIDAK memuat alamat IP, User-Agent, atau isi perubahan mentah."
-        actions={<ExportLinks items={[{ label: "Unduh CSV", href: csvHref }]} label="Ekspor audit" />}
+        actions={<ExportLinks items={[{ label: `${actionLabel("download")} CSV`, href: csvHref }]} label="Ekspor audit" />}
       />
 
       <ToastCard toast={toast} />

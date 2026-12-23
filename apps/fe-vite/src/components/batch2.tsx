@@ -18,7 +18,7 @@ import {
   type SearchResponse,
 } from "../lib/data";
 // SA-HSE-0033 P4 — komponen shared CSS-only, NOL dependency chart.
-import { RiskBars } from "./ui/shared";
+import { RiskBars, actionLabel, moduleLabel, navLabel, statusLabelId, termLabel } from "./ui/shared";
 
 const EMPTY = "—";
 
@@ -123,17 +123,17 @@ const WIDGET_ICON: Record<string, string> = {
   "Kepatuhan pelatihan": "◆",
   "Kepatuhan dokumen": "▤",
   "Insiden terbuka": "⚠",
-  "Tindakan korektif": "✔",
+  [moduleLabel("capa")]: "✔",
   "Register peralatan": "⚙",
-  "Insiden saya": "⚠",
-  "Tindakan korektif saya": "✔",
-  "Penilaian bahaya saya": "◈",
-  "Inspeksi saya": "▣",
-  "Pelatihan saya": "◆",
-  "Dokumen saya": "▤",
+  [`${moduleLabel("incidents")} saya`]: "⚠",
+  [`${moduleLabel("capa")} saya`]: "✔",
+  [`${moduleLabel("hira")} saya`]: "◈",
+  [`${moduleLabel("inspections")} saya`]: "▣",
+  [`${moduleLabel("training")} saya`]: "◆",
+  [`${moduleLabel("documents")} saya`]: "▤",
   /* Aksi cepat admin — glif presentasional yang sama, NOL aset pihak ketiga. */
-  "Lapor insiden": "⚠",
-  "Buat tindakan korektif": "✔",
+  [actionLabel("reportIncident")]: "⚠",
+  [`${actionLabel("create")} ${moduleLabel("capa")}`]: "✔",
   "Jadwalkan inspeksi": "▣",
 };
 function iconFor(title: string): string {
@@ -207,7 +207,7 @@ const WIDGETS = [
   { title: "Kepatuhan pelatihan", entity: "training", href: "/training" },
   { title: "Kepatuhan dokumen", entity: "documents", href: "/documents" },
   { title: "Insiden terbuka", entity: "incidents", href: "/incidents" },
-  { title: "Tindakan korektif", entity: "corrective-actions", href: "/corrective-actions" },
+  { title: moduleLabel("capa"), entity: "corrective-actions", href: "/corrective-actions" },
   { title: "Register peralatan", entity: "equipment", href: "/equipment" },
 ];
 
@@ -215,12 +215,12 @@ const WIDGETS = [
  *  SA-HSE-0021 — judul tetap (data milik-sendiri), `href` dihapus: widget
  *  ini TIDAK dirender sebagai link di `/dashboard/customize`. */
 const MINE_WIDGETS = [
-  { title: "Insiden saya", entity: "incidents" },
-  { title: "Tindakan korektif saya", entity: "corrective-actions" },
-  { title: "Penilaian bahaya saya", entity: "hazard-assessments" },
-  { title: "Inspeksi saya", entity: "inspections" },
-  { title: "Pelatihan saya", entity: "training" },
-  { title: "Dokumen saya", entity: "documents" },
+  { title: `${moduleLabel("incidents")} saya`, entity: "incidents" },
+  { title: `${moduleLabel("capa")} saya`, entity: "corrective-actions" },
+  { title: `${moduleLabel("hira")} saya`, entity: "hazard-assessments" },
+  { title: `${moduleLabel("inspections")} saya`, entity: "inspections" },
+  { title: `${moduleLabel("training")} saya`, entity: "training" },
+  { title: `${moduleLabel("documents")} saya`, entity: "documents" },
 ] as const;
 
 /* -------------------------------------------------------------------------- *
@@ -340,23 +340,15 @@ const TONE_OF: Record<string, string> = {
   completed: "ok",
   cancelled: "hold",
 };
-const LABEL_OF: Record<string, string> = {
-  new: "Baru",
-  open: "Terbuka",
-  wait: "Menunggu",
-  hold: "Ditunda",
-  ok: "Selesai",
-  closed: "Ditutup",
-};
-
 function statusKey(row: DashRow): string {
   return txt(row.status ?? row.state).toLowerCase().replace(/\s+/g, "_");
 }
 function statusTone(row: DashRow): string {
   return TONE_OF[statusKey(row)] ?? "new";
 }
+/** Satu kosakata status dengan admin + workspace (kamus tunggal `ui/labels`). */
 function statusLabel(row: DashRow): string {
-  return LABEL_OF[statusTone(row)] ?? "Baru";
+  return statusLabelId(row.status ?? row.state);
 }
 function isOpen(row: DashRow): boolean {
   return OPEN_SET.has(statusKey(row));
@@ -431,7 +423,7 @@ function buildActivities(
         subject: subjectOf(row),
         when: relativeId(timestampOf(row)),
         tone,
-        badge: LABEL_OF[tone] ?? "Baru",
+        badge: statusLabel(row),
         href: hrefOf[entity] ?? "/dashboard",
         ts: timestampOf(row),
       });
@@ -709,7 +701,7 @@ const ADMIN_TILES: SvcTile[] = [
     desc: "Insiden yang masih perlu ditindaklanjuti.",
   },
   {
-    title: "Tindakan korektif",
+    title: moduleLabel("capa"),
     entity: "corrective-actions",
     href: "/corrective-actions",
     desc: "Tindakan perbaikan dan status penyelesaiannya.",
@@ -724,16 +716,16 @@ const ADMIN_TILES: SvcTile[] = [
 
 const QUICK_TILES: SvcTile[] = [
   {
-    title: "Lapor insiden",
+    title: actionLabel("reportIncident"),
     entity: "incidents",
     href: "/incidents",
     desc: "Catat kejadian dan inisiasi tindak lanjut di modul insiden.",
   },
   {
-    title: "Buat tindakan korektif",
+    title: `${actionLabel("create")} ${moduleLabel("capa")}`,
     entity: "corrective-actions",
     href: "/corrective-actions/new",
-    desc: "Tetapkan perbaikan, pemilik, dan batas waktunya.",
+    desc: `Tetapkan perbaikan, ${termLabel("owner").toLowerCase()}, dan batas waktunya.`,
   },
   {
     title: "Jadwalkan inspeksi",
@@ -779,7 +771,7 @@ export function DashboardPage() {
         tone: "brand",
       },
       {
-        label: "Tindakan korektif terlambat",
+        label: `${moduleLabel("capa")} terlambat`,
         value: countDue(corrective, "dueDate", 0) || countWhere(corrective, isOpen),
         foot: "Lihat tindakan →",
         href: "/corrective-actions",
@@ -822,7 +814,7 @@ export function DashboardPage() {
           </HseSection>
 
           {/* SA-HSE-0033 P4 — sebaran skor risiko HIRA aktif (post-control). */}
-          <HseSection id="hse-risiko" eyebrow="HIRA" title="Sebaran risiko HIRA">
+          <HseSection id="hse-risiko" eyebrow={navLabel("hira")} title={`Sebaran risiko ${moduleLabel("hira")}`}>
             <HseNotice
               loading={risk.loading}
               failed={risk.failed}
@@ -832,14 +824,14 @@ export function DashboardPage() {
               {!risk.data || risk.data.rated === 0 ? (
                 <HseEmpty
                   title="Belum ada penilaian risiko."
-                  body="Skor risiko dari HIRA aktif akan tampil di sini setelah penilaian diisi."
-                  cta="Buka HIRA"
+                  body={`Skor risiko dari ${moduleLabel("hira").toLowerCase()} aktif akan tampil di sini setelah penilaian diisi.`}
+                  cta={`${actionLabel("open")} ${moduleLabel("hira").toLowerCase()}`}
                   href="/hazard-assessments"
                 />
               ) : (
                 <div className="hse-risk-card">
                   <p className="hse-muted">
-                    Risiko setelah kontrol · {risk.data.activeOnly ? "HIRA aktif" : "Semua HIRA"} ·
+                    Risiko setelah kontrol · {risk.data.activeOnly ? `${moduleLabel("hira")} aktif` : `Semua ${moduleLabel("hira")}`} ·
                     Band: {risk.data.source === "matrix" ? "matriks tenant" : "ambang baku"}
                   </p>
                   <RiskBars bands={risk.data.bands} total={risk.data.rated} />
@@ -914,7 +906,7 @@ export function DashboardPage() {
               </span>
               <span className="hse-svc-name">Ruang kerja saya</span>
               <span className="hse-svc-desc">
-                Lapor insiden, tanda tangan HIRA, dan kerjakan CAPA yang ditugaskan kepada Anda.
+                {`${actionLabel("reportIncident")}, ${termLabel("signature")} ${moduleLabel("hira")}, dan kerjakan ${moduleLabel("capa")} yang ditugaskan kepada Anda.`}
               </span>
               <span className="hse-link">Buka →</span>
             </Link>
@@ -1002,21 +994,21 @@ export function DashboardCustomizePage() {
 const ENTITY_META: Partial<
   Record<SearchGroup["type"], { label: string; viewAllHref: (q: string) => string }>
 > = {
-  incidents: { label: "Insiden", viewAllHref: (q) => `/incidents?q=${encodeURIComponent(q)}` },
+  incidents: { label: moduleLabel("incidents"), viewAllHref: (q) => `/incidents?q=${encodeURIComponent(q)}` },
   corrective_actions: {
-    label: "Tindakan korektif",
+    label: moduleLabel("capa"),
     viewAllHref: (q) => `/corrective-actions?q=${encodeURIComponent(q)}&status=all`,
   },
   equipment: {
-    label: "Peralatan",
+    label: moduleLabel("equipment"),
     viewAllHref: (q) => `/equipment?q=${encodeURIComponent(q)}&status=in_service`,
   },
   documents: {
-    label: "Dokumen",
+    label: moduleLabel("documents"),
     viewAllHref: (q) => `/documents?q=${encodeURIComponent(q)}&status=active`,
   },
   hazid_assessments: {
-    label: "Penilaian bahaya",
+    label: moduleLabel("hira"),
     viewAllHref: (q) => `/hazard-assessments?q=${encodeURIComponent(q)}`,
   },
 };

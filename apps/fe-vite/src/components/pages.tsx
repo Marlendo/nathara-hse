@@ -9,7 +9,7 @@ import { Link, Outlet, useLocation } from "@tanstack/react-router";
 import { fetchGeneralMe } from "../lib/auth";
 import { useIsAdmin } from "../lib/use-is-admin";
 import { runCallback } from "../lib/sso/callback";
-import { PageHeader } from "./ui/shared";
+import { PageHeader, navLabel } from "./ui/shared";
 
 const ACCESS_DENIED = "Akun Anda tidak memiliki akses HSE — hubungi admin.";
 const SSO_UNAVAILABLE =
@@ -104,10 +104,11 @@ const COMMON_NAV = [
 ] as const;
 
 const MODULE_NAV = [
-  { label: "Insiden", href: "/incidents" },
-  { label: "Tindakan korektif", href: "/corrective-actions" },
-  { label: "Dokumen", href: "/documents" },
-  { label: "Peralatan", href: "/equipment" },
+  { label: navLabel("incidents"), href: "/incidents" },
+  { label: navLabel("hira"), href: "/hazard-assessments" },
+  { label: navLabel("capa"), href: "/corrective-actions" },
+  { label: navLabel("documents"), href: "/documents" },
+  { label: navLabel("equipment"), href: "/equipment" },
 ] as const;
 
 /**

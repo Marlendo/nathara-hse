@@ -28,7 +28,7 @@ import { HazardSetTaskLibraryPage } from "./hazard-set-task-library";
 import { AssessmentTypeLibraryPage } from "./assessment-type-library";
 import { RiskMatrixEditorPage } from "./risk-matrix-editor";
 import { HseSubNavTabs as SubNav } from "./hse-module-tabs";
-import { ButtonGroup, DataTable, DetailField, EmptyState, FilterBar, Notice as SharedNotice, PageHeader, Pagination as SharedPagination, StatusBadge as SharedStatusBadge, StatusFilterSelect, fieldLabelId, hiraStateLabel, statusLabelId } from "./ui/shared";
+import { ButtonGroup, DataTable, DetailField, EmptyState, FilterBar, Notice as SharedNotice, PageHeader, Pagination as SharedPagination, StatusBadge as SharedStatusBadge, StatusFilterSelect, actionLabel, fieldLabelId, hiraStateLabel, moduleLabel, statusLabelId, termLabel } from "./ui/shared";
 
 type Row = Record<string, unknown>;
 type RosterRow = {
@@ -216,10 +216,10 @@ function RecordTable({
   return (
     <DataTable
       columns={[
-        { key: "reference", label: "Referensi" },
-        { key: "title", label: "Judul" },
-        { key: "status", label: "Status" },
-        { key: "date", label: dateKey === "occurredAt" ? "Terjadi" : "Dibuat" },
+        { key: "reference", label: fieldLabelId("reference") },
+        { key: "title", label: fieldLabelId("title") },
+        { key: "status", label: fieldLabelId("status") },
+        { key: "date", label: dateKey === "occurredAt" ? termLabel("occurredAt") : termLabel("createdAt") },
       ]}
     >
       {rows.map((row) => (
@@ -363,7 +363,7 @@ function DomainListPage({ spec }: { spec: ListSpec }) {
               setCreateOpen(true);
             }}
           >
-            {spec.createLabel ?? "Baru"}
+            {spec.createLabel ?? actionLabel("create")}
           </button>
         }
       />
@@ -372,7 +372,7 @@ function DomainListPage({ spec }: { spec: ListSpec }) {
       {createOpen && (spec.createKind === "incident" ? (
         <IncidentFormModal
           open
-          title={`${spec.createLabel ?? "Baru"} · ${spec.title}`}
+          title={`${spec.createLabel ?? actionLabel("create")} · ${spec.title}`}
           values={form as IncidentFormValues}
           onChange={(name, value) => setForm((prev) => ({ ...prev, [name]: value }))}
           onSubmit={submit}
@@ -383,14 +383,14 @@ function DomainListPage({ spec }: { spec: ListSpec }) {
           }}
           saving={saving}
           message={message}
-          submitLabel="Simpan"
+          submitLabel={actionLabel("save")}
           submittingLabel="Menyimpan…"
           triggerRef={createTriggerRef}
         />
       ) : (
         <HseCreateModal
-          title={`${spec.createLabel ?? "Baru"} · ${spec.title}`}
-          fields={spec.createFields ?? [{ name: "title", label: "Judul", required: true }]}
+          title={`${spec.createLabel ?? actionLabel("create")} · ${spec.title}`}
+          fields={spec.createFields ?? [{ name: "title", label: fieldLabelId("title"), required: true }]}
           values={form}
           onChange={(name, value) => setForm((prev) => ({ ...prev, [name]: value }))}
           onSubmit={submit}
@@ -495,7 +495,7 @@ function DomainDetailPage({
     });
     setBusy(false);
     if (result.ok) {
-      setMessage(`Status → ${statusLabelId(status)}`);
+      setMessage(`${termLabel("status")} → ${(workflow?.labelOf ?? statusLabelId)(status)}`);
       reload();
       return;
     }
@@ -732,12 +732,12 @@ function SignatureRosterPage({ id, onChanged }: { id: string; onChanged?: () => 
 
   return (
     <div className="mx-auto max-w-4xl space-y-4">
-      <PageHead title="Tanda tangan regu" actions={<Link to={`/hazard-assessments/${id}` as never} className="btn">Kembali ke penilaian</Link>} />
+      <PageHead title={termLabel("crewRoster")} actions={<Link to={`/hazard-assessments/${id}` as never} className="btn">{`${actionLabel("back")} ke ${moduleLabel("hira")}`}</Link>} />
       <section className="card space-y-3">
         <p className="muted">
           Revisi {roster ? roster.revision : EMPTY} · {roster ? `${roster.signed}/${roster.crewTotal} ditandatangani` : EMPTY}
-          {frozen && <StatusBadge value="Frozen">Dibekukan</StatusBadge>}
-          {locked && <StatusBadge value="Locked">Terkunci</StatusBadge>}
+          {frozen && <StatusBadge value="Frozen" />}
+          {locked && <StatusBadge value="Locked" />}
         </p>
         {notice && <Notice>{notice}</Notice>}
         {error && (
@@ -750,9 +750,7 @@ function SignatureRosterPage({ id, onChanged }: { id: string; onChanged?: () => 
             {roster.rows.map((row) => (
               <li key={row.id} className="flex items-center gap-3 py-2">
                 <span className="font-medium">{row.name}</span>
-                <StatusBadge value={row.signedAt ? "Signed" : row.requestedAt ? "Requested" : "Pending"}>
-                  {row.signedAt ? "Ditandatangani" : row.requestedAt ? "Diminta" : "Menunggu"}
-                </StatusBadge>
+                <StatusBadge value={row.signedAt ? "Signed" : row.requestedAt ? "Requested" : "Pending"} />
                 {row.active ? null : <span className="muted">Nonaktif</span>}
                 {frozen && !row.signedAt && row.active && !locked && (
                   <button
@@ -764,7 +762,7 @@ function SignatureRosterPage({ id, onChanged }: { id: string; onChanged?: () => 
                       setSigningRow(row);
                     }}
                   >
-                    Tanda tangan
+                    {termLabel("signature")}
                   </button>
                 )}
               </li>
@@ -787,7 +785,7 @@ function SignatureRosterPage({ id, onChanged }: { id: string; onChanged?: () => 
                 }}
               />
               <button type="button" className="btn" disabled={busy || !query.trim()} onClick={() => void searchPeople()}>
-                Cari
+                {actionLabel("search")}
               </button>
             </FilterBar>
             {options.length > 0 && (
@@ -804,7 +802,7 @@ function SignatureRosterPage({ id, onChanged }: { id: string; onChanged?: () => 
                       disabled={busy}
                       onClick={() => void addCrew({ personIds: [option.value] }, "Penandatangan ditambahkan.")}
                     >
-                      Tambah
+                      {actionLabel("add")}
                     </button>
                   </li>
                 ))}
@@ -867,7 +865,7 @@ function SignedVersionPage() {
   return (
     <div className="mx-auto max-w-4xl space-y-4">
       <Link to={`/hazard-assessments/${str(params.id)}` as never} className="text-sm text-teal-700 underline dark:text-teal-300">
-        Back to assessment
+        {`${actionLabel("back")} ke ${moduleLabel("hira")}`}
       </Link>
       <h1 className="text-xl font-semibold">Versi tanda tangan {str(params.revision)}</h1>
       <section className="card">
@@ -882,12 +880,12 @@ const INCIDENT_STATUSES = ["all", "reported", "under_investigation", "pending_re
 
 export function IncidentsPage() {
   return <DomainListPage spec={{
-    title: "Insiden",
+    title: moduleLabel("incidents"),
     entity: "incidents",
     basePath: "/incidents",
     statuses: INCIDENT_STATUSES,
     dateKey: "occurredAt",
-    createLabel: "Mulai insiden",
+    createLabel: actionLabel("reportIncident"),
     createKind: "incident",
   }} />;
 }
@@ -895,15 +893,15 @@ export function IncidentsPage() {
 /** SA-HSE-0024 Step 1 — tombol workflow insiden per status (hanya edge sah). */
 const INCIDENT_ACTIONS: Record<string, readonly WorkflowAction[]> = {
   reported: [{ to: "under_investigation", label: "Mulai investigasi" }],
-  under_investigation: [{ to: "pending_review", label: "Kirim review" }],
+  under_investigation: [{ to: "pending_review", label: `${actionLabel("send")} untuk ${termLabel("review").toLowerCase()}` }],
   pending_review: [
     {
       to: "closed",
-      label: "Tutup",
+      label: actionLabel("closeRecord"),
       confirm: "Tutup insiden ini? Gunakan Buka lagi bila perlu dibuka lagi.",
     },
   ],
-  closed: [{ to: "reopened", label: "Buka lagi", confirm: "Buka lagi insiden ini?" }],
+  closed: [{ to: "reopened", label: actionLabel("reopen"), confirm: "Buka lagi insiden ini?" }],
   reopened: [{ to: "under_investigation", label: "Mulai investigasi lagi" }],
 };
 
@@ -920,7 +918,7 @@ const INCIDENT_DETAIL_LABELS: Record<string, (value: unknown) => unknown> = {
 
 export function IncidentDetailPage() {
   return <DomainDetailPage
-    entity="incidents" basePath="/incidents" title="Insiden"
+    entity="incidents" basePath="/incidents" title={moduleLabel("incidents")}
     fields={["reference", "type", "severity", "status", "title", "description", "occurredAt", "location", "Dilaporkan oleh", "locked"]}
     workflow={{ field: "status", actions: INCIDENT_ACTIONS }}
     formatValue={(field, value, row) =>
@@ -932,7 +930,7 @@ export function IncidentDetailPage() {
       <Link
         to="/corrective-actions" search={{ incident_id: String(row.id) } as never}
         className="btn"
-      >Buat CAPA</Link>
+      >{`${actionLabel("create")} ${moduleLabel("capa")}`}</Link>
     )}
   />;
 }
@@ -942,51 +940,51 @@ const CA_STATUSES = ["all", "open", "in_progress", "pending_verification", "clos
 
 export function CorrectiveActionsPage() {
   return <DomainListPage spec={{
-    title: "Tindakan korektif",
+    title: moduleLabel("capa"),
     entity: "corrective-actions",
     basePath: "/corrective-actions",
     statuses: CA_STATUSES,
     dateKey: "createdAt",
-    // Tanpa sub-nav: halaman CAPA langsung judul + aksi + filter + tabel.
-    createLabel: "Tindakan korektif baru",
+    // Tanpa sub-nav: halaman tindakan korektif langsung judul + aksi + filter + tabel.
+    createLabel: `${moduleLabel("capa")} baru`,
     createFields: [
-      { name: "title", label: "Judul", required: true },
-      { name: "description", label: "Deskripsi" },
-      { name: "dueOn", label: "Jatuh tempo", type: "date" },
+      { name: "title", label: fieldLabelId("title"), required: true },
+      { name: "description", label: fieldLabelId("description") },
+      { name: "dueOn", label: fieldLabelId("dueOn"), type: "date" },
     ],
   }} />;
 }
 
-/** SA-HSE-0026 Step 3 — tombol workflow CAPA per status (matrix 8 edge incl. D1). */
+/** SA-HSE-0026 Step 3 — tombol workflow tindakan korektif per status (matrix 8 edge incl. D1). */
 const CAPA_ACTIONS: Record<string, readonly WorkflowAction[]> = {
   open: [
-    { to: "in_progress", label: "Mulai" },
-    { to: "cancelled", label: "Batalkan", confirm: "Batalkan CAPA ini?" },
+    { to: "in_progress", label: actionLabel("startWork") },
+    { to: "cancelled", label: actionLabel("cancel"), confirm: `Batalkan ${moduleLabel("capa")} ini?` },
   ],
   in_progress: [
-    { to: "pending_verification", label: "Kirim verifikasi", confirm: "Kirim CAPA ini untuk pemeriksaan?" },
-    { to: "cancelled", label: "Batalkan", confirm: "Batalkan CAPA ini?" },
+    { to: "pending_verification", label: actionLabel("sendVerification"), confirm: `Kirim ${moduleLabel("capa")} ini untuk pemeriksaan?` },
+    { to: "cancelled", label: actionLabel("cancel"), confirm: `Batalkan ${moduleLabel("capa")} ini?` },
   ],
   pending_verification: [
     {
-      to: "closed", label: "Verifikasi & tutup", confirm: "Tutup CAPA ini setelah pemeriksaan?",
+      to: "closed", label: actionLabel("verifyAndClose"), confirm: `Tutup ${moduleLabel("capa")} ini setelah pemeriksaan?`,
       notePrompt: "Catatan pemeriksaan (opsional):", noteField: "verificationNotes",
     },
     {
-      to: "in_progress", label: "Kembalikan",
+      to: "in_progress", label: actionLabel("returnForFix"),
       notePrompt: "Catatan perbaikan yang diperlukan:", noteField: "verificationNotes",
     },
-    { to: "cancelled", label: "Batalkan", confirm: "Batalkan CAPA ini?" },
+    { to: "cancelled", label: actionLabel("cancel"), confirm: `Batalkan ${moduleLabel("capa")} ini?` },
   ],
   closed: [
-    { to: "open", label: "Buka lagi", confirm: "Buka lagi CAPA ini? Data verifikasi akan direset." },
+    { to: "open", label: actionLabel("reopen"), confirm: `Buka lagi ${moduleLabel("capa")} ini? Data verifikasi akan direset.` },
   ],
   cancelled: [],
 };
 
 export function CorrectiveActionDetailPage() {
   return <DomainDetailPage
-    entity="corrective-actions" basePath="/corrective-actions" title="Tindakan korektif"
+    entity="corrective-actions" basePath="/corrective-actions" title={moduleLabel("capa")}
     fields={["reference", "title", "description", "severity", "status", "source", "assignedOn", "dueOn", "rootCause", "actionTaken", "verificationRequired", "verifiedAt", "verificationNotes", "closedAt", "locked"]}
     workflow={{ field: "status", actions: CAPA_ACTIONS }}
   />;
@@ -996,7 +994,7 @@ export function CorrectiveActionPrintPage() {
   const params = useParams({ strict: false }) as { id?: string };
   return (
     <div className="mx-auto max-w-3xl space-y-4">
-      <PageHead title="Tindakan korektif" actions={<Link to={`/corrective-actions/${str(params.id)}` as never} className="btn">Kembali</Link>} />
+      <PageHead title={moduleLabel("capa")} actions={<Link to={`/corrective-actions/${str(params.id)}` as never} className="btn">{actionLabel("back")}</Link>} />
       <section className="card"><p className="muted">Tampilan cetak · {str(params.id)}</p></section>
     </div>
   );
@@ -1008,7 +1006,7 @@ export function CorrectiveActionNewPage() {
 
 /* ============================ HAZARD ASSESSMENTS ========================== */
 const HAZID_NAV = [
-  { label: "Penilaian bahaya", href: "/hazard-assessments" },
+  { label: moduleLabel("hira"), href: "/hazard-assessments" },
   { label: "Tugas", href: "/hazard-assessments/tasks" },
   { label: "Bahaya", href: "/hazard-assessments/hazards" },
   { label: "Kumpulan", href: "/hazard-assessments/hazards/sets" },
@@ -1023,18 +1021,18 @@ const HAZID_STATUSES = ["all", "active", "draft", "pending", "approved", "reject
 
 export function HazardAssessmentsPage() {
   return <DomainListPage spec={{
-    title: "Penilaian bahaya",
+    title: moduleLabel("hira"),
     entity: "hazard-assessments",
     basePath: "/hazard-assessments",
     statuses: HAZID_STATUSES,
     dateKey: "occurredAt",
     nav: HAZID_NAV,
     statusLabelOf: hiraStateLabel,
-    createLabel: "Penilaian baru",
+    createLabel: `${moduleLabel("hira")} baru`,
     createFields: [
-      { name: "reference", label: "Referensi", required: true },
-      { name: "jobScope", label: "Ruang lingkup pekerjaan" },
-      { name: "occurredAt", label: "Waktu kejadian", type: "datetime-local" },
+      { name: "reference", label: fieldLabelId("reference"), required: true },
+      { name: "jobScope", label: fieldLabelId("jobScope") },
+      { name: "occurredAt", label: fieldLabelId("occurredAt"), type: "datetime-local" },
     ],
   }} />;
 }
@@ -1045,16 +1043,16 @@ const HAZID_REVIEW_ACTIONS: Record<string, readonly WorkflowAction[]> = {
   // (BE juga menolak 409 invalid_state bila dipaksa).
   draft: [],
   pending: [
-    { to: "approved", label: "Setujui", confirm: "Setujui penilaian ini? Semua penandatangan harus sudah tanda tangan." },
-    { to: "rejected", label: "Tolak", notePrompt: "Alasan penolakan (opsional):" },
+    { to: "approved", label: actionLabel("approve"), confirm: `Setujui ${moduleLabel("hira")} ini? Semua penandatangan harus sudah tanda tangan.` },
+    { to: "rejected", label: actionLabel("reject"), notePrompt: "Alasan penolakan (opsional):" },
   ],
   approved: [
-    { to: "pending", label: "Tarik persetujuan", confirm: "Tarik persetujuan dan kembalikan ke menunggu?" },
-    { to: "rejected", label: "Tolak", notePrompt: "Alasan penolakan (opsional):" },
+    { to: "pending", label: "Tarik persetujuan", confirm: `Tarik persetujuan dan kembalikan ke ${hiraStateLabel("pending").toLowerCase()}?` },
+    { to: "rejected", label: actionLabel("reject"), notePrompt: "Alasan penolakan (opsional):" },
   ],
   rejected: [
     { to: "pending", label: "Buka lagi tinjauan" },
-    { to: "approved", label: "Setujui", confirm: "Setujui penilaian ini? Semua penandatangan harus sudah tanda tangan." },
+    { to: "approved", label: actionLabel("approve"), confirm: `Setujui ${moduleLabel("hira")} ini? Semua penandatangan harus sudah tanda tangan.` },
   ],
 };
 
@@ -1064,7 +1062,7 @@ export function HazardAssessmentDetailPage() {
   return (
     <div className="space-y-5">
       <DomainDetailPage
-        entity="hazard-assessments" basePath="/hazard-assessments" title="Penilaian bahaya"
+        entity="hazard-assessments" basePath="/hazard-assessments" title={moduleLabel("hira")}
         fields={["reference", "jobScope", "occurredAt", "locationOnSite", "reviewStatus", "signingRevision", "locked"]}
         workflow={{
           field: "reviewStatus",
@@ -1078,7 +1076,7 @@ export function HazardAssessmentDetailPage() {
         externalReloadNonce={detailNonce}
       />
       <section className="card space-y-3">
-        <h2 className="text-lg font-semibold">Tanda tangan</h2>
+        <h2 className="text-lg font-semibold">{termLabel("signature")}</h2>
         <SignatureRosterPage
           id={str(params.id)}
           onChanged={() => setDetailNonce((n) => n + 1)}
@@ -1092,10 +1090,10 @@ export function HazardOwnSignaturePage() { return <OwnSignaturePage />; }
 export function HazardSignedVersionPage() { return <SignedVersionPage />; }
 export function HazardAssessmentNewPage() { return <NewRedirect to="/hazard-assessments" />; }
 export function HazardAssessmentFlowsPage() {
-  return <ModulePage title="Otomasi bahaya" description="Alur otomasi penilaian bahaya. Konfigurasi alur dikelola di modul admin." back="/hazard-assessments" nav={HAZID_NAV} />;
+  return <ModulePage title={`Otomasi ${moduleLabel("hira")}`} description={`Alur otomasi ${moduleLabel("hira").toLowerCase()}. Konfigurasi alur dikelola di modul admin.`} back="/hazard-assessments" nav={HAZID_NAV} />;
 }
 export function HazardAssessmentManagePage() {
-  return <ModulePage title="Administrasi bahaya" description="Pengelolaan modul penilaian bahaya tersedia di halaman admin Nathara HSE." back="/hazard-assessments" nav={HAZID_NAV} />;
+  return <ModulePage title={`Administrasi ${moduleLabel("hira")}`} description={`Pengelolaan modul ${moduleLabel("hira").toLowerCase()} tersedia di halaman admin Nathara HSE.`} back="/hazard-assessments" nav={HAZID_NAV} />;
 }
 export function HazardAssessmentHazardsPage() {
   return (
@@ -1179,7 +1177,7 @@ export function HazardRiskMatrixPage() {
   return (
     <RiskMatrixEditorPage
       title="Matriks risiko"
-      description="Skala keparahan × kemungkinan dan band yang digunakan untuk menilai setiap penilaian bahaya."
+      description={`Skala keparahan × kemungkinan dan band yang digunakan untuk menilai setiap ${moduleLabel("hira").toLowerCase()}.`}
       back="/hazard-assessments"
       nav={HAZID_NAV}
     />

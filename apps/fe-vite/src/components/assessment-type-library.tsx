@@ -17,12 +17,14 @@ import { apiFetch } from "../lib/api";
 import { HseCreateModal, type CreateField } from "./hse-create-modal";
 import { HseSubNavTabs as SubNav } from "./hse-module-tabs";
 import {
+  actionLabel,
   ButtonGroup,
   DataTable,
   EmptyState,
   FilterBar,
   PageHeader,
   ToastCard,
+  termLabel,
   type DataTableColumn,
   type HseToastItem,
 } from "./ui/shared";
@@ -375,8 +377,8 @@ export function AssessmentTypeLibraryPage({
   function actions(row: Row): ReactNode {
     return (
       <ButtonGroup>
-        <button type="button" className="btn" onClick={() => openEdit(row)}>Ubah</button>
-        <button type="button" className="btn" onClick={() => setDeleting(row)}>Hapus</button>
+        <button type="button" className="btn" onClick={() => openEdit(row)}>{actionLabel("edit")}</button>
+        <button type="button" className="btn" onClick={() => setDeleting(row)}>{actionLabel("delete")}</button>
       </ButtonGroup>
     );
   }
@@ -386,7 +388,7 @@ export function AssessmentTypeLibraryPage({
       <PageHeader
         title={title}
         description={description}
-        actions={<Link to={back as never} className="btn">Kembali</Link>}
+        actions={<Link to={back as never} className="btn">{actionLabel("back")}</Link>}
       />
       <SubNav items={nav} />
       {mode === "detail" ? (
@@ -422,7 +424,7 @@ export function AssessmentTypeLibraryPage({
       <section className="card space-y-4">
         <FilterBar ariaLabel="Filter jenis penilaian">
           <label className="inline-flex items-center gap-2 text-sm" htmlFor="astype-q">
-            <span className="muted">Cari</span>
+            <span className="muted">{actionLabel("search")}</span>
             <input
               id="astype-q"
               className="rounded-md border px-3 py-2 text-sm"
@@ -471,7 +473,7 @@ export function AssessmentTypeLibraryPage({
 
       {modalOpen ? (
         <HseCreateModal
-          title={editing ? "Ubah jenis penilaian" : "Tambah jenis penilaian"}
+          title={editing ? `${actionLabel("edit")} ${termLabel("assessmentType")}` : `${actionLabel("create")} ${termLabel("assessmentType")}`}
           fields={fields}
           values={values}
           onChange={changeValue}
@@ -489,9 +491,9 @@ export function AssessmentTypeLibraryPage({
             if (event.target === event.currentTarget && !deletingBusy) setDeleting(null);
           }}
         >
-          <div className="hse-modal-dialog" role="alertdialog" aria-modal="true" aria-label="Konfirmasi hapus">
+          <div className="hse-modal-dialog" role="alertdialog" aria-modal="true" aria-label={actionLabel("deleteConfirm")}>
             <header className="hse-modal-header">
-              <h2 className="hse-modal-title">Konfirmasi hapus</h2>
+              <h2 className="hse-modal-title">{actionLabel("deleteConfirm")}</h2>
               <button
                 type="button"
                 className="hse-modal-close"
@@ -503,15 +505,15 @@ export function AssessmentTypeLibraryPage({
               </button>
             </header>
             <div className="hse-modal-body">
-              <p>Hapus jenis penilaian “{str(deleting.name)}”? Tindakan ini tidak dapat dibatalkan.</p>
+              <p>{`${actionLabel("delete")} ${termLabel("assessmentType")}`} “{str(deleting.name)}”? Tindakan ini tidak dapat dibatalkan.</p>
             </div>
             <footer className="hse-modal-footer">
               <div className="hse-modal-actions">
                 <button type="button" className="btn" disabled={deletingBusy} onClick={() => setDeleting(null)}>
-                  Batal
+                  {actionLabel("close")}
                 </button>
                 <button type="button" className="btn" disabled={deletingBusy} onClick={() => void confirmDelete()}>
-                  {deletingBusy ? "Menghapus…" : "Hapus"}
+                  {deletingBusy ? "Menghapus…" : actionLabel("delete")}
                 </button>
               </div>
             </footer>

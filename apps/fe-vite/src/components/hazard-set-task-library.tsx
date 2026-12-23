@@ -17,6 +17,7 @@ import { apiFetch } from "../lib/api";
 import { HseCreateModal, type CreateField } from "./hse-create-modal";
 import { HseSubNavTabs as SubNav } from "./hse-module-tabs";
 import {
+  actionLabel,
   ButtonGroup,
   DataTable,
   EmptyState,
@@ -417,13 +418,13 @@ export function HazardSetTaskLibraryPage({ kind, title, description, back, nav }
     return (
       <ButtonGroup>
         <button type="button" className="btn" onClick={() => openEdit(row)}>
-          Ubah
+          {actionLabel("edit")}
         </button>
         <button type="button" className="btn" onClick={() => void openPanel(row)}>
           Anggota
         </button>
         <button type="button" className="btn" onClick={() => setDeleting(row)}>
-          Hapus
+          {actionLabel("delete")}
         </button>
       </ButtonGroup>
     );
@@ -438,13 +439,13 @@ export function HazardSetTaskLibraryPage({ kind, title, description, back, nav }
       <PageHeader
         title={title}
         description={description}
-        actions={<Link to={back as never} className="btn">Kembali</Link>}
+        actions={<Link to={back as never} className="btn">{actionLabel("back")}</Link>}
       />
       <SubNav items={nav} />
       <section className="card space-y-4">
         <FilterBar ariaLabel="Filter pustaka master HIRA">
           <label className="inline-flex items-center gap-2 text-sm" htmlFor="hazset-q">
-            <span className="muted">Cari</span>
+            <span className="muted">{actionLabel("search")}</span>
             <input
               id="hazset-q"
               className="rounded-md border px-3 py-2 text-sm"
@@ -496,7 +497,7 @@ export function HazardSetTaskLibraryPage({ kind, title, description, back, nav }
 
       {modalOpen ? (
         <HseCreateModal
-          title={editing ? `Ubah ${NAV_LABEL[kind]}` : `Tambah ${NAV_LABEL[kind]}`}
+          title={editing ? `${actionLabel("edit")} ${NAV_LABEL[kind]}` : `${actionLabel("create")} ${NAV_LABEL[kind]}`}
           fields={fields}
           values={values}
           onChange={changeValue}
@@ -595,9 +596,9 @@ export function HazardSetTaskLibraryPage({ kind, title, description, back, nav }
             if (event.target === event.currentTarget && !deletingBusy) setDeleting(null);
           }}
         >
-          <div className="hse-modal-dialog" role="alertdialog" aria-modal="true" aria-label="Konfirmasi hapus">
+          <div className="hse-modal-dialog" role="alertdialog" aria-modal="true" aria-label={actionLabel("deleteConfirm")}>
             <header className="hse-modal-header">
-              <h2 className="hse-modal-title">Konfirmasi hapus</h2>
+              <h2 className="hse-modal-title">{actionLabel("deleteConfirm")}</h2>
               <button
                 type="button"
                 className="hse-modal-close"
@@ -609,15 +610,15 @@ export function HazardSetTaskLibraryPage({ kind, title, description, back, nav }
               </button>
             </header>
             <div className="hse-modal-body">
-              <p>Hapus {NAV_LABEL[kind]} “{str(deleting.name)}”? Tindakan ini tidak dapat dibatalkan.</p>
+              <p>{`${actionLabel("delete")} ${NAV_LABEL[kind]}`} “{str(deleting.name)}”? Tindakan ini tidak dapat dibatalkan.</p>
             </div>
             <footer className="hse-modal-footer">
               <div className="hse-modal-actions">
                 <button type="button" className="btn" disabled={deletingBusy} onClick={() => setDeleting(null)}>
-                  Batal
+                  {actionLabel("close")}
                 </button>
                 <button type="button" className="btn" disabled={deletingBusy} onClick={() => void confirmDelete()}>
-                  {deletingBusy ? "Menghapus…" : "Hapus"}
+                  {deletingBusy ? "Menghapus…" : actionLabel("delete")}
                 </button>
               </div>
             </footer>

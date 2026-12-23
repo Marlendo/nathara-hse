@@ -553,7 +553,7 @@ export function PpeDetailPage() {
     entity="ppe" basePath="/ppe" title="Item APD"
     fields={["typeId", "serialNumber", "size", "status", "isDraft", "currentHolderPersonId", "purchaseDate", "expiresOn", "lastInspectionOn", "nextInspectionDue", "lastAnnualInspectionOn", "nextAnnualInspectionDue", "notes"]}
     workflow={{ field: "status", statuses: PPE_STATUSES.filter((s) => s !== "all") }}
-    toggle={{ field: "isDraft", label: "Draf" }}
+    toggle={{ field: "isDraft", label: fieldLabelId("isDraft") }}
   />;
 }
 export function PpeBanksPage() { return <ModulePage title="Pustaka APD" description="Pustaka kriteria inspeksi APD yang dapat dipakai ulang." back="/ppe" nav={PPE_NAV} />; }

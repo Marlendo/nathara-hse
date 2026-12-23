@@ -24,7 +24,8 @@ import {
 } from "react";
 import { apiFetch } from "../lib/api";
 import { HseSubNavTabs as SubNav } from "./hse-module-tabs";
-import { Notice, PageHeader, ToastCard, type HseToastItem } from "./ui/shared";
+import {
+  actionLabel, Notice, PageHeader, ToastCard, type HseToastItem } from "./ui/shared";
 
 type Band = "low" | "medium" | "high";
 type Cell = { score: number; label: string; color: string };
@@ -304,7 +305,7 @@ export function RiskMatrixEditorPage({ title, description, back, nav }: Props) {
               disabled={loading || !dirty || saving}
               onClick={() => setConfirmOpen(true)}
             >
-              {saving ? "Menyimpan…" : "Simpan matriks"}
+              {saving ? "Menyimpan…" : `${actionLabel("save")} matriks`}
             </button>
             <button
               type="button"
@@ -453,7 +454,7 @@ export function RiskMatrixEditorPage({ title, description, back, nav }: Props) {
                   disabled={saving}
                   onClick={() => setConfirmOpen(false)}
                 >
-                  Batal
+                  {actionLabel("close")}
                 </button>
                 <button
                   type="button"
@@ -462,7 +463,7 @@ export function RiskMatrixEditorPage({ title, description, back, nav }: Props) {
                   disabled={saving}
                   onClick={() => void save()}
                 >
-                  {saving ? "Menyimpan…" : "Simpan"}
+                  {saving ? "Menyimpan…" : actionLabel("save")}
                 </button>
               </div>
             </footer>

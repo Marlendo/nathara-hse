@@ -7,7 +7,7 @@
  * NOL dependency baru; ink tidak pernah disimpan di browser (hanya memori).
  */
 import { useEffect, useRef, useState } from "react";
-import { ButtonGroup } from "./ui/shared";
+import { ButtonGroup, actionLabel, termLabel } from "./ui/shared";
 
 type SignaturePadProps = {
   title?: string;
@@ -95,10 +95,10 @@ export function SignaturePad({ title, saving = false, error, onCancel, onSave }:
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
       role="dialog"
       aria-modal="true"
-      aria-label={title ?? "Tanda tangan"}
+      aria-label={title ?? termLabel("signature")}
     >
       <div className="card w-full max-w-2xl space-y-3">
-        <h2 className="text-lg font-semibold">{title ?? "Tanda tangan"}</h2>
+        <h2 className="text-lg font-semibold">{title ?? termLabel("signature")}</h2>
         <p className="muted">
           Gambar tanda tangan penandatangan pada kotak berikut. Pastikan isi penilaian sudah
           ditinjau sebelum menyimpan.
@@ -134,7 +134,7 @@ export function SignaturePad({ title, saving = false, error, onCancel, onSave }:
             Bersihkan
           </button>
           <button type="button" className="btn" disabled={saving} onClick={onCancel}>
-            Batal
+            {actionLabel("close")}
           </button>
           <button
             type="button"
@@ -142,7 +142,7 @@ export function SignaturePad({ title, saving = false, error, onCancel, onSave }:
             disabled={saving || !hasInk || !reviewed}
             onClick={save}
           >
-            {saving ? "Menyimpan…" : "Simpan tanda tangan"}
+            {saving ? "Menyimpan…" : `${actionLabel("save")} ${termLabel("signature")}`}
           </button>
         </ButtonGroup>
       </div>

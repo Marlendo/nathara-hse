@@ -16,7 +16,7 @@ import {
   type FormEvent,
   type ReactNode,
 } from "react";
-import { FormField } from "./ui/shared";
+import { FormField, actionLabel, fieldLabelId, termLabel } from "./ui/shared";
 
 /* ------------------------------ label ID ---------------------------------- */
 export const INCIDENT_TYPES: Record<string, string> = {
@@ -104,7 +104,7 @@ export function emptyIncidentForm(): IncidentFormValues {
 /** Validasi FE identik di admin + workspace; pesan Bahasa Indonesia. */
 export function incidentFormIssue(values: IncidentFormValues): string | null {
   if (!values.title.trim() || !values.occurredAt || !values.type || !values.severity) {
-    return "Jenis, tingkat keparahan, judul, dan waktu kejadian wajib diisi.";
+    return `${termLabel("incidentType")}, ${fieldLabelId("severity").toLowerCase()}, ${fieldLabelId("title").toLowerCase()}, dan ${fieldLabelId("occurredAt").toLowerCase()} wajib diisi.`;
   }
   if (values.title.trim().length > INCIDENT_TITLE_MAX) {
     return `Judul maksimal ${INCIDENT_TITLE_MAX} karakter.`;
@@ -139,7 +139,7 @@ export function IncidentFormFields({
 }) {
   return (
     <div className="space-y-3">
-      <FormField label="Jenis insiden *">
+      <FormField label={`${termLabel("incidentType")} *`}>
         <select className={inputClass} value={values.type} disabled={disabled} required
           onChange={(e) => onChange("type", e.target.value)}>
           {Object.entries(INCIDENT_TYPES).map(([value, label]) => (
@@ -147,7 +147,7 @@ export function IncidentFormFields({
           ))}
         </select>
       </FormField>
-      <FormField label="Tingkat keparahan *">
+      <FormField label={`${fieldLabelId("severity")} *`}>
         <select className={inputClass} value={values.severity} disabled={disabled} required
           onChange={(e) => onChange("severity", e.target.value)}>
           {Object.entries(INCIDENT_SEVERITIES).map(([value, label]) => (
@@ -155,21 +155,21 @@ export function IncidentFormFields({
           ))}
         </select>
       </FormField>
-      <FormField label="Judul *">
+      <FormField label={`${fieldLabelId("title")} *`}>
         <input className={inputClass} value={values.title} maxLength={INCIDENT_TITLE_MAX}
           disabled={disabled} required placeholder="Judul singkat kejadian"
           onChange={(e) => onChange("title", e.target.value)} />
       </FormField>
-      <FormField label="Waktu kejadian *">
+      <FormField label={`${fieldLabelId("occurredAt")} *`}>
         <input className={inputClass} type="datetime-local" value={values.occurredAt}
           disabled={disabled} required onChange={(e) => onChange("occurredAt", e.target.value)} />
       </FormField>
-      <FormField label="Lokasi">
+      <FormField label={fieldLabelId("location")}>
         <input className={inputClass} value={values.location} maxLength={LOCATION_MAX}
           disabled={disabled} placeholder="Lokasi kejadian"
           onChange={(e) => onChange("location", e.target.value)} />
       </FormField>
-      <FormField label="Deskripsi">
+      <FormField label={fieldLabelId("description")}>
         <textarea className={inputClass} rows={4} maxLength={DESCRIPTION_MAX}
           value={values.description} disabled={disabled}
           placeholder="Ceritakan kejadian secara singkat"
@@ -201,7 +201,7 @@ export function IncidentFormModal({
   onSubmit,
   onClose,
   saving,
-  submitLabel = "Kirim laporan",
+  submitLabel = actionLabel("sendReport"),
   submittingLabel = "Mengirim…",
   submitDisabled = false,
   message,
@@ -315,7 +315,7 @@ export function IncidentFormModal({
             {message ? <p role="status" className="hse-modal-message">{message}</p> : null}
             <div className="hse-modal-actions">
               <button type="button" className="btn hse-modal-btn-cancel"
-                disabled={saving} onClick={requestClose}>Batal</button>
+                disabled={saving} onClick={requestClose}>{actionLabel("close")}</button>
               <button type="submit" className="btn hse-modal-btn-save"
                 disabled={saving || submitDisabled}>
                 {saving ? submittingLabel : submitLabel}

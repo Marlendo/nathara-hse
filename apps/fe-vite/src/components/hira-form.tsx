@@ -7,7 +7,7 @@
  */
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { apiFetch } from "../lib/api";
-import { FormField } from "./ui/shared";
+import { FormField, actionLabel, fieldLabelId, termLabel } from "./ui/shared";
 
 export const HIRA_JOB_SCOPE_MAX = 5000;
 const LOCATION_MAX = 500;
@@ -35,13 +35,13 @@ export function emptyHiraForm(): HiraFormValues {
 /** Validasi FE identik dengan batas body server; pesan Bahasa Indonesia. */
 export function hiraFormIssue(values: HiraFormValues): string | null {
   if (!values.jobScope.trim() || !values.occurredAt) {
-    return "Lingkup pekerjaan dan waktu penilaian wajib diisi.";
+    return `${fieldLabelId("jobScope")} dan ${fieldLabelId("occurredAt").toLowerCase()} wajib diisi.`;
   }
   if (values.jobScope.trim().length > HIRA_JOB_SCOPE_MAX) {
-    return `Lingkup pekerjaan maksimal ${HIRA_JOB_SCOPE_MAX} karakter.`;
+    return `${fieldLabelId("jobScope")} maksimal ${HIRA_JOB_SCOPE_MAX} karakter.`;
   }
   if (values.locationOnSite.trim().length > LOCATION_MAX) {
-    return `Lokasi maksimal ${LOCATION_MAX} karakter.`;
+    return `${fieldLabelId("locationOnSite")} maksimal ${LOCATION_MAX} karakter.`;
   }
   if (values.assessmentTypeId.trim() && !UUID_RE.test(values.assessmentTypeId.trim())) {
     return "ID jenis penilaian harus berupa UUID. Kosongkan bila belum tersedia.";
@@ -91,22 +91,22 @@ export function HiraFormFields({
   }, []);
   return (
     <div className="space-y-3">
-      <FormField label="Lingkup pekerjaan *">
+      <FormField label={`${fieldLabelId("jobScope")} *`}>
         <textarea className={inputClass} rows={5} maxLength={HIRA_JOB_SCOPE_MAX}
           value={values.jobScope} disabled={disabled} required
           placeholder="Jelaskan pekerjaan yang akan dinilai"
           onChange={(e) => onChange("jobScope", e.target.value)} />
       </FormField>
-      <FormField label="Waktu penilaian *">
+      <FormField label={`${fieldLabelId("occurredAt")} *`}>
         <input className={inputClass} type="datetime-local" value={values.occurredAt}
           disabled={disabled} required onChange={(e) => onChange("occurredAt", e.target.value)} />
       </FormField>
-      <FormField label="Lokasi di site">
+      <FormField label={fieldLabelId("locationOnSite")}>
         <input className={inputClass} value={values.locationOnSite} maxLength={LOCATION_MAX}
           disabled={disabled} placeholder="Opsional — mis. Area produksi A"
           onChange={(e) => onChange("locationOnSite", e.target.value)} />
       </FormField>
-      <FormField label="Jenis penilaian"
+      <FormField label={termLabel("assessmentType")}
         hint="Opsional. Kosongkan bila belum tersedia; admin HSE dapat menentukannya kemudian.">
         {typeOptions.length > 0 ? (
           <select className={inputClass} value={values.assessmentTypeId}
@@ -146,7 +146,7 @@ export function HiraFormModal({
   onSubmit,
   onClose,
   saving,
-  submitLabel = "Ajukan HIRA",
+  submitLabel = actionLabel("submitHira"),
   submittingLabel = "Mengirim…",
   submitDisabled = false,
   message,
@@ -248,7 +248,7 @@ export function HiraFormModal({
             {message ? <p role="status" className="hse-modal-message">{message}</p> : null}
             <div className="hse-modal-actions">
               <button type="button" className="btn hse-modal-btn-cancel"
-                disabled={saving} onClick={requestClose}>Batal</button>
+                disabled={saving} onClick={requestClose}>{actionLabel("close")}</button>
               <button type="submit" className="btn hse-modal-btn-save"
                 disabled={saving || submitDisabled}>
                 {saving ? submittingLabel : submitLabel}

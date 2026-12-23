@@ -15,6 +15,7 @@
  * NOL dependency baru, NOL secret, NOL next/*.
  */
 import { useEffect, useId, useRef, type FormEvent } from "react";
+import { actionLabel } from "./ui/shared";
 
 /**
  * `type` tetap string (backward-compatible dengan semua pemanggil lama).
@@ -187,10 +188,10 @@ export function HseCreateModal({
             )}
             <div className="hse-modal-actions">
               <button type="button" className="btn hse-modal-btn-cancel" onClick={onClose}>
-                Batal
+                {actionLabel("close")}
               </button>
               <button type="submit" className="btn hse-modal-btn-save" disabled={saving}>
-                {saving ? "Menyimpan…" : "Simpan"}
+                {saving ? "Menyimpan…" : actionLabel("save")}
               </button>
             </div>
           </footer>

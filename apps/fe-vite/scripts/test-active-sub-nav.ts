@@ -1,11 +1,14 @@
 /**
- * Regression test logika tab modul — TANPA dependency baru (Bun built-in).
+ * Regression test logika tab modul DAN nav atas (admin + non-admin) —
+ * TANPA dependency baru (Bun built-in).
  * Dijalankan: bun apps/fe-vite/scripts/test-active-sub-nav.ts
  *
  * Fokus: TEPAT SATU tab aktif. `/inspections` adalah awalan `/inspections/records`,
  * jadi exact match harus menang dan tab induk TIDAK boleh ikut aktif.
+ * `activeNavHref` di `pages.tsx` memakai `activeSubNavHref` yang sama.
  */
 import { activeSubNavHref } from "../src/components/hse-module-tabs";
+import { navLabel } from "../src/components/ui/labels";
 
 type Nav = { label: string; href: string };
 
@@ -110,9 +113,40 @@ const MODULES: Record<string, Nav[]> = {
   tools: nav(["Tools", "/tools"], ["Safe distance", "/tools/safe-distance"]),
 };
 
-type Case = { name: string; path: string; items: Nav[]; expected: string | null };
+/** Nav modul NON-ADMIN di top navbar (urutan mengikuti nav admin). */
+const GENERAL_NAV = nav(
+  [navLabel("incidents"), "/workspace/insiden"],
+  [navLabel("hira"), "/workspace/hira"],
+  [navLabel("capa"), "/workspace/tindakan-korektif"],
+);
+
+/** Nav modul ADMIN di top navbar (tidak berubah). */
+const ADMIN_MODULE_NAV = nav(
+  [navLabel("incidents"), "/incidents"],
+  [navLabel("hira"), "/hazard-assessments"],
+  [navLabel("capa"), "/corrective-actions"],
+  [navLabel("documents"), "/documents"],
+  [navLabel("equipment"), "/equipment"],
+);
+
+type Case = { name: string; path: string; items: Nav[]; expected: string | null; expectedLabel?: string };
 
 const cases: Case[] = [
+  // Top navbar non-admin: tiap seksi rute sendiri, aktif pada rute & sub-rutenya.
+  { name: "non-admin: /workspace/insiden → Insiden", path: "/workspace/insiden", items: GENERAL_NAV, expected: "/workspace/insiden", expectedLabel: "Insiden" },
+  { name: "non-admin: /workspace/hira → HIRA", path: "/workspace/hira", items: GENERAL_NAV, expected: "/workspace/hira", expectedLabel: "HIRA" },
+  { name: "non-admin: /workspace/tindakan-korektif → Tindakan korektif", path: "/workspace/tindakan-korektif", items: GENERAL_NAV, expected: "/workspace/tindakan-korektif", expectedLabel: "Tindakan korektif" },
+  { name: "non-admin: sub-rute insiden → Insiden", path: "/workspace/insiden/550e8400", items: GENERAL_NAV, expected: "/workspace/insiden", expectedLabel: "Insiden" },
+  { name: "non-admin: sub-rute hira → HIRA", path: "/workspace/hira/550e8400/detail", items: GENERAL_NAV, expected: "/workspace/hira", expectedLabel: "HIRA" },
+  { name: "non-admin: sub-rute capa → Tindakan korektif", path: "/workspace/tindakan-korektif/550e8400", items: GENERAL_NAV, expected: "/workspace/tindakan-korektif", expectedLabel: "Tindakan korektif" },
+  { name: "non-admin: trailing slash → HIRA", path: "/workspace/hira/", items: GENERAL_NAV, expected: "/workspace/hira", expectedLabel: "HIRA" },
+  { name: "non-admin: query/hash diabaikan", path: "/workspace/tindakan-korektif?status=open#rows", items: GENERAL_NAV, expected: "/workspace/tindakan-korektif", expectedLabel: "Tindakan korektif" },
+  { name: "non-admin: /workspace → redirect (nol tab aktif)", path: "/workspace", items: GENERAL_NAV, expected: null },
+  { name: "non-admin: path tak dikenal → redirect (nol tab aktif)", path: "/workspace/foo/bar", items: GENERAL_NAV, expected: null },
+  // Top navbar admin tidak berubah.
+  { name: "admin: /incidents/42 → Insiden", path: "/incidents/42", items: ADMIN_MODULE_NAV, expected: "/incidents", expectedLabel: "Insiden" },
+  { name: "admin: /hazard-assessments/42 → HIRA", path: "/hazard-assessments/42", items: ADMIN_MODULE_NAV, expected: "/hazard-assessments", expectedLabel: "HIRA" },
+  { name: "admin: /corrective-actions/42 → Tindakan korektif", path: "/corrective-actions/42", items: ADMIN_MODULE_NAV, expected: "/corrective-actions", expectedLabel: "Tindakan korektif" },
   { name: "inspections/records → hanya Records", path: "/inspections/records", items: MODULES.inspections!, expected: "/inspections/records" },
   { name: "documents → Documents", path: "/documents", items: MODULES.documents!, expected: "/documents" },
   { name: "documents/ (trailing slash) → Documents", path: "/documents/", items: MODULES.documents!, expected: "/documents" },
@@ -143,7 +177,10 @@ for (const testCase of cases) {
   const activeLabels = testCase.items
     .filter((item) => winner === item.href)
     .map((item) => item.label);
-  const ok = winner === testCase.expected && activeLabels.length <= 1;
+  const ok =
+    winner === testCase.expected &&
+    activeLabels.length <= 1 &&
+    (testCase.expectedLabel === undefined || activeLabels[0] === testCase.expectedLabel);
   if (!ok) failed++;
   console.log(
     `${ok ? "PASS" : "FAIL"}  ${testCase.name} → ${activeLabels.join(", ") || "(none)"}`,

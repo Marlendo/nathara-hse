@@ -897,10 +897,10 @@ export function DashboardPage() {
         {CUSTOMIZE_LINK}
       </HseHero>
       <div className="hse-content">
-        {/* SA-HSE-0027 P1-NA — tautan `/workspace` khusus non-admin di bawah ini. */}
+        {/* SA-HSE-0027 P1-NA — tautan seksi Insiden `/workspace/insiden` khusus non-admin. */}
         <HseSection id="hse-workspace" eyebrow="Ruang kerja" title="Ruang kerja saya">
           <div className="hse-svc-grid">
-            <Link to="/workspace" className="hse-svc-card" data-role={role}>
+            <Link to="/workspace/insiden" className="hse-svc-card" data-role={role}>
               <span className="hse-svc-icon" aria-hidden="true">
                 ⚠
               </span>

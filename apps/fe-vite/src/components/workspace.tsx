@@ -1,7 +1,9 @@
 /**
- * SA-HSE-0027 P1-NA — `/workspace`: ruang kerja non-admin (D-N11 B).
+ * SA-HSE-0027 P1-NA — ruang kerja non-admin (D-N11 B): rute terpisah
+ * `/workspace/insiden`, `/workspace/hira`, `/workspace/tindakan-korektif`
+ * (tab bar lama dipindah ke nav atas; `/workspace` → `/workspace/insiden`).
  *
- * Tab Insiden (pelapor, D-N1 A/D-N3 B/D-N7 A/D-N8 A), HIRA (crew
+ * Insiden (pelapor, D-N1 A/D-N3 B/D-N7 A/D-N8 A), HIRA (crew
  * penandatangan, D-N1 B/D-N5 B), CAPA (owner, D-N4 A). Semua data lewat
  * endpoint G1 milik-sendiri `/v1/general/*` — guard sejati di BE Hono;
  * halaman ini hanya kosmetik/urutan tampil. Admin/HSE tidak memakai
@@ -61,7 +63,6 @@ import {
   fieldLabelId,
   hiraStateLabel,
   moduleLabel,
-  navLabel,
   statusLabelId,
   termLabel,
   type DataTableColumn,
@@ -1053,11 +1054,18 @@ function CapaSection({ notify, mapped }: { notify: Notify; mapped: boolean }) {
 }
 
 /* --------------------------------- Halaman -------------------------------- */
-type Tab = "incidents" | "hira" | "capa";
-
-export function WorkspacePage() {
+/**
+ * Satu shell bersama untuk ketiga rute seksi: header, banner mapping,
+ * toast, dan admin-check (D-N12 B). Tab bar tidak lagi dirender di sini —
+ * pemilihan seksi ada di nav atas (`AppNav`). Filter status tetap state lokal
+ * tiap seksi (TANPA URL), sama seperti sebelumnya.
+ */
+function WorkspaceShell({
+  renderSection,
+}: {
+  renderSection: (notify: Notify, mapped: boolean) => React.ReactNode;
+}) {
   const isAdmin = useIsAdmin();
-  const [tab, setTab] = useState<Tab>("incidents");
   const [toast, setToast] = useState<Toast>(null);
   const [mapped, setMapped] = useState<boolean | null>(null);
   // SA-HSE-0031 — bedakan banner: `inactive` (baris ada, nonaktif)
@@ -1102,12 +1110,6 @@ export function WorkspacePage() {
     );
   }
 
-  const tabs: Array<{ key: Tab; label: string }> = [
-    { key: "incidents", label: navLabel("incidents") },
-    { key: "hira", label: navLabel("hira") },
-    { key: "capa", label: navLabel("capa") },
-  ];
-
   return (
     <div className="mx-auto max-w-4xl space-y-4">
       <PageHeader
@@ -1129,28 +1131,21 @@ export function WorkspacePage() {
 
       <ToastCard toast={toast} />
 
-      <div className="flex flex-wrap gap-2" role="tablist" aria-label="Ruang kerja saya">
-        {tabs.map((item) => (
-          <button
-            key={item.key}
-            type="button"
-            role="tab"
-            aria-selected={tab === item.key}
-            className="btn"
-            disabled={tab === item.key}
-            onClick={() => { setTab(item.key); setToast(null); }}
-          >
-            {item.label}
-          </button>
-        ))}
-      </div>
-
-      {mapped !== null && tab === "incidents" && (
-        <IncidentSection notify={notify} mapped={mapped} />
-      )}
-      {mapped !== null && tab === "hira" && <HiraSection notify={notify} mapped={mapped} />}
-      {mapped !== null && tab === "capa" && <CapaSection notify={notify} mapped={mapped} />}
-      {mapped === null && <EmptyState>Memuat…</EmptyState>}
+      {mapped !== null
+        ? renderSection(notify, mapped)
+        : <EmptyState>Memuat…</EmptyState>}
     </div>
   );
+}
+
+export function WorkspaceIncidentPage() {
+  return <WorkspaceShell renderSection={(notify, mapped) => <IncidentSection notify={notify} mapped={mapped} />} />;
+}
+
+export function WorkspaceHiraPage() {
+  return <WorkspaceShell renderSection={(notify, mapped) => <HiraSection notify={notify} mapped={mapped} />} />;
+}
+
+export function WorkspaceCapaPage() {
+  return <WorkspaceShell renderSection={(notify, mapped) => <CapaSection notify={notify} mapped={mapped} />} />;
 }

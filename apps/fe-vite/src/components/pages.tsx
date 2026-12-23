@@ -9,6 +9,7 @@ import { Link, Outlet, useLocation } from "@tanstack/react-router";
 import { fetchGeneralMe } from "../lib/auth";
 import { useIsAdmin } from "../lib/use-is-admin";
 import { runCallback } from "../lib/sso/callback";
+import { activeSubNavHref } from "./hse-module-tabs";
 import { PageHeader, navLabel } from "./ui/shared";
 
 const ACCESS_DENIED = "Akun Anda tidak memiliki akses HSE — hubungi admin.";
@@ -112,6 +113,17 @@ const MODULE_NAV = [
 ] as const;
 
 /**
+ * Nav modul NON-ADMIN (G1): urutan sama seperti nav admin (Insiden, HIRA,
+ * Tindakan korektif), tapi menunjuk rute ruang kerja milik-sendiri.
+ * Label dari kamus tunggal `ui/labels.ts`; admin memakai `MODULE_NAV` utuh.
+ */
+const GENERAL_MODULE_NAV = [
+  { label: navLabel("incidents"), href: "/workspace/insiden" },
+  { label: navLabel("hira"), href: "/workspace/hira" },
+  { label: navLabel("capa"), href: "/workspace/tindakan-korektif" },
+] as const;
+
+/**
  * SA-HSE-0029 — navigasi admin Organisasi + Karyawan (akun SSO). Dirender
  * HANYA saat `isAdmin === true` (kosmetik dari `/v1/auth/me`); guard sejati
  * tetap BE A1 + layout `appLayout` (FE bukan guard).
@@ -125,30 +137,25 @@ const ADMIN_NAV = [
 
 /**
  * Pola tab HelpDesk non-admin (`deskActiveTab`): SATU penentu tab aktif —
- * paling banyak satu `aria-current="page"`. Cocok persis atau awalan
- * `/…/`, pemenang awalan terpanjang. Murni kosmetik; guard tetap 100% BE.
+ * paling banyak satu `aria-current="page"`. Memakai `activeSubNavHref`
+ * (exact menang, lalu awalan terpanjang `/…/`) supaya state aktif nav atas
+ * diuji oleh fixture yang sama dengan sub-nav modul. Murni kosmetik; guard
+ * tetap 100% BE.
  */
 function activeNavHref(pathname: string, hrefs: readonly string[]): string | null {
-  const raw = pathname.split("?")[0]!.split("#")[0]!;
-  const path = raw.length > 1 ? raw.replace(/\/+$/, "") : raw;
-  let winner: string | null = null;
-  for (const href of hrefs) {
-    const match = path === href || path.startsWith(`${href}/`);
-    if (match && (winner === null || href.length > winner.length)) winner = href;
-  }
-  return winner;
+  return activeSubNavHref(pathname, hrefs.map((href) => ({ label: "", href })));
 }
 
 function AppNav({ isAdmin }: { isAdmin: boolean | null }) {
   const pathname = useLocation({ select: (l) => l.pathname });
   // SA-HSE-0021 — tab "My workspace" DIHAPUS untuk semua peran (bukan
   // disembunyikan): rute /my* sudah tidak ada; filter 0011 tidak relevan.
-  const commonHrefs = COMMON_NAV.map((item) => item.href);
-  const moduleHrefs = MODULE_NAV.map((item) => item.href);
-  const adminHrefs = ADMIN_NAV.map((item) => item.href);
+  const navItems = isAdmin === true
+    ? [...COMMON_NAV, ...MODULE_NAV, ...ADMIN_NAV]
+    : [...COMMON_NAV, ...GENERAL_MODULE_NAV];
   const activeHref = activeNavHref(
     pathname,
-    isAdmin === true ? [...commonHrefs, ...moduleHrefs, ...adminHrefs] : commonHrefs,
+    navItems.map((item) => item.href),
   );
   const renderTab = (item: { label: string; href: string }) => (
     <Link
@@ -164,7 +171,9 @@ function AppNav({ isAdmin }: { isAdmin: boolean | null }) {
   return (
     <nav className="app-nav" aria-label="Navigasi utama">
       {COMMON_NAV.map(renderTab)}
-      {isAdmin === true ? MODULE_NAV.map(renderTab) : null}
+      {isAdmin === true
+        ? MODULE_NAV.map(renderTab)
+        : GENERAL_MODULE_NAV.map(renderTab)}
       {isAdmin === true ? ADMIN_NAV.map(renderTab) : null}
     </nav>
   );

@@ -33,8 +33,13 @@ import {
   DashboardPage,
   SearchPage,
 } from "./components/batch2";
-// SA-HSE-0027 P1-NA — ruang kerja non-admin (D-N11 B: `/workspace`).
-import { WorkspacePage } from "./components/workspace";
+// SA-HSE-0027 P1-NA — ruang kerja non-admin (D-N11 B): tiga rute seksi
+// (`/workspace/insiden`, `/workspace/hira`, `/workspace/tindakan-korektif`).
+import {
+  WorkspaceCapaPage,
+  WorkspaceHiraPage,
+  WorkspaceIncidentPage,
+} from "./components/workspace";
 // SA-HSE-0029 — admin Organisasi + Karyawan (A1 di bawah `appLayout`).
 import { EmployeesPage, OrganizationPage } from "./components/admin-org";
 // SA-HSE-0033 P9 — admin Audit Log (A1; guard sejati `admin.audit.read` di BE).
@@ -367,12 +372,38 @@ const searchRoute = createRoute({
   path: "/search",
   component: SearchPage,
 });
-/* SA-HSE-0027 — `/workspace` non-admin di bawah generalLayout (G1);
- * guard sejati tetap BE (`/v1/general/*` milik-sendiri + 403 admin D-N12). */
+/* SA-HSE-0027 — ruang kerja non-admin di bawah generalLayout (G1);
+ * guard sejati tetap BE (`/v1/general/*` milik-sendiri + 403 admin D-N12).
+ * Tab bar dipindah ke nav atas: tiap seksi rute sendiri, `/workspace` dan
+ * path tak dikenal di bawahnya redirect ke Insiden. */
 const workspaceRoute = createRoute({
   getParentRoute: () => generalLayout,
   path: "/workspace",
-  component: WorkspacePage,
+  beforeLoad: () => {
+    throw redirect({ href: "/workspace/insiden" });
+  },
+});
+const workspaceIncidentRoute = createRoute({
+  getParentRoute: () => generalLayout,
+  path: "/workspace/insiden",
+  component: WorkspaceIncidentPage,
+});
+const workspaceHiraRoute = createRoute({
+  getParentRoute: () => generalLayout,
+  path: "/workspace/hira",
+  component: WorkspaceHiraPage,
+});
+const workspaceCapaRoute = createRoute({
+  getParentRoute: () => generalLayout,
+  path: "/workspace/tindakan-korektif",
+  component: WorkspaceCapaPage,
+});
+const workspaceFallbackRoute = createRoute({
+  getParentRoute: () => generalLayout,
+  path: "/workspace/$",
+  beforeLoad: () => {
+    throw redirect({ href: "/workspace/insiden" });
+  },
 });
 /* SA-HSE-0021 — `/my` + 9 anak DIHAPUS total; URL lama → 404 ramah root. */
 
@@ -610,6 +641,10 @@ const routeTree = rootRoute.addChildren([
     dashboardCustomizeRoute,
     searchRoute,
     workspaceRoute,
+    workspaceIncidentRoute,
+    workspaceHiraRoute,
+    workspaceCapaRoute,
+    workspaceFallbackRoute,
     notificationsRoute,
     notificationPreferencesRoute,
     feedRoute,

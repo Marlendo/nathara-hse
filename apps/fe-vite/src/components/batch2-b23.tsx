@@ -15,10 +15,38 @@ import { listEntity } from "../lib/data";
 import { DetailExport, ListExport, SpecialExport } from "./batch2-b26";
 import { HseCreateModal } from "./hse-create-modal";
 import { HseSubNavTabs as SubNav } from "./hse-module-tabs";
-import { ButtonGroup, DataTable, DetailField, EmptyState, FilterBar, Notice as SharedNotice, PageHeader, Pagination as SharedPagination, StatusBadge as SharedStatusBadge, StatusFilterSelect, fieldLabelId, statusLabelId } from "./ui/shared";
+import { ButtonGroup, DataTable, DetailField, EmptyState, FilterBar, Notice as SharedNotice, PageHeader, Pagination as SharedPagination, StatusBadge as SharedStatusBadge, StatusFilterSelect, actionLabel, fieldLabelId, statusLabelId, termLabel } from "./ui/shared";
 
 type Row = Record<string, unknown>;
+type WorkflowAction = { to: string; label: string; confirm?: string };
+type ToggleSpec = {
+  field: string;
+  label: string;
+  onLabel?: string;
+  offLabel?: string;
+  confirm?: (row: Row) => string | undefined;
+  hint?: (row: Row) => string | null;
+};
+type ApiErrorBody = {
+  error?: {
+    message?: string;
+    details?: { allowed?: unknown[]; reason?: string; fields?: string[]; issues?: string[] };
+  };
+};
 const EMPTY = "—";
+
+/** Pesan error server (409 locked_required / invalid_transition / 400 issues) terbaca di UI. */
+function serverErrorMessage(result: { ok: boolean; data: unknown }, fallback: string): string {
+  const err = (result.data as ApiErrorBody | null)?.error;
+  if (!err?.message) return fallback;
+  const allowed = err.details?.allowed;
+  const parts: string[] = [];
+  if (allowed && allowed.length > 0) parts.push(`allowed: ${allowed.join(", ")}`);
+  if (err.details?.reason) parts.push(`reason: ${err.details.reason}`);
+  if (err.details?.fields?.length) parts.push(err.details.fields.join(", "));
+  if (err.details?.issues?.length) parts.push(err.details.issues.join(", "));
+  return `${err.message}${parts.length > 0 ? ` (${parts.join("; ")})` : ""}`;
+}
 
 function str(value: unknown, fallback = EMPTY): string {
   if (value === null || value === undefined || value === "") return fallback;
@@ -178,7 +206,13 @@ type ListSpec = {
   columns: Column[];
   nav: { label: string; href: string }[];
   createLabel?: string;
-  createFields?: { name: string; label: string; required?: boolean; type?: string }[];
+  createFields?: {
+    name: string;
+    label: string;
+    required?: boolean;
+    type?: string;
+    options?: readonly { value: string; label: string }[];
+  }[];
 };
 
 function DomainListPage({ spec }: { spec: ListSpec }) {
@@ -203,7 +237,7 @@ function DomainListPage({ spec }: { spec: ListSpec }) {
     const result = await mutate(spec.entity, null, body, "POST");
     setSaving(false);
     if (!result.ok) {
-      setMessage("Gagal menyimpan. Periksa isian dan coba lagi.");
+      setMessage(serverErrorMessage(result, "Gagal menyimpan. Periksa isian dan coba lagi."));
       return;
     }
     setForm({});
@@ -259,6 +293,11 @@ function DomainListPage({ spec }: { spec: ListSpec }) {
 }
 
 /* ------------------------------ detail page ------------------------------- */
+/**
+ * SA-HSE-0034 §8 — `actions` aditif (equipment tetap memakai `statuses`);
+ * pesan error server (409 `invalid_transition` / `locked_required` / `locked`)
+ * ditampilkan apa adanya supaya pengguna tahu tindakan yang dibutuhkan.
+ */
 function DomainDetailPage({
   entity,
   basePath,
@@ -271,8 +310,12 @@ function DomainDetailPage({
   basePath: string;
   title: string;
   fields: string[];
-  workflow?: { field: string; statuses: readonly string[] };
-  toggle?: { field: string; label: string };
+  workflow?: {
+    field: string;
+    statuses?: readonly string[];
+    actions?: Record<string, readonly WorkflowAction[]>;
+  };
+  toggle?: ToggleSpec;
 }) {
   const params = useParams({ strict: false }) as { id?: string };
   const id = params.id ?? "";
@@ -285,19 +328,23 @@ function DomainDetailPage({
     setMessage("");
     const result = await mutate(entity, id, { [workflow?.field ?? "status"]: status });
     setBusy(false);
-    setMessage(result.ok ? `Status → ${statusLabelId(status)}` : "Gagal mengubah status.");
+    setMessage(result.ok ? `Status → ${statusLabelId(status)}` : serverErrorMessage(result, "Gagal mengubah status."));
     if (result.ok) reload();
   }
 
   async function flip() {
     if (!toggle || !row) return;
+    const confirm = toggle.confirm?.(row);
+    if (confirm && !window.confirm(confirm)) return;
     setBusy(true);
     setMessage("");
     const result = await mutate(entity, id, { [toggle.field]: !row[toggle.field] });
     setBusy(false);
-    setMessage(result.ok ? `${toggle.label} → ${!row[toggle.field] ? "ya" : "tidak"}` : "Gagal menyimpan.");
+    setMessage(result.ok ? `${toggle.label} → ${!row[toggle.field] ? "ya" : "tidak"}` : serverErrorMessage(result, "Gagal menyimpan."));
     if (result.ok) reload();
   }
+
+  const toggleHint = toggle && row ? toggle.hint?.(row) ?? null : null;
 
   return (
     <div className="space-y-5">
@@ -316,24 +363,46 @@ function DomainDetailPage({
             <section className="card space-y-3">
               <h2 className="text-lg font-semibold">Alur kerja · {statusLabelId(row[workflow.field])}</h2>
               <ButtonGroup>
-                {workflow.statuses.map((status) => (
-                  <button key={status} type="button" className="btn" disabled={busy} onClick={() => void transition(status)}>
-                    {statusLabelId(status)}
-                  </button>
-                ))}
+                {workflow.actions ? (
+                  (workflow.actions[String(row[workflow.field])] ?? []).map((action) => (
+                    <button
+                      key={action.to}
+                      type="button"
+                      className="btn"
+                      disabled={busy}
+                      onClick={() => {
+                        if (action.confirm && !window.confirm(action.confirm)) return;
+                        void transition(action.to);
+                      }}
+                    >
+                      {action.label}
+                    </button>
+                  ))
+                ) : (
+                  (workflow.statuses ?? []).map((status) => (
+                    <button key={status} type="button" className="btn" disabled={busy} onClick={() => void transition(status)}>
+                      {statusLabelId(status)}
+                    </button>
+                  ))
+                )}
               </ButtonGroup>
-              {message && <Notice>{message}</Notice>}
             </section>
           )}
           {toggle && (
             <section className="card space-y-3">
               <h2 className="text-lg font-semibold">{toggle.label}</h2>
-              <button type="button" className="btn" disabled={busy} onClick={() => void flip()}>
-                {row[toggle.field] ? "Nonaktifkan" : "Aktifkan"}
-              </button>
-              {message && <Notice>{message}</Notice>}
+              {toggleHint ? (
+                <p className="muted">{toggleHint}</p>
+              ) : (
+                <button type="button" className="btn" disabled={busy} onClick={() => void flip()}>
+                  {row[toggle.field]
+                    ? toggle.onLabel ?? "Nonaktifkan"
+                    : toggle.offLabel ?? "Aktifkan"}
+                </button>
+              )}
             </section>
           )}
+          {message && <Notice>{message}</Notice>}
         </>
       )}
     </div>
@@ -437,8 +506,8 @@ export function InspectionsPage() {
     createLabel: "Mulai inspeksi",
     createFields: [
       { name: "reference", label: "Referensi", required: true },
-      { name: "occurredAt", label: "Waktu kejadian", type: "datetime-local" },
-      { name: "locationOnSite", label: "Lokasi" },
+      { name: "occurredAt", label: fieldLabelId("occurredAt"), type: "datetime-local", required: true },
+      { name: "locationOnSite", label: fieldLabelId("locationOnSite") },
     ],
   }} />;
 }
@@ -454,7 +523,7 @@ export function InspectionRecordsPage() {
     createLabel: "Catatan baru",
     createFields: [
       { name: "reference", label: "Referensi", required: true },
-      { name: "occurredAt", label: "Waktu kejadian", type: "datetime-local" },
+      { name: "occurredAt", label: fieldLabelId("occurredAt"), type: "datetime-local", required: true },
     ],
   }} />;
 }
@@ -463,11 +532,43 @@ export function InspectionRecordNewPage() {
   return <NewRedirect to="/inspections/records" />;
 }
 
+/** SA-HSE-0034 §2/§8 (D1 Ya, D2 Tidak) — aksi sah per status inspeksi. */
+const INSPECTION_ACTIONS: Record<string, readonly WorkflowAction[]> = {
+  draft: [{ to: "in_progress", label: actionLabel("startWork") }],
+  in_progress: [{ to: "submitted", label: actionLabel("send") }],
+  submitted: [
+    {
+      to: "closed",
+      label: actionLabel("closeRecord"),
+      confirm: "Tutup inspeksi ini? Inspeksi harus terkunci dulu.",
+    },
+  ],
+  closed: [
+    {
+      to: "in_progress",
+      label: actionLabel("reopen"),
+      confirm: "Buka lagi inspeksi ini? Inspeksi tetap terkunci sampai Anda membuka kuncinya.",
+    },
+  ],
+};
+
 export function InspectionRecordDetailPage() {
   return <DomainDetailPage
     entity="inspections" basePath="/inspections/records" title="Catatan inspeksi"
     fields={["reference", "typeId", "status", "occurredAt", "siteOrgUnitId", "locationOnSite", "inspectorTenantUserId", "supervisorTenantUserId", "notes", "submittedAt", "closedAt", "locked"]}
-    workflow={{ field: "status", statuses: INSPECTION_STATUSES.filter((s) => s !== "all") }}
+    workflow={{ field: "status", actions: INSPECTION_ACTIONS }}
+    toggle={{
+      field: "locked",
+      label: termLabel("locked"),
+      onLabel: actionLabel("unlock"),
+      offLabel: actionLabel("lock"),
+      confirm: (row) => row.locked
+        ? "Buka kunci inspeksi ini? Isi inspeksi dapat diubah kembali."
+        : "Kunci inspeksi ini? Isi tidak dapat diubah sampai dibuka kuncinya.",
+      hint: (row) => row.status === "closed" && row.locked
+        ? "Buka lagi inspeksi untuk membuka kunci."
+        : null,
+    }}
   />;
 }
 

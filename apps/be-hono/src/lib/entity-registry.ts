@@ -24,6 +24,7 @@ import {
   hazidAssessments,
   incidents,
   inspectionRecords,
+  inspectionTypes,
   journalEntries,
   orgUnits,
   ppeItems,
@@ -60,6 +61,14 @@ import {
   isCapaStatus,
   type CapaStatus,
 } from "./capa-workflow";
+import {
+  INSPECTION_MANAGED_FIELDS,
+  allowedInspectionTransitions,
+  checkInspectionClose,
+  inspectionReference,
+  isInspectionStatus,
+  type InspectionStatus,
+} from "./inspection-workflow";
 import { hasPermission, tenantIdFor, type Principal } from "./principal";
 
 type AnyTable = any;
@@ -400,13 +409,51 @@ export async function insertEntityRow(
   if (entity.key === "incidents") {
     values.reference = incidentReference(new Date(), randomUUID());
   }
+  // SA-HSE-0034 §5 — `inspections.reference` selalu dibuat server
+  // (`INS-<tahun>-<8hex>`); nilai kiriman klien diabaikan. Validasi
+  // typeId/occurredAt/status/field managed ada di route POST (400, bukan 500).
+  if (entity.key === "inspections") {
+    values.reference = inspectionReference(new Date(), randomUUID());
+  }
   // SA-HSE §54a P1 — role hse_app memakai FORCE RLS: INSERT harus berjalan
   // dalam transaksi dengan `app.tenant_id` dari mapping sesi (bukan klien).
   // `set_config(..., true)` transaction-local → tidak bocor ke request lain.
   const insert = async (tx: AnyDb) => {
+    // SA-HSE-0034 §5.6 — FK composite (tenant_id, type_id): validasi ada
+    // di tenant yang sama sebelum insert agar typeId tak dikenal → 400
+    // `{issues:["typeId"]}`, bukan 500 FK 23503.
+    if (entity.key === "inspections" && typeof values.typeId === "string") {
+      const typeTable: AnyTable = inspectionTypes;
+      const [found] = await tx
+        .select({ id: typeTable.id })
+        .from(typeTable)
+        .where(
+          and(
+            eq(typeTable.tenantId, tenantId),
+            eq(typeTable.id, values.typeId),
+            isNull(typeTable.deletedAt),
+          ),
+        )
+        .limit(1);
+      if (!found) {
+        throw new ApiWriteError(400, "invalid_request", "Body inspeksi tidak valid.", {
+          issues: ["typeId"],
+        });
+      }
+    }
     const [row] = await tx.insert(entity.table).values(values).returning();
     return safeRow(row);
   };
+  if (entity.key === "inspections") {
+    try {
+      return await withTenantDb(tenantId, insert, db);
+    } catch (err) {
+      // SA-HSE-0034 §6 — hanya jalur inspections; `fail()` global tidak diubah.
+      const mapped = inspectionErrorOutcome(err);
+      if (mapped) throw inspectionOutcomeToApiError(mapped);
+      throw err;
+    }
+  }
   return withTenantDb(tenantId, insert, db);
 }
 
@@ -960,6 +1007,211 @@ export async function patchCorrectiveActionRow(
     });
     return { kind: "ok", row: safeRow(row) };
   }, "write");
+}
+
+/* ---------------- SA-HSE-0034 — alur Inspeksi (Step 4) -------------------- */
+
+export type InspectionPatchOutcome =
+  | { kind: "ok"; row: Record<string, unknown> }
+  | { kind: "not_found" }
+  | { kind: "invalid_fields"; fields: string[] }
+  | { kind: "invalid_transition"; from: string; allowed: readonly string[] }
+  | { kind: "locked_required" }
+  | { kind: "locked"; reason: "locked_content" | "closed" }
+  | { kind: "conflict"; fields?: string[] };
+
+type InspectionDbErrorOutcome =
+  | { kind: "locked_required" }
+  | { kind: "conflict"; fields?: string[] }
+  | { kind: "invalid_fields"; fields: string[] };
+
+/**
+ * SA-HSE-0034 §6 — pemetaan sinyal DB khusus inspections lewat rantai `cause`
+ * (pola `hazidErrorChain`). Tidak cocok → `null` (lempar ulang → 500 existing).
+ */
+function inspectionErrorOutcome(err: unknown): InspectionDbErrorOutcome | null {
+  for (const e of hazidErrorChain(err)) {
+    const constraint = e?.constraint ? String(e.constraint) : undefined;
+    if (e?.code === "23514" && constraint === "inspection_records_closed_locked_ck") {
+      return { kind: "locked_required" };
+    }
+    if (e?.code === "23505" && constraint === "inspection_records_tenant_reference_ux") {
+      return { kind: "conflict", fields: ["reference"] };
+    }
+    if (e?.code === "23503") {
+      return { kind: "invalid_fields", fields: [constraint ?? "typeId"] };
+    }
+  }
+  return null;
+}
+
+/** Terjemahkan outcome error inspections ke `ApiWriteError` (dipakai jalur POST). */
+function inspectionOutcomeToApiError(outcome: InspectionDbErrorOutcome): ApiWriteError {
+  switch (outcome.kind) {
+    case "locked_required":
+      return new ApiWriteError(409, "locked_required", "Inspeksi harus terkunci dulu sebelum ditutup.", {
+        reason: "not_locked",
+        locked: false,
+      });
+    case "conflict":
+      return new ApiWriteError(409, "conflict", "Data berubah bersamaan; muat ulang dan coba lagi.",
+        outcome.fields ? { fields: outcome.fields } : undefined);
+    case "invalid_fields":
+      return new ApiWriteError(400, "invalid_request", "Field inspeksi tidak valid.", {
+        fields: outcome.fields,
+      });
+  }
+}
+
+/**
+ * PATCH inspeksi dengan state machine SA-HSE-0034 (D1 = Ya, D2–D5 sesuai PM):
+ * - Field server-managed → `invalid_fields` (400).
+ * - `status` (berubah) + key `locked` dalam satu PATCH → `invalid_fields` (400).
+ * - Konten saat `locked=true` → `locked` `locked_content` (409), kecuali
+ *   unlock murni `{locked:false}`; transisi status murni tetap boleh.
+ * - Unlock saat `closed` → `locked` `closed` (409, pre-check sebelum DB).
+ * - Matrix §2: 4 edge sah → CAS + side-effect server + tepat 1 audit
+ *   `status_change` tanpa PII; 8 pasangan ilegal → `invalid_transition` (409).
+ * - `submitted → closed` wajib locked efektif true → `locked_required` (409).
+ * - Lock/unlock sah → CAS `locked = from` + 1 audit `lock`/`unlock`;
+ *   no-op (status sama / lock sama tanpa konten) → 200 tanpa audit.
+ * - Seluruh query (SELECT ... FOR UPDATE, CAS, audit) dalam satu `scopedDb`
+ *   dengan GUC `app.tenant_id` aktif (SA-HSE §55a A1).
+ */
+export async function patchInspectionRow(
+  entity: EntityDef,
+  principal: Principal,
+  id: string,
+  body: Record<string, unknown>,
+): Promise<InspectionPatchOutcome> {
+  const managed = INSPECTION_MANAGED_FIELDS.filter((k) => k in body);
+  if (managed.length > 0) return { kind: "invalid_fields", fields: [...managed] };
+
+  const idCol = rawColumn(entity.table, "id");
+  const statusCol = rawColumn(entity.table, "status");
+  const lockedCol = rawColumn(entity.table, "locked");
+  if (!idCol || !statusCol || !lockedCol) return { kind: "not_found" };
+  const incoming = body.status;
+  if (incoming !== undefined && (typeof incoming !== "string" || !isInspectionStatus(incoming))) {
+    return { kind: "invalid_fields", fields: ["status"] };
+  }
+  const hasLockKey = "locked" in body;
+  const contentKeys = Object.keys(body).filter((k) => k !== "status" && k !== "locked");
+
+  try {
+    return await scopedDb(principal, async (tx: AnyDb): Promise<InspectionPatchOutcome> => {
+      const where = and(eq(idCol, id), tenantFilter(entity, principal), deletedFilter(entity));
+      const [current] = await tx.select().from(entity.table).where(where).limit(1).for("update");
+      if (!current) return { kind: "not_found" };
+      const from = String(current.status);
+      const lockedNow = Boolean(current.locked);
+      const statusChange = incoming !== undefined && incoming !== from;
+
+      // Aturan 2: lock + transisi status dalam satu PATCH dilarang (400).
+      if (statusChange && hasLockKey) return { kind: "invalid_fields", fields: ["locked"] };
+
+      // --- jalur transisi status ---
+      if (incoming !== undefined && statusChange) {
+        const to = incoming as InspectionStatus;
+        // Aturan 1: konten hanya boleh menyertai transisi bila belum locked.
+        if (lockedNow && contentKeys.length > 0) return { kind: "locked", reason: "locked_content" };
+        const allowed = allowedInspectionTransitions(from);
+        if (!allowed.includes(to)) return { kind: "invalid_transition", from, allowed };
+        if (to === "closed") {
+          const check = checkInspectionClose({ locked: lockedNow });
+          if (!check.ok) return { kind: "locked_required" };
+        }
+        const actorTenantUserId =
+          principal.kind === "session"
+            ? await resolveActorTenantUserId(tx, principal, current.tenantId)
+            : null;
+        const sideEffects: Record<string, unknown> =
+          to === "submitted"
+            ? { submittedAt: new Date(), submittedByTenantUserId: actorTenantUserId }
+            : to === "closed"
+              ? { closedAt: new Date(), closedByTenantUserId: actorTenantUserId }
+              : to === "in_progress" && from === "closed"
+                ? { closedAt: null, closedByTenantUserId: null } // buka lagi; submitted* + locked tetap
+                : {};
+        const values = writableValues(entity, body, ["status", "locked", ...INSPECTION_MANAGED_FIELDS]);
+        const [row] = await tx
+          .update(entity.table)
+          .set({ ...values, status: to, ...sideEffects })
+          .where(and(where, eq(statusCol, from))) // CAS
+          .returning();
+        if (!row) {
+          const [latest] = await tx.select().from(entity.table).where(where).limit(1);
+          if (!latest) return { kind: "not_found" };
+          const actual = String(latest.status);
+          if (actual === to) return { kind: "ok", row: safeRow(latest) };
+          return { kind: "invalid_transition", from: actual, allowed: allowedInspectionTransitions(actual) };
+        }
+        await tx.insert(auditLogTable).values({
+          tenantId: row.tenantId,
+          actorUserId: principal.kind === "session" ? principal.session.userId : null,
+          entityType: "inspection_record",
+          entityId: id,
+          action: "status_change",
+          summary: `inspection status: ${from} -> ${to}`,
+          before: { status: from },
+          after: { status: to },
+          metadata: { principal: principal.kind, from, to },
+        });
+        return { kind: "ok", row: safeRow(row) };
+      }
+
+      // --- jalur lock/unlock ---
+      if (hasLockKey) {
+        const toLocked = Boolean(body.locked);
+        if (toLocked === lockedNow && contentKeys.length === 0) {
+          return { kind: "ok", row: safeRow(current) }; // no-op tanpa audit
+        }
+        if (lockedNow && contentKeys.length > 0) return { kind: "locked", reason: "locked_content" };
+        if (!toLocked && from === "closed") return { kind: "locked", reason: "closed" };
+        const values = writableValues(entity, body, ["status", "locked", ...INSPECTION_MANAGED_FIELDS]);
+        const [row] = await tx
+          .update(entity.table)
+          .set({ ...values, locked: toLocked, updatedAt: new Date() })
+          .where(and(where, eq(lockedCol, lockedNow))) // CAS lock
+          .returning();
+        if (!row) {
+          const [latest] = await tx.select().from(entity.table).where(where).limit(1);
+          if (!latest) return { kind: "not_found" };
+          if (Boolean(latest.locked) === toLocked) return { kind: "ok", row: safeRow(latest) };
+          return { kind: "conflict" };
+        }
+        if (toLocked !== lockedNow) {
+          await tx.insert(auditLogTable).values({
+            tenantId: row.tenantId,
+            actorUserId: principal.kind === "session" ? principal.session.userId : null,
+            entityType: "inspection_record",
+            entityId: id,
+            action: toLocked ? "lock" : "unlock",
+            summary: toLocked ? "Inspection locked" : "Inspection unlocked",
+            before: { locked: lockedNow },
+            after: { locked: toLocked },
+            metadata: { principal: principal.kind },
+          });
+        }
+        return { kind: "ok", row: safeRow(row) };
+      }
+
+      // --- tanpa status/lock: konten (atau no-op status sama) ---
+      if (lockedNow && contentKeys.length > 0) return { kind: "locked", reason: "locked_content" };
+      const row = await patchEntityRowOnTx(
+        tx,
+        entity,
+        principal,
+        id,
+        writableValues(entity, body, [...INSPECTION_MANAGED_FIELDS]),
+      );
+      return row ? { kind: "ok", row } : { kind: "not_found" };
+    }, "write");
+  } catch (err) {
+    const mapped = inspectionErrorOutcome(err);
+    if (mapped) return mapped;
+    throw err;
+  }
 }
 
 /** Soft-delete bila kolom `deletedAt` ada. */

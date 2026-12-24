@@ -21,10 +21,12 @@ import {
   patchEntityRow,
   patchCorrectiveActionRow,
   patchHazardAssessmentRow,
+  patchInspectionRow,
   publicApiEntity,
   transitionIncidentRow,
 } from "../../lib/entity-registry";
 import { capaCreateIssues } from "../../lib/capa-workflow";
+import { inspectionCreateIssues } from "../../lib/inspection-workflow";
 import { isIncidentStatus } from "../../lib/incident-workflow";
 import { attachIncidentReporter } from "../../lib/incident-reporter";
 import { ApiWriteError, runIdempotentMutation } from "../../lib/idempotency";
@@ -116,6 +118,16 @@ entityRoutes.post("/:entity", denyNonHseSession, requirePrincipal, csrfGuard, as
       if (issues.length > 0) {
         auditReject("entity-validation", { reason: "corrective-actions" });
         return apiError(c, 400, "invalid_request", "Body corrective action tidak valid.", { issues });
+      }
+    }
+    // SA-HSE-0034 §5 — kontrak create inspeksi: typeId + occurredAt wajib,
+    // status hanya draft, field server-managed ditolak; `reference` dibuat
+    // server di insertEntityRow. Mencegah 500 NOT NULL / FK.
+    if (params.data.entity === "inspections") {
+      const issues = inspectionCreateIssues(writeBody);
+      if (issues.length > 0) {
+        auditReject("entity-validation", { reason: "inspections" });
+        return apiError(c, 400, "invalid_request", "Body inspeksi tidak valid.", { issues });
       }
     }
     const key = c.req.header("idempotency-key") ?? null;
@@ -327,6 +339,60 @@ entityRoutes.patch("/:entity/:id", denyNonHseSession, requirePrincipal, csrfGuar
                 "verifier_is_owner",
                 "Pemeriksa tidak boleh sama dengan penanggung jawab (owner) CAPA.",
                 { reason: "owner_is_verifier" },
+              );
+            case "ok":
+              return { status: 200, body: { entity: params.data.entity, data: outcome.row } };
+          }
+        }
+        // SA-HSE-0034 §4 — state machine + locked + audit inspeksi.
+        // Kontrak PATCH tetap; intercept khusus entity `inspections`.
+        if (params.data.entity === "inspections") {
+          const outcome = await patchInspectionRow(
+            entity,
+            g.principal,
+            params.data.id,
+            writeBody,
+          );
+          switch (outcome.kind) {
+            case "not_found":
+              throw new ApiWriteError(404, "not_found", "Record tidak ditemukan");
+            case "invalid_fields":
+              throw new ApiWriteError(
+                400,
+                "invalid_request",
+                `Field dikelola server: ${outcome.fields.join(", ")}`,
+                { fields: outcome.fields },
+              );
+            case "invalid_transition":
+              auditReject("inspection-transition", { status: 409, reason: "invalid-transition" });
+              throw new ApiWriteError(
+                409,
+                "invalid_transition",
+                `Transisi status tidak diizinkan: ${outcome.from} -> ${String(writeBody.status)}.`,
+                { from: outcome.from, to: writeBody.status, allowed: outcome.allowed },
+              );
+            case "locked_required":
+              throw new ApiWriteError(
+                409,
+                "locked_required",
+                "Inspeksi harus terkunci dulu sebelum ditutup.",
+                { reason: "not_locked", locked: false },
+              );
+            case "locked":
+              throw new ApiWriteError(
+                409,
+                "locked",
+                outcome.reason === "closed"
+                  ? "Inspeksi closed tidak bisa dibuka kuncinya. Buka lagi (→ in_progress) dulu."
+                  : "Inspeksi terkunci. Buka kunci dulu untuk mengubah isi.",
+                { reason: outcome.reason },
+              );
+            case "conflict":
+              throw new ApiWriteError(
+                409,
+                "conflict",
+                "Data berubah bersamaan; muat ulang dan coba lagi.",
+                outcome.fields ? { fields: outcome.fields } : undefined,
               );
             case "ok":
               return { status: 200, body: { entity: params.data.entity, data: outcome.row } };

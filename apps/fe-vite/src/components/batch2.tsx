@@ -221,6 +221,7 @@ const MINE_WIDGETS = [
   { title: `${moduleLabel("inspections")} saya`, entity: "inspections" },
   { title: `${moduleLabel("training")} saya`, entity: "training" },
   { title: `${moduleLabel("documents")} saya`, entity: "documents" },
+  { title: `${moduleLabel("equipment")} saya`, entity: "equipment" },
 ] as const;
 
 /* -------------------------------------------------------------------------- *
@@ -247,6 +248,7 @@ const MINE_ENTITIES = [
   "inspections",
   "training",
   "documents",
+  "equipment",
 ] as const;
 
 type DashRow = Record<string, unknown>;
@@ -935,6 +937,7 @@ export function DashboardPage() {
       "corrective-actions": "/workspace/tindakan-korektif",
       inspections: "/workspace/inspeksi",
       documents: "/workspace/dokumen",
+      equipment: "/workspace/peralatan",
     },
     7,
   );

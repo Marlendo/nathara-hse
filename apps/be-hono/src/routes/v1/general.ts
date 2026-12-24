@@ -38,6 +38,7 @@ import { reporterViewInTx } from "../../lib/incident-reporter";
 import { attachCapaVerifierInTx } from "../../lib/capa-people";
 import { attachInspectionPeopleInTx } from "../../lib/inspection-people";
 import { attachDocumentPeopleInTx } from "../../lib/document-people";
+import { attachEquipmentHolderInTx } from "../../lib/equipment-people";
 import { ApiWriteError } from "../../lib/idempotency";
 import {
   csrfGuard,
@@ -53,6 +54,7 @@ import { SignatureInkError, decodeSignatureDataUrl } from "../../lib/signature-i
 import {
   CA_STATUSES,
   DOCUMENT_STATUSES,
+  EQUIPMENT_STATUSES,
   INCIDENT_SEVERITIES,
   INCIDENT_TYPES,
   INSPECTION_STATUSES,
@@ -71,6 +73,7 @@ type GroupType =
   | "inspections"
   | "people"
   | "documents"
+  | "equipment"
   | "hazid_assessments"
   | "training";
 
@@ -80,6 +83,7 @@ const SEARCH_GROUPS: ReadonlyArray<{ type: GroupType; entity: string }> = [
   { type: "inspections", entity: "inspections" },
   { type: "people", entity: "people" },
   { type: "documents", entity: "documents" },
+  { type: "equipment", entity: "equipment" },
   { type: "hazid_assessments", entity: "hazard-assessments" },
   { type: "training", entity: "training" },
 ];
@@ -227,6 +231,7 @@ const incidentsTable: any = (schema as any).incidents;
 const capaTable: any = (schema as any).correctiveActions;
 const inspectionTable: any = (schema as any).inspectionRecords;
 const documentsTable: any = (schema as any).documents;
+const equipmentTable: any = (schema as any).equipmentItems;
 const assessmentTable: any = (schema as any).hazidAssessments;
 const assessmentTypesTable: any = (schema as any).hazidAssessmentTypes;
 const signatureTable: any = (schema as any).hazidAssessmentSignatures;
@@ -1917,6 +1922,99 @@ generalRoutes.get("/documents/:id", requireGeneralPrincipal, async (c) => {
       const data = await attachDocumentPeopleInTx(db, ctx.tenantId, safeRow(row));
       apiHeaders(c, principal);
       return c.json({ entity: "documents", data });
+    });
+  } catch (err) {
+    return failMine(c, err);
+  }
+});
+
+/* ------------- SA-HSE-0036 D — Peralatan yang dipegang saya ---------------- */
+// D36-9 ditunda (tidak ada lapor hilang di Fase D); D36-11 ditunda ke Fase G:
+// TANPA POST/PATCH G1, checkout, atau work order.
+
+function ownEquipmentWhere(ctx: MyContext, id?: string, status?: string) {
+  const personIds = ctx.personIds?.length ? ctx.personIds : [NO_PERSON_SENTINEL];
+  const filters: any[] = [
+    eq(equipmentTable.tenantId, ctx.tenantId),
+    inArray(equipmentTable.currentHolderPersonId, personIds),
+    isNull(equipmentTable.deletedAt),
+  ];
+  if (id) filters.push(eq(equipmentTable.id, id));
+  if (status) filters.push(eq(equipmentTable.status, status));
+  return and(...filters);
+}
+
+const NO_PERSON_SENTINEL = "00000000-0000-0000-0000-000000000000";
+
+/** GET /v1/general/equipment — hanya peralatan di tangan `people` milik sesi. */
+generalRoutes.get("/equipment", requireGeneralPrincipal, async (c) => {
+  try {
+    const principal = c.get("principal") as GeneralPrincipal;
+    const checked = await requireMyContext(c, principal, "entity.read.mine");
+    if (checked instanceof Response) return checked;
+    const ctx = checked;
+    ctx.personIds = await resolvePersonIds(ctx); // fail-closed: tanpa people → []
+    const status = c.req.query("status");
+    if (status && !(EQUIPMENT_STATUSES as readonly string[]).includes(status)) {
+      return invalidBody(c, ["status"]);
+    }
+    const query = parseEntityQuery(c.req.query() as Record<string, string>);
+    const filters: any[] = [ownEquipmentWhere(ctx, undefined, status ?? undefined)];
+    if (query.q) {
+      filters.push(
+        or(
+          ilike(equipmentTable.assetTag, `%${query.q}%`),
+          ilike(equipmentTable.name, `%${query.q}%`),
+          ilike(equipmentTable.serialNumber, `%${query.q}%`),
+        ),
+      );
+    }
+    const where = and(...filters);
+    return ctxDb(ctx, async (db: any) => {
+      const [rows, totals] = await Promise.all([
+        db
+          .select()
+          .from(equipmentTable)
+          .where(where)
+          .orderBy(desc(equipmentTable.createdAt), desc(equipmentTable.id))
+          .limit(query.limit)
+          .offset(query.offset),
+        db.select({ c: count() }).from(equipmentTable).where(where),
+      ]);
+      apiHeaders(c, principal);
+      return c.json({
+        entity: "equipment",
+        data: rows.map(safeRow),
+        total: Number(totals[0]?.c ?? 0),
+        limit: query.limit,
+        offset: query.offset,
+      });
+    });
+  } catch (err) {
+    return failMine(c, err);
+  }
+});
+
+/** GET /v1/general/equipment/:id — bukan pemegang → 404; baca-saja. */
+generalRoutes.get("/equipment/:id", requireGeneralPrincipal, async (c) => {
+  try {
+    const principal = c.get("principal") as GeneralPrincipal;
+    const checked = await requireMyContext(c, principal, "entity.read.mine");
+    if (checked instanceof Response) return checked;
+    const ctx = checked;
+    ctx.personIds = await resolvePersonIds(ctx);
+    const id = c.req.param("id");
+    if (!UUID_RE.test(id)) return notFoundMine(c);
+    return ctxDb(ctx, async (db: any) => {
+      const [row] = await db
+        .select()
+        .from(equipmentTable)
+        .where(ownEquipmentWhere(ctx, id))
+        .limit(1);
+      if (!row) return notFoundMine(c);
+      const data = await attachEquipmentHolderInTx(db, ctx.tenantId, safeRow(row));
+      apiHeaders(c, principal);
+      return c.json({ entity: "equipment", data });
     });
   } catch (err) {
     return failMine(c, err);

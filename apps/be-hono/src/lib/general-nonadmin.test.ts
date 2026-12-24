@@ -50,6 +50,7 @@ const OWNER_USER = "user-owner-1";
 const OTHER_USER = "user-other-1";
 const ADMIN_USER = "user-admin-uji-1";
 const NOMAP_USER = "user-nomapping-1";
+const NOPERSON_USER = "user-noperson-1";
 const PERSON_OWNER = "55555555-5555-4555-8555-555555555555";
 const PERSON_OTHER = "66666666-6666-4666-8666-666666666666";
 const ASSESSMENT_ID = "77777777-7777-4777-8777-777777777777";
@@ -107,6 +108,7 @@ function resetAll() {
     { id: OWNER_TU, tenantId: TENANT_ID, userId: OWNER_USER, status: "active", removedAt: null, displayName: "Budi Pelapor" },
     { id: OTHER_TU, tenantId: TENANT_ID, userId: OTHER_USER, status: "active", removedAt: null },
     { id: nextUuid(), tenantId: TENANT_ID, userId: ADMIN_USER, status: "active", removedAt: null },
+    { id: nextUuid(), tenantId: TENANT_ID, userId: NOPERSON_USER, status: "active", removedAt: null },
   ];
   state.people = [
     { id: PERSON_OWNER, tenantId: TENANT_ID, userId: OWNER_USER, status: "active", deletedAt: null, firstName: "Budi", lastName: "Uji" },
@@ -225,7 +227,26 @@ function resetAll() {
       nextReviewOn: null, createdAt: new Date("2026-03-03T00:00:00.000Z"), deletedAt: null,
     },
   ];
-  state.equipment = [];
+  state.equipment = [
+    {
+      id: EQUIPMENT_ID, tenantId: TENANT_ID, assetTag: "EQ-001", name: "Helm Uji",
+      serialNumber: "SN-001", status: "in_service", ownership: "owned", isMissing: false,
+      currentHolderPersonId: PERSON_OWNER,
+      createdAt: new Date("2026-03-01T00:00:00.000Z"), deletedAt: null,
+    },
+    {
+      id: nextUuid(), tenantId: TENANT_ID, assetTag: "EQ-OTHER", name: "Alat Orang Lain",
+      serialNumber: "SN-002", status: "in_service", ownership: "owned", isMissing: false,
+      currentHolderPersonId: PERSON_OTHER,
+      createdAt: new Date("2026-03-02T00:00:00.000Z"), deletedAt: null,
+    },
+    {
+      id: nextUuid(), tenantId: OTHER_TENANT_ID, assetTag: "EQ-ASING", name: "Alat Asing",
+      serialNumber: "SN-003", status: "in_service", ownership: "rented", isMissing: false,
+      currentHolderPersonId: PERSON_OTHER,
+      createdAt: new Date("2026-03-03T00:00:00.000Z"), deletedAt: null,
+    },
+  ];
   state.audits = [];
   state.attachments = [];
 }
@@ -287,6 +308,14 @@ function selectRows(table: unknown, where: unknown, selection?: any): Row[] {
       .map((r) => ({ ...r }));
   }
   if (table === people) {
+    // SA-HSE-0036 D — enrichment holder: `inArray(people.id, [...])` + tenant
+    // + deletedAt IS NULL; dibedakan dari `resolvePersonIds` (eq user_id).
+    if (/\bin\s*\(\s*\$/.test(sqlTextOf(where))) {
+      const ids = uuids.filter((u) => state.people.some((p) => p.id === u));
+      return state.people
+        .filter((p) => !p.deletedAt && uuids.includes(p.tenantId) && (ids.length === 0 || ids.includes(p.id)))
+        .map((p) => ({ ...p }));
+    }
     const personIds = uuids.filter((u) => state.people.some((p) => p.id === u));
     return state.people
       .filter((p) => !p.deletedAt)
@@ -603,6 +632,7 @@ const OWNER_COOKIE = cookieFor(OWNER_USER);
 const OTHER_COOKIE = cookieFor(OTHER_USER);
 const ADMIN_COOKIE = cookieFor(ADMIN_USER, "admin", "HSE");
 const NOMAP_COOKIE = cookieFor(NOMAP_USER);
+const NOPERSON_COOKIE = cookieFor(NOPERSON_USER);
 const ORIGIN = "http://localhost:4000";
 
 async function req(
@@ -1222,5 +1252,44 @@ describe("SA-HSE-0036 C — Dokumen milik pemilik baca-saja (P-DOC/N-DOC)", () =
     const search = await req("GET", "/v1/general/search?q=SOP-001");
     const group = search.json.groups.find((g: any) => g.type === "documents");
     expect(group.items[0].href).toBe("/workspace/dokumen");
+  });
+});
+
+describe("SA-HSE-0036 D — Peralatan yang dipegang saya baca-saja (P-EQ/N-EQ)", () => {
+  test("P-EQ-1/2/N-EQ-1/2/3/5: daftar/detail milik people saya, orang lain & tanpa people 404/kosong, admin 403, anon 401", async () => {
+    resetAll();
+    const list = await req("GET", "/v1/general/equipment");
+    expect(list.status).toBe(200);
+    expect(list.json.total).toBe(1);
+    expect(list.json.data[0].id).toBe(EQUIPMENT_ID);
+    expect(JSON.stringify(list.json)).not.toContain("EQ-OTHER");
+    expect(JSON.stringify(list.json)).not.toContain("EQ-ASING");
+
+    const detail = await req("GET", `/v1/general/equipment/${EQUIPMENT_ID}`);
+    expect(detail.status).toBe(200);
+    expect(detail.json.data.currentHolderName).toBe("Budi Uji");
+    expect(detail.json.data.status).toBe("in_service");
+
+    expect((await req("GET", "/v1/general/equipment?status=in_service&q=EQ-001")).json.data).toHaveLength(1);
+    expect((await req("GET", "/v1/general/equipment?status=foo")).status).toBe(400);
+
+    const other = state.equipment[1]!;
+    expect((await req("GET", `/v1/general/equipment/${other.id}`)).status).toBe(404);
+    expect((await req("PATCH", `/v1/general/equipment/${EQUIPMENT_ID}`, { status: "lost" })).status).toBe(404);
+    expect((await req("PATCH", `/v1/general/equipment/${EQUIPMENT_ID}`, { isMissing: true })).status).toBe(404);
+    expect((await req("POST", "/v1/general/equipment", { assetTag: "EQ-BARU" })).status).toBe(404);
+
+    const noperson = await req("GET", "/v1/general/equipment", undefined, NOPERSON_COOKIE);
+    expect(noperson.status).toBe(200);
+    expect(noperson.json.data).toHaveLength(0);
+    expect(noperson.json.total).toBe(0);
+
+    expect((await req("GET", "/v1/general/equipment", undefined, ADMIN_COOKIE)).status).toBe(403);
+    expect((await req("GET", "/v1/general/equipment", undefined, null)).status).toBe(401);
+    expect(gucTenants).not.toContain(OTHER_TENANT_ID);
+
+    const search = await req("GET", "/v1/general/search?q=EQ-001");
+    const group = search.json.groups.find((g: any) => g.type === "equipment");
+    expect(group.items[0].href).toBe("/workspace/peralatan");
   });
 });

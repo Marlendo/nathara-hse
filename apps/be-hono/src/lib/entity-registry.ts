@@ -9,7 +9,7 @@
  * schema/database dinormalisasi ke `any` di boundary ini — TANPA ubah dep
  * atau lockfile (SA §12: NOL dep baru).
  */
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { and, count, desc, eq, ilike, isNull, or } from "drizzle-orm";
 import {
   auditLog,
@@ -27,6 +27,7 @@ import {
   inspectionTypes,
   journalEntries,
   orgUnits,
+  people,
   ppeItems,
   reportDefinitions,
   reportRuns,
@@ -430,6 +431,12 @@ export async function insertEntityRow(
   if (entity.key === "inspections") {
     values.reference = inspectionReference(new Date(), randomUUID());
   }
+  // SA-HSE-0036 D (P-EQ-0) — `equipment_items.qr_token` NOT NULL tanpa
+  // default; form FE tidak mengirimnya → generate server (16 char base64url
+  // pola token bulk-QR `equipment-labels.ts`), TANPA nilai di bundle/log.
+  if (entity.key === "equipment" && typeof values.qrToken !== "string") {
+    values.qrToken = randomBytes(12).toString("base64url");
+  }
   // SA-HSE §54a P1 — role hse_app memakai FORCE RLS: INSERT harus berjalan
   // dalam transaksi dengan `app.tenant_id` dari mapping sesi (bukan klien).
   // `set_config(..., true)` transaction-local → tidak bocor ke request lain.
@@ -492,6 +499,18 @@ export async function insertEntityRow(
         issues: ["ownerTenantUserId"],
       });
     }
+    // SA-HSE-0036 D — pemegang peralatan wajib `people` di tenant sesi
+    // → 400 `{issues:["currentHolderPersonId"]}` (bukan 500 FK).
+    if (
+      entity.key === "equipment" &&
+      typeof values.currentHolderPersonId === "string" &&
+      values.currentHolderPersonId !== "" &&
+      !(await personValidInTx(tx, tenantId, values.currentHolderPersonId))
+    ) {
+      throw new ApiWriteError(400, "invalid_request", "Body peralatan tidak valid.", {
+        issues: ["currentHolderPersonId"],
+      });
+    }
     const [row] = await tx.insert(entity.table).values(values).returning();
     return safeRow(row);
   };
@@ -537,6 +556,19 @@ async function patchEntityRowOnTx(
   const idCol = rawColumn(entity.table, "id");
   if (!idCol) return null;
   const values = writableValues(entity, body);
+  // SA-HSE-0036 D — validasi pemegang peralatan pada PATCH (null = kosongkan).
+  if (
+    entity.key === "equipment" &&
+    typeof values.currentHolderPersonId === "string" &&
+    values.currentHolderPersonId !== ""
+  ) {
+    const tenantId = await tenantIdFor(principal);
+    if (!tenantId || !(await personValidInTx(tx, tenantId, values.currentHolderPersonId))) {
+      throw new ApiWriteError(400, "invalid_request", "Body peralatan tidak valid.", {
+        issues: ["currentHolderPersonId"],
+      });
+    }
+  }
   // SA-HSE-0036 C — validasi pemilik dokumen pada PATCH (null = kosongkan, boleh).
   if (
     entity.key === "documents" &&
@@ -580,6 +612,27 @@ export type IncidentTransitionOutcome =
 // Boundary `any`: schema `@beaconhs/db` terikat drizzle 0.45.2, BE 0.45.4
 // (pola sama seperti `principal.ts` — TANPA ubah dep/lockfile).
 const tenantUsersTable: any = tenantUsers;
+const peopleTable: any = people;
+
+/** SA-HSE-0036 D — `people` aktif di tenant sesi (pemegang peralatan). */
+async function personValidInTx(
+  tx: AnyDb,
+  tenantId: string,
+  personId: string,
+): Promise<boolean> {
+  const [found] = await tx
+    .select({ id: peopleTable.id })
+    .from(peopleTable)
+    .where(
+      and(
+        eq(peopleTable.tenantId, tenantId),
+        eq(peopleTable.id, personId),
+        isNull(peopleTable.deletedAt),
+      ),
+    )
+    .limit(1);
+  return Boolean(found);
+}
 
 /**
  * SA-HSE-0035 P2a / 0036 B1+C — pastikan id penugasan (`tenant_users.id`)

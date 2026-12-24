@@ -126,6 +126,7 @@ const GENERAL_MODULE_NAV = [
   { label: navLabel("inspections"), href: "/workspace/inspeksi" },
   { label: navLabel("capa"), href: "/workspace/tindakan-korektif" },
   { label: navLabel("documents"), href: "/workspace/dokumen" },
+  { label: navLabel("equipment"), href: "/workspace/peralatan" },
 ] as const;
 
 /**

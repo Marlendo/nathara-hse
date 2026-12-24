@@ -160,8 +160,12 @@ function makeQuery() {
       );
     }
     if (table === people) {
-      const ids = params.filter((p) => peopleRows.some((r) => r.id === p));
-      return peopleRows.filter((r) => ids.length === 0 || ids.includes(r.id));
+      const candidateIds = params.filter(
+        (p) => typeof p === "string" && UUID_RE.test(p) && p !== TENANT_ID && p !== OTHER_TENANT_ID,
+      );
+      return peopleRows
+        .filter((r) => params.includes(r.tenantId))
+        .filter((r) => candidateIds.length === 0 || candidateIds.includes(r.id));
     }
     const list = (() => {
       if (table === inspectionRecords) return state.inspections;
@@ -301,6 +305,11 @@ const {
   documentPeopleMapInTx,
   withDocumentPeople,
 } = await import("./document-people");
+const {
+  attachEquipmentPeople,
+  equipmentHolderMapInTx,
+  withEquipmentPeople,
+} = await import("./equipment-people");
 
 const app = new Hono();
 app.route("/v1/picker-options", pickerRoutes);
@@ -519,5 +528,84 @@ describe("SA-HSE-0036 C — picker document-owners + validasi pemilik + enrichme
     expect(state.orders.some((o) => o === "created_at|id")).toBe(true);
     const detail = await req("/v1/documents/cccccccc-cccc-4ccc-8ccc-cccccccccccc");
     expect(detail.json.data.ownerEmail).toBe("budi@example.test");
+  });
+});
+
+describe("SA-HSE-0036 D — pemegang peralatan + qrToken + enrichment", () => {
+  test("N-EQ-2: picker people hanya anggota tenant sesi, nilai = people.id", async () => {
+    const r = await req("/v1/picker-options?lookup=people");
+    expect(r.status).toBe(200);
+    expect(r.json.options).toEqual([
+      { value: PERSON_ID, label: "Budi Pegang" },
+    ]);
+    expect(JSON.stringify(r.json)).not.toContain("Andi Lintas");
+    expect((await req("/v1/picker-options?lookup=people", NON_HSE_COOKIE)).status).toBe(401);
+  });
+
+  test("P-EQ-0: create peralatan dari form (tanpa qrToken) → 201 + qrToken terisi server", async () => {
+    const entity = publicApiEntity("equipment")!;
+    const ok = await insertEntityRow(entity, sessionPrincipal, {
+      assetTag: "EQ-001", name: "Helm uji",
+    });
+    expect(ok.assetTag).toBe("EQ-001");
+    expect(ok.currentHolderPersonId).toBeNull();
+    // safeRow menyaring /token/i — bukti token terisi di DB state.
+    expect(state.equipment[0]?.qrToken).toMatch(/^[A-Za-z0-9_-]{16}$/);
+  });
+
+  test("N-EQ-4: insert/PATCH pemegang tak dikenal / lintas tenant → 400 issues", async () => {
+    const entity = publicApiEntity("equipment")!;
+    const ok = await insertEntityRow(entity, sessionPrincipal, {
+      assetTag: "EQ-002", name: "Alat uji", currentHolderPersonId: PERSON_ID,
+    });
+    expect(ok.currentHolderPersonId).toBe(PERSON_ID);
+    for (const bad of [PERSON_OTHER_ID, "00000000-0000-4000-8000-000000000099"]) {
+      let caught: any = null;
+      try {
+        await insertEntityRow(entity, sessionPrincipal, { assetTag: "EQ-BAD", currentHolderPersonId: bad });
+      } catch (err) {
+        caught = err;
+      }
+      expect(caught?.status).toBe(400);
+      expect(caught?.details?.issues).toEqual(["currentHolderPersonId"]);
+    }
+    state.equipment = [{
+      id: "dddddddd-dddd-4ddd-8ddd-dddddddddddd", tenantId: TENANT_ID,
+      assetTag: "EQ-002", status: "in_service", currentHolderPersonId: null, deletedAt: null,
+    }];
+    const badPatch = await req(
+      "/v1/equipment/dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+      ADMIN_COOKIE,
+      { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ currentHolderPersonId: PERSON_OTHER_ID }) },
+    );
+    expect(badPatch.status).toBe(400);
+    expect(badPatch.json.error.details.issues).toContain("currentHolderPersonId");
+    const clearPatch = await req(
+      "/v1/equipment/dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+      ADMIN_COOKIE,
+      { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ currentHolderPersonId: null }) },
+    );
+    expect(clearPatch.status).toBe(200);
+  });
+
+  test("P-EQ-1: enrichment currentHolderName + A1 GET list/detail + orderBy equipment", async () => {
+    const rows = [{ id: "dddddddd-dddd-4ddd-8ddd-dddddddddddd", currentHolderPersonId: PERSON_ID }];
+    const map = await equipmentHolderMapInTx(fakeDb, TENANT_ID, rows);
+    expect(map.get(PERSON_ID)).toBe("Budi Pegang");
+    expect(withEquipmentPeople(rows[0]!, map).currentHolderName).toBe("Budi Pegang");
+    const attached = await attachEquipmentPeople(sessionPrincipal, rows[0]!);
+    expect(attached.currentHolderName).toBe("Budi Pegang");
+
+    state.equipment = [{
+      id: "dddddddd-dddd-4ddd-8ddd-dddddddddddd", tenantId: TENANT_ID,
+      assetTag: "EQ-002", name: "Alat uji", status: "in_service",
+      ownership: "owned", isMissing: false, currentHolderPersonId: PERSON_ID, deletedAt: null,
+    }];
+    const list = await req("/v1/equipment");
+    expect(list.status).toBe(200);
+    expect(list.json.data[0].currentHolderName).toBe("Budi Pegang");
+    expect(state.orders.some((o) => o === "created_at|id")).toBe(true);
+    const detail = await req("/v1/equipment/dddddddd-dddd-4ddd-8ddd-dddddddddddd");
+    expect(detail.json.data.currentHolderName).toBe("Budi Pegang");
   });
 });

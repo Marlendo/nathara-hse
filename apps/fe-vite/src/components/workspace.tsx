@@ -50,6 +50,7 @@ import { SignaturePad } from "./signature-pad";
 import { formatCapaValue } from "./capa-format";
 import { formatInspectionValue } from "./inspection-format";
 import { formatDocumentValue } from "./document-format";
+import { formatEquipmentValue } from "./equipment-format";
 import {
   ButtonGroup,
   DataTable,
@@ -75,7 +76,7 @@ import {
 type Row = Record<string, any>;
 type Toast = { kind: "success" | "error"; text: string } | null;
 type Notify = (kind: "success" | "error", text: string) => void;
-type MinePath = "incidents" | "hira" | "capa" | "inspections" | "documents";
+type MinePath = "incidents" | "hira" | "capa" | "inspections" | "documents" | "equipment";
 
 const EMPTY = "—";
 const PER_PAGE = 25;
@@ -95,6 +96,9 @@ const INSPECTION_STATUS_OPTIONS = [
 ] as const;
 const DOCUMENT_STATUS_OPTIONS = [
   "all", "draft", "under_review", "published", "archived",
+] as const;
+const EQUIPMENT_STATUS_OPTIONS = [
+  "all", "in_service", "out_of_service", "in_repair", "lost", "retired",
 ] as const;
 
 /** Field detail SAMA dengan halaman detail admin (batch2-b22). */
@@ -121,6 +125,11 @@ const DOCUMENT_DETAIL_FIELDS = [
   "title", "key", "description", "typeId", "categoryId", "status",
   "ownerTenantUserId", "reviewFrequencyMonths", "nextReviewOn",
   "headerIssuedOn", "headerRevisedOn", "headerVersionLabel",
+] as const;
+const EQUIPMENT_DETAIL_FIELDS = [
+  "assetTag", "name", "serialNumber", "status", "typeId", "categoryId",
+  "departmentId", "manufacturer", "model", "ownership", "currentSiteOrgUnitId",
+  "currentHolderPersonId", "isMissing", "notes",
 ] as const;
 const DATE_FIELDS = new Set([
   "occurredAt", "assignedOn", "dueOn", "verifiedAt", "closedAt",
@@ -1291,6 +1300,77 @@ function DocumentSection({ notify, mapped }: { notify: Notify; mapped: boolean }
   );
 }
 
+/* ------------------------------- Peralatan -------------------------------- */
+/**
+ * SA-HSE-0036 D (D36-9/D36-11 ditunda) — peralatan di tangan `people` saya,
+ * BACA-SAJA: tanpa tombol status/create/lapor hilang/checkout/WO (Fase G).
+ * Tanpa `people` tertaut sesi → daftar kosong + banner (fail-closed).
+ */
+function EquipmentSection({
+  notify,
+  mapped,
+  personIds,
+}: {
+  notify: Notify;
+  mapped: boolean;
+  personIds: readonly string[];
+}) {
+  const [status, setStatus] = useState("all");
+  const [page, setPage] = useState(1);
+  const { rows, total } = useMineList<Row>(
+    "equipment", status, page, mapped, notify, "Gagal memuat daftar peralatan saya.",
+  );
+  const [detail, setDetail] = useState<Row | null>(null);
+
+  async function openDetail(id: string) {
+    const result = await apiFetch<{ data?: Row }>(`/general/equipment/${id}`);
+    if (!result.ok) {
+      notify("error", errorText(result, "Gagal memuat detail peralatan."));
+      setDetail(null);
+      return;
+    }
+    setDetail(result.data?.data ?? null);
+  }
+
+  return (
+    <div className="space-y-4">
+      {mapped && personIds.length === 0 && (
+        <section className="card space-y-2" role="alert">
+          <p className="font-medium">Belum ada data orang (people) yang tertaut ke akun Anda. Hubungi admin HSE agar peralatan yang Anda pegang dapat ditampilkan.</p>
+        </section>
+      )}
+      <MineListCard
+        title={`${moduleLabel("equipment")} saya`}
+        options={EQUIPMENT_STATUS_OPTIONS}
+        status={status}
+        onStatusChange={(value) => { setStatus(value); setDetail(null); }}
+        page={page}
+        onPageChange={(value) => { setPage(value); setDetail(null); }}
+        total={total}
+        rows={rows}
+        titleKey="name"
+        refKey="assetTag"
+        statusKey="status"
+        dateKey="createdAt"
+        dateLabel={fieldLabelId("createdAt")}
+        openLabel={actionLabel("viewDetail")}
+        onOpen={(id) => void openDetail(id)}
+        mapped={mapped}
+        emptyText={`Belum ada ${moduleLabel("equipment").toLowerCase()} yang tercatat dipegang oleh Anda.`}
+      />
+      {detail && (
+        <div className="space-y-3">
+          <DetailView fields={EQUIPMENT_DETAIL_FIELDS} row={detail} formatValue={formatEquipmentValue} />
+          <section className="card space-y-2">
+            <h2 className="text-lg font-semibold">Detail {str(detail.assetTag)}</h2>
+            <p className="muted text-sm">Peralatan terkendali dikelola admin/HSE. Pembaruan status dan pemegang dilakukan dari modul admin.</p>
+          </section>
+        </div>
+      )}
+    </div>
+  );
+}
+
 /* --------------------------------- Halaman -------------------------------- */
 /**
  * Satu shell bersama untuk ketiga rute seksi: header, banner mapping,
@@ -1301,11 +1381,12 @@ function DocumentSection({ notify, mapped }: { notify: Notify; mapped: boolean }
 function WorkspaceShell({
   renderSection,
 }: {
-  renderSection: (notify: Notify, mapped: boolean) => React.ReactNode;
+  renderSection: (notify: Notify, mapped: boolean, personIds: readonly string[]) => React.ReactNode;
 }) {
   const isAdmin = useIsAdmin();
   const [toast, setToast] = useState<Toast>(null);
   const [mapped, setMapped] = useState<boolean | null>(null);
+  const [personIds, setPersonIds] = useState<readonly string[]>([]);
   // SA-HSE-0031 — bedakan banner: `inactive` (baris ada, nonaktif)
   // vs `unmapped` (belum ditambahkan admin). /me/mapping read-only.
   const [mappingStatus, setMappingStatus] = useState<string | null>(null);
@@ -1316,10 +1397,11 @@ function WorkspaceShell({
 
   useEffect(() => {
     let alive = true;
-    void apiFetch<{ mapped?: boolean; status?: string }>("/general/me/mapping").then((result) => {
+    void apiFetch<{ mapped?: boolean; status?: string; personIds?: string[] }>("/general/me/mapping").then((result) => {
       if (!alive) return;
       if (result.ok) {
         setMapped(result.data?.mapped === true);
+        setPersonIds(Array.isArray(result.data?.personIds) ? result.data.personIds : []);
         setMappingStatus(
           typeof result.data?.status === "string" ? result.data.status : null,
         );
@@ -1340,7 +1422,7 @@ function WorkspaceShell({
         <section className="card space-y-3">
           <p>
             Halaman ini khusus pengguna non-admin. Sebagai admin/HSE, gunakan modul
-            {` ${moduleLabel("incidents")}, ${moduleLabel("hira")}, ${moduleLabel("inspections")}, ${moduleLabel("capa")}, dan ${moduleLabel("documents")} `}dari menu utama.
+            {` ${moduleLabel("incidents")}, ${moduleLabel("hira")}, ${moduleLabel("inspections")}, ${moduleLabel("capa")}, ${moduleLabel("documents")}, dan ${moduleLabel("equipment")} `}dari menu utama.
           </p>
           <Link to={"/dashboard" as never} className="btn">Ke beranda</Link>
         </section>
@@ -1352,7 +1434,7 @@ function WorkspaceShell({
     <div className="mx-auto max-w-4xl space-y-4">
       <PageHeader
         title="Ruang kerja saya"
-        description={`${actionLabel("reportIncident")}, ${termLabel("signature")} ${moduleLabel("hira")}, kerjakan ${moduleLabel("inspections")} dan ${moduleLabel("capa")}, serta baca ${moduleLabel("documents")} yang ditugaskan kepada Anda.`}
+        description={`${actionLabel("reportIncident")}, ${termLabel("signature")} ${moduleLabel("hira")}, kerjakan ${moduleLabel("inspections")} dan ${moduleLabel("capa")}, serta lihat ${moduleLabel("documents")} dan ${moduleLabel("equipment")} milik Anda.`}
       />
 
       {mapped === false && mappingStatus === "inactive" && (
@@ -1370,7 +1452,7 @@ function WorkspaceShell({
       <ToastCard toast={toast} />
 
       {mapped !== null
-        ? renderSection(notify, mapped)
+        ? renderSection(notify, mapped, personIds)
         : <EmptyState>Memuat…</EmptyState>}
     </div>
   );
@@ -1394,4 +1476,12 @@ export function WorkspaceInspectionPage() {
 
 export function WorkspaceDocumentPage() {
   return <WorkspaceShell renderSection={(notify, mapped) => <DocumentSection notify={notify} mapped={mapped} />} />;
+}
+
+export function WorkspaceEquipmentPage() {
+  return <WorkspaceShell
+    renderSection={(notify, mapped, personIds) => (
+      <EquipmentSection notify={notify} mapped={mapped} personIds={personIds} />
+    )}
+  />;
 }

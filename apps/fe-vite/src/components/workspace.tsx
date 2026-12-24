@@ -46,6 +46,7 @@ import {
   type HiraFormValues,
 } from "./hira-form";
 import { SignaturePad } from "./signature-pad";
+import { formatCapaValue } from "./capa-format";
 import {
   ButtonGroup,
   DataTable,
@@ -98,8 +99,9 @@ const HIRA_DETAIL_FIELDS = [
 ] as const;
 const CAPA_DETAIL_FIELDS = [
   "reference", "title", "description", "severity", "status", "source",
-  "assignedOn", "dueOn", "rootCause", "actionTaken", "verificationRequired",
-  "verifiedAt", "verificationNotes", "closedAt", "locked",
+  "ownerTenantUserId", "assignedOn", "dueOn", "rootCause", "actionTaken",
+  "verificationRequired", "verifiedByTenantUserId", "verifiedAt",
+  "verificationNotes", "closedAt", "locked",
 ] as const;
 const DATE_FIELDS = new Set([
   "occurredAt", "assignedOn", "dueOn", "verifiedAt", "closedAt",
@@ -153,14 +155,22 @@ function formatValue(field: string, value: unknown, row: Row): unknown {
 }
 
 /** Card detail pola `DomainDetailPage` (batch2-b22): grid `DetailField`. */
-function DetailView({ fields, row }: { fields: readonly string[]; row: Row }) {
+function DetailView({
+  fields,
+  row,
+  formatValue: customFormatValue,
+}: {
+  fields: readonly string[];
+  row: Row;
+  formatValue?: (field: string, value: unknown, row: Row) => unknown;
+}) {
   return (
     <section className="card grid gap-3 md:grid-cols-3">
       {fields.map((field) => (
         <DetailField
           key={field}
           label={field === "Dilaporkan oleh" ? termLabel("reportedBy") : fieldLabelId(field)}
-          value={formatValue(field, row[field], row)}
+          value={(customFormatValue ?? formatValue)(field, row[field], row)}
         />
       ))}
     </section>
@@ -993,7 +1003,7 @@ function CapaSection({ notify, mapped }: { notify: Notify; mapped: boolean }) {
 
       {detail && (
         <div className="space-y-3">
-          <DetailView fields={CAPA_DETAIL_FIELDS} row={detail} />
+          <DetailView fields={CAPA_DETAIL_FIELDS} row={detail} formatValue={formatCapaValue} />
           <section className="card space-y-3">
             <h2 className="text-lg font-semibold">Detail {str(detail.reference)}</h2>
 
@@ -1021,7 +1031,7 @@ function CapaSection({ notify, mapped }: { notify: Notify; mapped: boolean }) {
                 <ButtonGroup>
                   <button type="button" className="btn" disabled={busy}
                     onClick={() => void patch({ actionTaken: actionTaken.trim() || null }, "Progres tersimpan.")}>
-                    Simpan progres
+                    {actionLabel("saveProgress")}
                   </button>
                   <button type="button" className="btn" disabled={busy}
                     onClick={() => void patch(
@@ -1043,8 +1053,11 @@ function CapaSection({ notify, mapped }: { notify: Notify; mapped: boolean }) {
                 Menunggu verifikasi admin/HSE. Anda tidak bisa mengubah tindakan ini selama proses verifikasi.
               </p>
             )}
-            {(statusValue === "closed" || statusValue === "cancelled") && (
+            {statusValue === "closed" && (
               <p className="muted border-t pt-3 text-sm">{`${moduleLabel("capa")} ini sudah selesai.`}</p>
+            )}
+            {statusValue === "cancelled" && (
+              <p className="muted border-t pt-3 text-sm">{`${moduleLabel("capa")} ini dibatalkan.`}</p>
             )}
           </section>
         </div>

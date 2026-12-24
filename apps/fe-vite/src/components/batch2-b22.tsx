@@ -23,6 +23,7 @@ import {
 } from "./incident-form";
 import { SignaturePad } from "./signature-pad";
 import { HseCreateModal } from "./hse-create-modal";
+import { formatCapaValue } from "./capa-format";
 import { HazardLibraryPage } from "./hazard-library";
 import { HazardSetTaskLibraryPage } from "./hazard-set-task-library";
 import { AssessmentTypeLibraryPage } from "./assessment-type-library";
@@ -515,18 +516,26 @@ function DomainDetailPage({
     const serverError = result.data?.error;
     const allowed = serverError?.details?.allowed;
     const details = serverError?.details;
-    const extra = details?.reason
-      ? typeof details.crewTotal === "number"
-        ? ` (reason: ${details.reason}, signed ${details.signed ?? "?"}/${details.crewTotal})`
-        : ` (reason: ${details.reason})`
+    // SA-HSE-0035 P2b — details BE diterjemahkan ke teks manusia (CAPA).
+    const CAPA_REASON_LABEL: Record<string, string> = {
+      owner_is_verifier: "pemeriksa tidak boleh sama dengan penanggung jawab",
+      session_required: "verifikasi wajib lewat sesi pengguna",
+    };
+    const reasonText = details?.reason
+      ? CAPA_REASON_LABEL[String(details.reason)] ?? String(details.reason)
+      : null;
+    const extra = reasonText
+      ? typeof details?.crewTotal === "number"
+        ? ` (${reasonText}, tanda tangan ${details.signed ?? "?"}/${details.crewTotal})`
+        : ` (${reasonText})`
       : details?.fields && details.fields.length > 0
         ? ` (${details.fields.join(", ")})`
         : details?.current
-          ? ` (sekarang: ${details.current})`
+          ? ` (sekarang: ${statusLabelId(details.current)})`
           : "";
     setMessage(
       serverError?.message
-        ? `${serverError.message}${allowed && allowed.length > 0 ? ` (allowed: ${allowed.join(", ")})` : ""}${extra}`
+        ? `${serverError.message}${allowed && allowed.length > 0 ? ` (diperbolehkan: ${allowed.map((s: unknown) => statusLabelId(s)).join(", ")})` : ""}${extra}`
         : "Gagal mengubah status.",
     );
   }
@@ -1034,8 +1043,9 @@ const CAPA_ACTIONS: Record<string, readonly WorkflowAction[]> = {
 export function CorrectiveActionDetailPage() {
   return <DomainDetailPage
     entity="corrective-actions" basePath="/corrective-actions" title={moduleLabel("capa")}
-    fields={["reference", "title", "description", "severity", "status", "source", "assignedOn", "dueOn", "rootCause", "actionTaken", "verificationRequired", "verifiedAt", "verificationNotes", "closedAt", "locked"]}
+    fields={["reference", "title", "description", "severity", "status", "source", "ownerTenantUserId", "assignedOn", "dueOn", "rootCause", "actionTaken", "verificationRequired", "verifiedByTenantUserId", "verifiedAt", "verificationNotes", "closedAt", "locked"]}
     workflow={{ field: "status", actions: CAPA_ACTIONS }}
+    formatValue={formatCapaValue}
   />;
 }
 

@@ -35,6 +35,7 @@ import {
 import { hazidReference } from "../../lib/hazid-workflow";
 import { incidentReference, isIncidentStatus } from "../../lib/incident-workflow";
 import { reporterViewInTx } from "../../lib/incident-reporter";
+import { attachCapaVerifierInTx } from "../../lib/capa-people";
 import { ApiWriteError } from "../../lib/idempotency";
 import {
   csrfGuard,
@@ -1475,8 +1476,10 @@ generalRoutes.get("/capa/:id", requireGeneralPrincipal, async (c) => {
         .where(ownCapaWhere(ctx, id))
         .limit(1);
       if (!row) return notFoundMine(c);
+      // SA-HSE-0035 P2b — pemilik melihat nama pemeriksa (owner = diri sendiri).
+      const data = await attachCapaVerifierInTx(db, ctx.tenantId, safeRow(row));
       apiHeaders(c, principal);
-      return c.json({ entity: "corrective-actions", data: safeRow(row) });
+      return c.json({ entity: "corrective-actions", data });
     });
   } catch (err) {
     return failMine(c, err);
@@ -1611,8 +1614,12 @@ generalRoutes.patch(
         return updated;
       });
       if (!row) return notFoundMine(c);
+      // SA-HSE-0035 P2b — response PATCH juga memuat nama pemeriksa bila sudah ada.
+      const data = await ctxDb(ctx, (db: any) =>
+        attachCapaVerifierInTx(db, ctx.tenantId, safeRow(row)),
+      );
       apiHeaders(c, principal);
-      return c.json({ entity: "corrective-actions", data: safeRow(row) });
+      return c.json({ entity: "corrective-actions", data });
     } catch (err) {
       return failMine(c, err);
     }

@@ -55,18 +55,62 @@ export function formatIncidentDateTime(value: unknown): string {
   }).format(date);
 }
 
+/** Tampilan kolom `date` (tanpa waktu) → locale Indonesia; kosong → "—". */
+export function formatIncidentDate(value: unknown): string {
+  if (value === null || value === undefined || value === "") return "—";
+  const text = String(value);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(text)) {
+    const date = new Date(`${text}T00:00:00Z`);
+    if (Number.isNaN(date.getTime())) return text;
+    return new Intl.DateTimeFormat("id-ID", {
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+      timeZone: "UTC",
+    }).format(date);
+  }
+  const date = value instanceof Date ? value : new Date(text);
+  if (Number.isNaN(date.getTime())) return String(value);
+  return new Intl.DateTimeFormat("id-ID", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: "Asia/Jakarta",
+  }).format(date);
+}
+
+/**
+ * Label orang dari pasangan field `{nameField, emailField}` yang di-enrich BE.
+ * Tanpa id → `emptyText`; id ada tetapi nama/email tak ter-resolve → "Tidak tercatat".
+ */
+export function tenantUserLabel(
+  row: Record<string, unknown>,
+  idField: string,
+  nameField: string,
+  emailField: string,
+  emptyText: string,
+): string {
+  const name = typeof row[nameField] === "string" ? row[nameField].trim() : "";
+  const email = typeof row[emailField] === "string" ? row[emailField].trim() : "";
+  if (name && email) return `${name} — ${email}`;
+  if (name || email) return name || email;
+  const id = row[idField];
+  return id === null || id === undefined || id === "" ? emptyText : "Tidak tercatat";
+}
+
 /**
  * Label card "Dilaporkan oleh". Fallback diputus di FE: tanpa
  * `reportedByTenantUserId` (dibuat admin A1) → "Admin HSE"; id ada tetapi
  * nama/email tak bisa di-resolve → "Tidak tercatat".
  */
 export function incidentReporterLabel(row: Record<string, unknown>): string {
-  const name = typeof row.reportedByName === "string" ? row.reportedByName.trim() : "";
-  const email = typeof row.reportedByEmail === "string" ? row.reportedByEmail.trim() : "";
-  if (name && email) return `${name} — ${email}`;
-  if (name || email) return name || email;
-  const id = row.reportedByTenantUserId;
-  return id === null || id === undefined || id === "" ? "Admin HSE" : "Tidak tercatat";
+  return tenantUserLabel(
+    row,
+    "reportedByTenantUserId",
+    "reportedByName",
+    "reportedByEmail",
+    "Admin HSE",
+  );
 }
 
 export const INCIDENT_TITLE_MAX = 240;

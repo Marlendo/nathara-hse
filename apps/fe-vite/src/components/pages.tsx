@@ -104,9 +104,12 @@ const COMMON_NAV = [
   { label: "Notifikasi", href: "/notifications" },
 ] as const;
 
+// SA-HSE-0036 Fase A (D36-1=A) — Inspeksi setelah HIRA, sebelum CAPA;
+// href menunjuk list kanonis `/inspections/records` (link detil benar).
 const MODULE_NAV = [
   { label: navLabel("incidents"), href: "/incidents" },
   { label: navLabel("hira"), href: "/hazard-assessments" },
+  { label: navLabel("inspections"), href: "/inspections/records" },
   { label: navLabel("capa"), href: "/corrective-actions" },
   { label: navLabel("documents"), href: "/documents" },
   { label: navLabel("equipment"), href: "/equipment" },

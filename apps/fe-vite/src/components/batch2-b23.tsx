@@ -167,7 +167,13 @@ function Pagination({ basePath, page, total }: { basePath: string; page: number;
 
 type Column = { key: string; label: string; link?: boolean };
 
-function RecordTable({ rows, basePath, columns }: { rows: Row[]; basePath: string; columns: Column[] }) {
+function RecordTable({ rows, basePath, detailBasePath, columns }: {
+  rows: Row[];
+  basePath: string;
+  detailBasePath?: string;
+  columns: Column[];
+}) {
+  const linkBase = detailBasePath ?? basePath;
   if (rows.length === 0) return <EmptyState>Tidak ada data.</EmptyState>;
   return (
     <DataTable columns={columns}>
@@ -176,7 +182,7 @@ function RecordTable({ rows, basePath, columns }: { rows: Row[]; basePath: strin
           {columns.map((column) => (
             <td key={column.key} className={column.key === "email" ? "hse-table-cell-email" : undefined}>
               {column.link ? (
-                <Link to={`${basePath}/${str(row.id)}` as never} className="text-teal-700 underline dark:text-teal-300">
+                <Link to={`${linkBase}/${str(row.id)}` as never} className="text-teal-700 underline dark:text-teal-300">
                   {str(row[column.key])}
                 </Link>
               ) : column.key === "status" ? (
@@ -202,6 +208,8 @@ type ListSpec = {
   description?: string;
   entity: string;
   basePath: string;
+  // SA-HSE-0036 Fase A — opsional: base link detail bila beda dari basePath list.
+  detailBasePath?: string;
   statuses?: readonly string[];
   columns: Column[];
   nav: { label: string; href: string }[];
@@ -285,7 +293,7 @@ function DomainListPage({ spec }: { spec: ListSpec }) {
           />
           {spec.statuses && <StatusFilterSelect value={status} options={spec.statuses} onChange={setStatus} />}
         </FilterBar>
-        {loading ? <Notice>Memuat…</Notice> : <RecordTable rows={rows} basePath={spec.basePath} columns={spec.columns} />}
+        {loading ? <Notice>Memuat…</Notice> : <RecordTable rows={rows} basePath={spec.basePath} detailBasePath={spec.detailBasePath} columns={spec.columns} />}
         <Pagination basePath={spec.basePath} page={query.page} total={total} />
       </section>
     </div>
@@ -533,6 +541,7 @@ export function InspectionsPage() {
     title: "Inspeksi",
     entity: "inspections",
     basePath: "/inspections",
+    detailBasePath: "/inspections/records",
     statuses: INSPECTION_STATUSES,
     columns: INSPECTION_COLUMNS,
     nav: INSPECTION_NAV,
@@ -551,7 +560,7 @@ export function InspectionRecordsPage() {
     columns: INSPECTION_COLUMNS,
     nav: INSPECTION_NAV,
     createLabel: "Catatan baru",
-    createFields: inspectionCreateFields(types).slice(0, 2),
+    createFields: inspectionCreateFields(types),
   }} />;
 }
 

@@ -80,6 +80,7 @@ export function moduleLabel(key: unknown): string {
 export const NAV_LABEL_ID: Record<string, string> = {
   incidents: "Insiden",
   hira: "HIRA",
+  inspections: "Inspeksi",
   capa: "CAPA",
   documents: "Dokumen",
   equipment: "Peralatan",

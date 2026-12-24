@@ -713,6 +713,13 @@ const ADMIN_TILES: SvcTile[] = [
     href: "/incidents",
     desc: "Insiden yang masih perlu ditindaklanjuti.",
   },
+  // SA-HSE-0036 Fase A — Inspeksi dapat ditemukan dari beranda admin juga.
+  {
+    title: moduleLabel("inspections"),
+    entity: "inspections",
+    href: "/inspections/records",
+    desc: "Jadwal dan hasil pemeriksaan lapangan.",
+  },
   {
     title: moduleLabel("capa"),
     entity: "corrective-actions",

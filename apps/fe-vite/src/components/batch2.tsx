@@ -366,6 +366,19 @@ function countDue(rows: DashRow[], field: string, days: number): number {
     return Number.isFinite(t) && t <= horizon ? n + 1 : n;
   }, 0);
 }
+/** SA-HSE-0035 P2c — CAPA terlambat = `dueOn` sebelum hari ini + status terbuka. */
+function countCapaOverdue(rows: DashRow[]): number {
+  const startOfToday = new Date();
+  startOfToday.setHours(0, 0, 0, 0);
+  return rows.reduce((n, row) => {
+    const status = txt(row.status).toLowerCase();
+    if (status !== "open" && status !== "in_progress" && status !== "pending_verification") return n;
+    const raw = txt(row.dueOn);
+    if (!raw) return n;
+    const t = Date.parse(/^\d{4}-\d{2}-\d{2}$/.test(raw) ? `${raw}T00:00:00` : raw);
+    return Number.isFinite(t) && t < startOfToday.getTime() ? n + 1 : n;
+  }, 0);
+}
 function timestampOf(row: DashRow): number {
   const raw = txt(row.createdAt) || txt(row.updatedAt) || txt(row.date) || txt(row.created_at);
   const t = Date.parse(raw);
@@ -772,7 +785,7 @@ export function DashboardPage() {
       },
       {
         label: `${moduleLabel("capa")} terlambat`,
-        value: countDue(corrective, "dueDate", 0) || countWhere(corrective, isOpen),
+        value: countCapaOverdue(corrective),
         foot: `Lihat ${moduleLabel("capa")} →`,
         href: "/corrective-actions",
         tone: "warn",
@@ -889,8 +902,13 @@ export function DashboardPage() {
 
   const attention = countWhere(MINE_ENTITIES.flatMap((entity) => data.rows(entity)), isOpen);
   const done = countWhere(MINE_ENTITIES.flatMap((entity) => data.rows(entity)), isDone);
-  // SA-HSE-0021 — tanpa `/my`: baris aktivitas memakai fallback `/dashboard`.
-  const activities = buildActivities(MINE_ENTITIES, data.rows, {}, 7);
+  // SA-HSE-0035 P2c — aktivitas CAPA menuju workspace (bukan fallback /dashboard).
+  const activities = buildActivities(
+    MINE_ENTITIES,
+    data.rows,
+    { "corrective-actions": "/workspace/tindakan-korektif" },
+    7,
+  );
   return (
     <div className="dash-page">
       <HseHero name={name} isAdmin={isAdmin} subtitle={subtitle}>

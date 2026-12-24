@@ -47,6 +47,7 @@ import {
 } from "./hira-form";
 import { SignaturePad } from "./signature-pad";
 import { formatCapaValue } from "./capa-format";
+import { formatInspectionValue } from "./inspection-format";
 import {
   ButtonGroup,
   DataTable,
@@ -72,7 +73,7 @@ import {
 type Row = Record<string, any>;
 type Toast = { kind: "success" | "error"; text: string } | null;
 type Notify = (kind: "success" | "error", text: string) => void;
-type MinePath = "incidents" | "hira" | "capa";
+type MinePath = "incidents" | "hira" | "capa" | "inspections";
 
 const EMPTY = "—";
 const PER_PAGE = 25;
@@ -86,6 +87,9 @@ const INCIDENT_STATUS_OPTIONS = [
 const HIRA_STATUS_OPTIONS = ["all", "active", "draft", "pending", "approved", "rejected"] as const;
 const CAPA_STATUS_OPTIONS = [
   "all", "open", "in_progress", "pending_verification", "closed", "cancelled",
+] as const;
+const INSPECTION_STATUS_OPTIONS = [
+  "all", "draft", "in_progress", "submitted", "closed",
 ] as const;
 
 /** Field detail SAMA dengan halaman detail admin (batch2-b22). */
@@ -102,6 +106,11 @@ const CAPA_DETAIL_FIELDS = [
   "ownerTenantUserId", "assignedOn", "dueOn", "rootCause", "actionTaken",
   "verificationRequired", "verifiedByTenantUserId", "verifiedAt",
   "verificationNotes", "closedAt", "locked",
+] as const;
+const INSPECTION_DETAIL_FIELDS = [
+  "reference", "typeId", "status", "occurredAt", "siteOrgUnitId", "locationOnSite",
+  "inspectorTenantUserId", "supervisorTenantUserId", "notes", "submittedAt",
+  "submittedByTenantUserId", "closedAt", "closedByTenantUserId", "locked",
 ] as const;
 const DATE_FIELDS = new Set([
   "occurredAt", "assignedOn", "dueOn", "verifiedAt", "closedAt",
@@ -1066,6 +1075,146 @@ function CapaSection({ notify, mapped }: { notify: Notify; mapped: boolean }) {
   );
 }
 
+/* ------------------------------- Inspeksi --------------------------------- */
+/**
+ * SA-HSE-0036 B2 — header + transisi owner (`draft→in_progress→submitted`)
+ * + catatan/lokasi. D36-2=A: tidak ada create sendiri; D36-4=A: lock/close/
+ * buka-lagi tetap admin/HSE. Checklist menyusul di Fase F (tidak dipura-pura).
+ */
+function InspectionSection({ notify, mapped }: { notify: Notify; mapped: boolean }) {
+  const [status, setStatus] = useState("all");
+  const [page, setPage] = useState(1);
+  const { rows, total, reload } = useMineList<Row>(
+    "inspections", status, page, mapped, notify, "Gagal memuat daftar inspeksi saya.",
+  );
+  const [detail, setDetail] = useState<Row | null>(null);
+  const [notes, setNotes] = useState("");
+  const [locationOnSite, setLocationOnSite] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function openDetail(id: string) {
+    const result = await apiFetch<{ data?: Row }>(`/general/inspections/${id}`);
+    if (!result.ok) {
+      notify("error", errorText(result, "Gagal memuat detail inspeksi."));
+      setDetail(null);
+      return;
+    }
+    const data = result.data?.data ?? null;
+    setDetail(data);
+    if (data) {
+      setNotes(String(data.notes ?? ""));
+      setLocationOnSite(String(data.locationOnSite ?? ""));
+    }
+  }
+
+  async function patch(body: Record<string, unknown>, success: string) {
+    if (!detail) return;
+    setBusy(true);
+    const result = await apiFetch(`/general/inspections/${detail.id}`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    });
+    setBusy(false);
+    if (!result.ok) {
+      notify("error", errorText(result, "Gagal memperbarui inspeksi."));
+      return;
+    }
+    notify("success", success);
+    await openDetail(String(detail.id));
+    void reload();
+  }
+
+  const statusValue = detail ? String(detail.status) : "";
+
+  return (
+    <div className="space-y-4">
+      <MineListCard
+        title={`${moduleLabel("inspections")} saya`}
+        options={INSPECTION_STATUS_OPTIONS}
+        status={status}
+        onStatusChange={(value) => { setStatus(value); setDetail(null); }}
+        page={page}
+        onPageChange={(value) => { setPage(value); setDetail(null); }}
+        total={total}
+        rows={rows}
+        titleKey="title"
+        statusKey="status"
+        dateKey="occurredAt"
+        dateLabel={fieldLabelId("occurredAt")}
+        openLabel={actionLabel("viewDetail")}
+        onOpen={(id) => void openDetail(id)}
+        mapped={mapped}
+        emptyText={`Belum ada ${moduleLabel("inspections").toLowerCase()} yang ditugaskan kepada Anda.`}
+      />
+
+      {detail && (
+        <div className="space-y-3">
+          <DetailView fields={INSPECTION_DETAIL_FIELDS} row={detail} formatValue={formatInspectionValue} />
+          <section className="card space-y-3">
+            <h2 className="text-lg font-semibold">Detail {str(detail.reference)}</h2>
+            <p className="muted text-sm">Isian daftar periksa menyusul pada pembaruan berikutnya.</p>
+            {detail.locked && (
+              <p className="text-sm">Inspeksi ini terkunci oleh admin/HSE; isi tidak dapat diubah.</p>
+            )}
+
+            {statusValue === "draft" && !detail.locked && (
+              <div className="border-t pt-3">
+                <button type="button" className="btn" disabled={busy}
+                  onClick={() => void patch({ status: "in_progress" }, `${moduleLabel("inspections")} mulai dikerjakan.`)}>
+                  {actionLabel("startWork")}
+                </button>
+              </div>
+            )}
+
+            {statusValue === "in_progress" && !detail.locked && (
+              <div className="space-y-3 border-t pt-3">
+                <Field label={fieldLabelId("locationOnSite")}>
+                  <input className={inputClass} value={locationOnSite} maxLength={500}
+                    onChange={(e) => setLocationOnSite(e.target.value)} />
+                </Field>
+                <Field label={fieldLabelId("notes")}>
+                  <textarea className={inputClass} rows={4} maxLength={5000} value={notes}
+                    onChange={(e) => setNotes(e.target.value)}
+                    placeholder="Tuliskan hasil/catatan pemeriksaan" />
+                </Field>
+                <ButtonGroup>
+                  <button type="button" className="btn" disabled={busy}
+                    onClick={() => void patch(
+                      { notes: notes.trim() || null, locationOnSite: locationOnSite.trim() || null },
+                      "Progres tersimpan.",
+                    )}>
+                    {actionLabel("saveProgress")}
+                  </button>
+                  <button type="button" className="btn" disabled={busy}
+                    onClick={() => void patch(
+                      {
+                        status: "submitted",
+                        notes: notes.trim() || null,
+                        locationOnSite: locationOnSite.trim() || null,
+                      },
+                      "Dikirim untuk penutupan admin/HSE.",
+                    )}>
+                    {actionLabel("send")}
+                  </button>
+                </ButtonGroup>
+              </div>
+            )}
+
+            {statusValue === "submitted" && (
+              <p className="muted border-t pt-3 text-sm">
+                Sudah dikirim — menunggu penutupan admin/HSE.
+              </p>
+            )}
+            {statusValue === "closed" && (
+              <p className="muted border-t pt-3 text-sm">{`${moduleLabel("inspections")} ini sudah selesai.`}</p>
+            )}
+          </section>
+        </div>
+      )}
+    </div>
+  );
+}
+
 /* --------------------------------- Halaman -------------------------------- */
 /**
  * Satu shell bersama untuk ketiga rute seksi: header, banner mapping,
@@ -1115,7 +1264,7 @@ function WorkspaceShell({
         <section className="card space-y-3">
           <p>
             Halaman ini khusus pengguna non-admin. Sebagai admin/HSE, gunakan modul
-            {` ${moduleLabel("incidents")}, ${moduleLabel("hira")}, dan ${moduleLabel("capa")} `}dari menu utama.
+            {` ${moduleLabel("incidents")}, ${moduleLabel("hira")}, ${moduleLabel("inspections")}, dan ${moduleLabel("capa")} `}dari menu utama.
           </p>
           <Link to={"/dashboard" as never} className="btn">Ke beranda</Link>
         </section>
@@ -1127,7 +1276,7 @@ function WorkspaceShell({
     <div className="mx-auto max-w-4xl space-y-4">
       <PageHeader
         title="Ruang kerja saya"
-        description={`${actionLabel("reportIncident")}, ${termLabel("signature")} ${moduleLabel("hira")}, dan kerjakan ${moduleLabel("capa")} yang ditugaskan kepada Anda.`}
+        description={`${actionLabel("reportIncident")}, ${termLabel("signature")} ${moduleLabel("hira")}, kerjakan ${moduleLabel("inspections")} dan ${moduleLabel("capa")} yang ditugaskan kepada Anda.`}
       />
 
       {mapped === false && mappingStatus === "inactive" && (
@@ -1161,4 +1310,8 @@ export function WorkspaceHiraPage() {
 
 export function WorkspaceCapaPage() {
   return <WorkspaceShell renderSection={(notify, mapped) => <CapaSection notify={notify} mapped={mapped} />} />;
+}
+
+export function WorkspaceInspectionPage() {
+  return <WorkspaceShell renderSection={(notify, mapped) => <InspectionSection notify={notify} mapped={mapped} />} />;
 }

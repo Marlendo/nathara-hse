@@ -920,7 +920,10 @@ export function DashboardPage() {
   const activities = buildActivities(
     MINE_ENTITIES,
     data.rows,
-    { "corrective-actions": "/workspace/tindakan-korektif" },
+    {
+      "corrective-actions": "/workspace/tindakan-korektif",
+      inspections: "/workspace/inspeksi",
+    },
     7,
   );
   return (

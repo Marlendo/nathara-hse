@@ -14,6 +14,8 @@ import {
   attachments,
   auditLog,
   correctiveActions,
+  documents,
+  equipmentItems,
   hazidAssessmentHazards,
   hazidAssessmentPPE,
   hazidAssessmentQuestions,
@@ -22,6 +24,8 @@ import {
   hazidAssessments,
   hazidSigningRounds,
   incidents,
+  inspectionRecords,
+  inspectionTypes,
   people,
   tenantUsers,
 } from "@beaconhs/db/schema";
@@ -52,6 +56,11 @@ const ASSESSMENT_ID = "77777777-7777-4777-8777-777777777777";
 const ASSESSMENT2_ID = "88888888-8888-4888-8888-888888888888";
 const INCIDENT_ID = "99999999-9999-4999-8999-999999999999";
 const CAPA_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const INSPECTION_ID = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+const INSPECTION_OTHER_ID = "f0f0f0f0-f0f0-4f0f-8f0f-f0f0f0f0f0f0";
+const INSPECTION_TYPE_ID = "12341234-1234-4234-8234-123412341234";
+const DOCUMENT_ID = "12345678-1234-4234-8234-123456789abc";
+const EQUIPMENT_ID = "23456789-2345-4234-8234-23456789abcd";
 const PNG_1X1 =
   "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
 
@@ -60,6 +69,9 @@ type Row = Record<string, any>;
 const state: {
   incidents: Row[];
   capas: Row[];
+  inspections: Row[];
+  docs: Row[];
+  equipment: Row[];
   assessments: Row[];
   signatures: Row[];
   people: Row[];
@@ -69,6 +81,9 @@ const state: {
 } = {
   incidents: [],
   capas: [],
+  inspections: [],
+  docs: [],
+  equipment: [],
   assessments: [],
   signatures: [],
   people: [],
@@ -160,6 +175,40 @@ function resetAll() {
       createdAt: new Date("2026-01-01T00:00:00.000Z"), updatedAt: new Date("2026-01-01T00:00:00.000Z"),
     },
   ];
+  state.inspections = [
+    {
+      id: INSPECTION_ID, tenantId: TENANT_ID, reference: "INS-2026-TEST1",
+      typeId: INSPECTION_TYPE_ID, status: "draft", locked: false,
+      occurredAt: new Date("2026-03-01T00:00:00.000Z"),
+      inspectorTenantUserId: OWNER_TU, supervisorTenantUserId: null,
+      locationOnSite: "Area A", notes: null,
+      submittedAt: null, submittedByTenantUserId: null,
+      closedAt: null, closedByTenantUserId: null,
+      createdAt: new Date("2026-03-01T00:00:00.000Z"), deletedAt: null,
+    },
+    {
+      id: INSPECTION_OTHER_ID, tenantId: TENANT_ID, reference: "INS-2026-OTHER",
+      typeId: INSPECTION_TYPE_ID, status: "in_progress", locked: false,
+      occurredAt: new Date("2026-03-02T00:00:00.000Z"),
+      inspectorTenantUserId: OTHER_TU, supervisorTenantUserId: null,
+      locationOnSite: null, notes: null,
+      submittedAt: null, submittedByTenantUserId: null,
+      closedAt: null, closedByTenantUserId: null,
+      createdAt: new Date("2026-03-02T00:00:00.000Z"), deletedAt: null,
+    },
+    {
+      id: nextUuid(), tenantId: OTHER_TENANT_ID, reference: "INS-2026-ASING",
+      typeId: INSPECTION_TYPE_ID, status: "draft", locked: false,
+      occurredAt: new Date("2026-03-03T00:00:00.000Z"),
+      inspectorTenantUserId: OWNER_TU, supervisorTenantUserId: null,
+      locationOnSite: null, notes: null,
+      submittedAt: null, submittedByTenantUserId: null,
+      closedAt: null, closedByTenantUserId: null,
+      createdAt: new Date("2026-03-03T00:00:00.000Z"), deletedAt: null,
+    },
+  ];
+  state.docs = [];
+  state.equipment = [];
   state.audits = [];
   state.attachments = [];
 }
@@ -244,6 +293,59 @@ function selectRows(table: unknown, where: unknown, selection?: any): Row[] {
         (!strings.some((s) => statusValues.includes(s)) ||
           strings.filter((s) => statusValues.includes(s)).includes(r.status)),
     );
+    if (selection && "c" in selection) return [{ c: filtered.length }];
+    return filtered.map((r) => ({ ...r }));
+  }
+  if (table === inspectionTypes) {
+    return [{ id: INSPECTION_TYPE_ID, name: "Inspeksi K3 Lapangan" }];
+  }
+  if (
+    table === inspectionRecords ||
+    table === documents ||
+    table === equipmentItems
+  ) {
+    const rows = table === inspectionRecords
+      ? state.inspections
+      : table === documents
+        ? state.docs
+        : state.equipment;
+    const ownerKey = table === inspectionRecords
+      ? "inspectorTenantUserId"
+      : table === documents
+        ? "ownerTenantUserId"
+        : "currentHolderPersonId";
+    const statusValues = table === inspectionRecords
+      ? ["draft", "in_progress", "submitted", "closed"]
+      : table === documents
+        ? ["draft", "under_review", "published", "archived"]
+        : ["in_service", "out_of_service", "in_repair", "lost", "retired"];
+    const wantedStatuses = strings.filter((s) => statusValues.includes(s));
+    const terms = strings.filter((s) => s.startsWith("%") && s.endsWith("%"));
+    const personIds = table === equipmentItems
+      ? uuids.filter((u) => state.people.some((p) => p.id === u))
+      : [];
+    const filtered = rows.filter((r) => {
+      if (r.deletedAt) return false;
+      if (!uuids.includes(r.tenantId)) return false;
+      if (table === equipmentItems) {
+        if (personIds.length === 0 || !personIds.includes(r[ownerKey])) return false;
+      } else if (!uuids.includes(r[ownerKey])) {
+        return false;
+      }
+      if (uuids.some((u) => u !== r.tenantId && u !== r[ownerKey] && u !== r.id)) {
+        if (!uuids.includes(r.id)) return false;
+      }
+      if (wantedStatuses.length > 0 && !wantedStatuses.includes(r.status)) return false;
+      if (terms.length > 0) {
+        const searchable = Object.values(r)
+          .filter((v): v is string => typeof v === "string")
+          .map((v) => v.toLowerCase());
+        if (!terms.some((t) => searchable.some((v) => v.includes(t.slice(1, -1).toLowerCase())))) {
+          return false;
+        }
+      }
+      return true;
+    });
     if (selection && "c" in selection) return [{ c: filtered.length }];
     return filtered.map((r) => ({ ...r }));
   }
@@ -340,6 +442,23 @@ function applyUpdate(table: unknown, values: Row, where: unknown): Row[] {
       (v): v is string =>
         typeof v === "string" &&
         ["open", "in_progress", "pending_verification", "closed", "cancelled"].includes(v),
+    );
+    if (values.status && casFrom !== undefined && casFrom !== row.status) return [];
+    Object.assign(row, values);
+    return [{ ...row }];
+  }
+  if (table === inspectionRecords) {
+    const row = state.inspections.find(
+      (r) =>
+        uuids.includes(r.id) &&
+        uuids.includes(r.tenantId) &&
+        uuids.includes(r.inspectorTenantUserId) &&
+        !r.deletedAt,
+    );
+    if (!row) return [];
+    const casFrom = params.find(
+      (v): v is string => typeof v === "string" &&
+        ["draft", "in_progress", "submitted", "closed"].includes(v),
     );
     if (values.status && casFrom !== undefined && casFrom !== row.status) return [];
     Object.assign(row, values);
@@ -962,5 +1081,91 @@ describe("P1-NA-4 CAPA owner (D-N4 A)", () => {
     // Progres saat pending_verification → 409 read-only.
     state.capas[0]!.status = "pending_verification";
     expect((await req("PATCH", `/v1/general/capa/${CAPA_ID}`, { actionTaken: "x" })).status).toBe(409);
+  });
+});
+
+describe("SA-HSE-0036 B2 — Inspeksi milik pemeriksa (P-INS/P/N)", () => {
+  test("P-INS-2/3: daftar milik sendiri + detail enrichment + transisi draft→in_progress→submitted + audit", async () => {
+    resetAll();
+    const list = await req("GET", "/v1/general/inspections");
+    expect(list.status).toBe(200);
+    expect(list.json.total).toBe(1);
+    expect(list.json.data[0].id).toBe(INSPECTION_ID);
+    expect(JSON.stringify(list.json)).not.toContain("INS-2026-OTHER");
+    expect(JSON.stringify(list.json)).not.toContain("INS-2026-ASING");
+
+    const detail = await req("GET", `/v1/general/inspections/${INSPECTION_ID}`);
+    expect(detail.status).toBe(200);
+    expect(detail.json.data.typeName).toBe("Inspeksi K3 Lapangan");
+    expect(detail.json.data.inspectorName).toBe("Budi Pelapor");
+
+    const start = await req("PATCH", `/v1/general/inspections/${INSPECTION_ID}`, {
+      status: "in_progress", notes: "Pemeriksaan dimulai",
+    });
+    expect(start.status).toBe(200);
+    expect(start.json.data.status).toBe("in_progress");
+    expect(start.json.data.notes).toBe("Pemeriksaan dimulai");
+
+    const send = await req("PATCH", `/v1/general/inspections/${INSPECTION_ID}`, {
+      status: "submitted", locationOnSite: "Area A-2",
+    });
+    expect(send.status).toBe(200);
+    expect(send.json.data.status).toBe("submitted");
+    expect(send.json.data.submittedByTenantUserId).toBe(OWNER_TU);
+    expect(send.json.data.submittedAt).toBeTruthy();
+    expect(send.json.data.locationOnSite).toBe("Area A-2");
+    expect(state.audits.some((a) => a.entityType === "inspection_record" && a.action === "status_change")).toBe(true);
+    expect(state.audits.every((a) => !a.summary.includes("@"))).toBe(true); // tanpa PII
+
+    const filtered = await req("GET", "/v1/general/inspections?status=submitted&q=TEST1");
+    expect(filtered.json.data).toHaveLength(1);
+    expect((await req("GET", "/v1/general/inspections?status=foo")).status).toBe(400);
+    expect(gucTenants).not.toContain(OTHER_TENANT_ID);
+  });
+
+  test("P-INS-4/N-INS-6: admin lock → close, pemilik melihat closed + nama penutup; konten saat locked 409", async () => {
+    resetAll();
+    await req("PATCH", `/v1/general/inspections/${INSPECTION_ID}`, { status: "in_progress" });
+    await req("PATCH", `/v1/general/inspections/${INSPECTION_ID}`, { status: "submitted" });
+    state.inspections[0]!.locked = true;
+    state.inspections[0]!.status = "closed";
+    state.inspections[0]!.closedByTenantUserId = OWNER_TU;
+
+    const detail = await req("GET", `/v1/general/inspections/${INSPECTION_ID}`);
+    expect(detail.status).toBe(200);
+    expect(detail.json.data.status).toBe("closed");
+    expect(detail.json.data.closedByName).toBe("Budi Pelapor");
+
+    const locked = await req("PATCH", `/v1/general/inspections/${INSPECTION_ID}`, { notes: "ubah" });
+    expect(locked.status).toBe(409);
+    expect(locked.json.error.details.reason).toBe("locked_content");
+    const reopen = await req("PATCH", `/v1/general/inspections/${INSPECTION_ID}`, { status: "in_progress" });
+    expect(reopen.status).toBe(403);
+    expect(reopen.json.error.details.reason).toBe("admin_only_status");
+  });
+
+  test("N-INS-1/2/3/4/5/8: bukan pemilik 404, lintas tenant 404, anon 401, admin 403, strict 400, CSRF 403", async () => {
+    resetAll();
+    expect((await req("GET", `/v1/general/inspections/${INSPECTION_OTHER_ID}`)).status).toBe(404);
+    expect((await req("PATCH", `/v1/general/inspections/${INSPECTION_OTHER_ID}`, { status: "in_progress" })).status).toBe(404);
+    const crossTenant = state.inspections.find((r) => r.reference === "INS-2026-ASING")!;
+    expect((await req("GET", `/v1/general/inspections/${crossTenant.id}`, undefined, OTHER_COOKIE)).status).toBe(404);
+    expect((await req("GET", "/v1/general/inspections", undefined, null)).status).toBe(401);
+    expect((await req("GET", "/v1/general/inspections", undefined, ADMIN_COOKIE)).status).toBe(403);
+    expect((await req("PATCH", `/v1/general/inspections/${INSPECTION_ID}`, { status: "closed" })).status).toBe(403);
+    expect((await req("PATCH", `/v1/general/inspections/${INSPECTION_ID}`, { status: "closed" })).json.error.details.reason).toBe("admin_only_status");
+    expect((await req("PATCH", `/v1/general/inspections/${INSPECTION_ID}`, { locked: true })).status).toBe(400);
+    expect((await req("PATCH", `/v1/general/inspections/${INSPECTION_ID}`, { inspectorTenantUserId: OTHER_TU })).status).toBe(400);
+    expect((await req("PATCH", `/v1/general/inspections/${INSPECTION_ID}`, { status: "in_progress" }, OWNER_COOKIE, "http://evil.example.test")).status).toBe(403);
+    expect(state.inspections[0]!.status).toBe("draft");
+  });
+
+  test("G1 search grup inspections mengarah ke /workspace/inspeksi", async () => {
+    resetAll();
+    const r = await req("GET", "/v1/general/search?q=TEST1");
+    expect(r.status).toBe(200);
+    const group = r.json.groups.find((g: any) => g.type === "inspections");
+    expect(group).toBeTruthy();
+    expect(group.items[0].href).toBe("/workspace/inspeksi");
   });
 });

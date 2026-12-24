@@ -123,6 +123,7 @@ const MODULE_NAV = [
 const GENERAL_MODULE_NAV = [
   { label: navLabel("incidents"), href: "/workspace/insiden" },
   { label: navLabel("hira"), href: "/workspace/hira" },
+  { label: navLabel("inspections"), href: "/workspace/inspeksi" },
   { label: navLabel("capa"), href: "/workspace/tindakan-korektif" },
 ] as const;
 

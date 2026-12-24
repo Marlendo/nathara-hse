@@ -37,6 +37,7 @@ import {
 // (`/workspace/insiden`, `/workspace/hira`, `/workspace/tindakan-korektif`).
 import {
   WorkspaceCapaPage,
+  WorkspaceInspectionPage,
   WorkspaceHiraPage,
   WorkspaceIncidentPage,
 } from "./components/workspace";
@@ -398,6 +399,12 @@ const workspaceCapaRoute = createRoute({
   path: "/workspace/tindakan-korektif",
   component: WorkspaceCapaPage,
 });
+// SA-HSE-0036 B2 — ruang kerja Inspeksi milik pemeriksa.
+const workspaceInspectionRoute = createRoute({
+  getParentRoute: () => generalLayout,
+  path: "/workspace/inspeksi",
+  component: WorkspaceInspectionPage,
+});
 const workspaceFallbackRoute = createRoute({
   getParentRoute: () => generalLayout,
   path: "/workspace/$",
@@ -644,6 +651,7 @@ const routeTree = rootRoute.addChildren([
     workspaceIncidentRoute,
     workspaceHiraRoute,
     workspaceCapaRoute,
+    workspaceInspectionRoute,
     workspaceFallbackRoute,
     notificationsRoute,
     notificationPreferencesRoute,

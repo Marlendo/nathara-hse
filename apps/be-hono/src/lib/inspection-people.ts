@@ -137,6 +137,19 @@ export function withInspectionPeople<T extends Record<string, unknown>>(
   };
 }
 
+/** Jalur G1 (detail/PATCH pemilik): memakai `tx` yang SUDAH ber-GUC tenant. */
+export async function attachInspectionPeopleInTx<T extends Record<string, unknown>>(
+  tx: any,
+  tenantId: string,
+  row: T,
+): Promise<T & InspectionPeopleView> {
+  const [peopleMap, typeMap] = await Promise.all([
+    inspectionPeopleMapInTx(tx, tenantId, [row]),
+    inspectionTypeMapInTx(tx, tenantId, [row]),
+  ]);
+  return withInspectionPeople(row, peopleMap, typeMap);
+}
+
 /** Jalur A1 (list & detail): tenant dari prinsipal, bukan dari klien. */
 export async function attachInspectionPeople<T extends Record<string, unknown>>(
   principal: Principal,

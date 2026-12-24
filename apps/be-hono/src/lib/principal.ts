@@ -65,6 +65,8 @@ export const GENERAL_PERMISSIONS = [
   // SA-HSE-0033 P2 — pengajuan HIRA non-admin (create/edit/submit draft milik sendiri).
   "hira.submit.own",
   "capa.update.own",
+  // SA-HSE-0036 B2 — transisi owner inspeksi (draft→in_progress→submitted).
+  "inspection.update.own",
 ] as const;
 
 export type Principal = SessionPrincipal | ApiKeyPrincipal | GeneralPrincipal;

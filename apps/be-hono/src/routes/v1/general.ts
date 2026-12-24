@@ -36,6 +36,7 @@ import { hazidReference } from "../../lib/hazid-workflow";
 import { incidentReference, isIncidentStatus } from "../../lib/incident-workflow";
 import { reporterViewInTx } from "../../lib/incident-reporter";
 import { attachCapaVerifierInTx } from "../../lib/capa-people";
+import { attachInspectionPeopleInTx } from "../../lib/inspection-people";
 import { ApiWriteError } from "../../lib/idempotency";
 import {
   csrfGuard,
@@ -52,6 +53,7 @@ import {
   CA_STATUSES,
   INCIDENT_SEVERITIES,
   INCIDENT_TYPES,
+  INSPECTION_STATUSES,
   signatureSignBody,
 } from "../../schemas/batch2";
 import { signSignatureRow } from "./hazard-signatures";
@@ -64,6 +66,7 @@ const TABLES = schema as unknown as Record<string, any>;
 type GroupType =
   | "incidents"
   | "corrective_actions"
+  | "inspections"
   | "people"
   | "documents"
   | "hazid_assessments"
@@ -72,6 +75,7 @@ type GroupType =
 const SEARCH_GROUPS: ReadonlyArray<{ type: GroupType; entity: string }> = [
   { type: "incidents", entity: "incidents" },
   { type: "corrective_actions", entity: "corrective-actions" },
+  { type: "inspections", entity: "inspections" },
   { type: "people", entity: "people" },
   { type: "documents", entity: "documents" },
   { type: "hazid_assessments", entity: "hazard-assessments" },
@@ -219,6 +223,7 @@ generalRoutes.get("/search", requireGeneralPrincipal, async (c) => {
 
 const incidentsTable: any = (schema as any).incidents;
 const capaTable: any = (schema as any).correctiveActions;
+const inspectionTable: any = (schema as any).inspectionRecords;
 const assessmentTable: any = (schema as any).hazidAssessments;
 const assessmentTypesTable: any = (schema as any).hazidAssessmentTypes;
 const signatureTable: any = (schema as any).hazidAssessmentSignatures;
@@ -1620,6 +1625,207 @@ generalRoutes.patch(
       );
       apiHeaders(c, principal);
       return c.json({ entity: "corrective-actions", data });
+    } catch (err) {
+      return failMine(c, err);
+    }
+  },
+);
+
+/* --------------- SA-HSE-0036 B2 — Inspeksi milik pemeriksa ----------------- */
+
+/** Subset transisi owner (D36-4=A: lock/close/buka-lagi tetap admin/HSE). */
+const OWNER_INSPECTION_TRANSITIONS: Record<string, readonly string[]> = {
+  draft: ["in_progress"],
+  in_progress: ["submitted"],
+};
+
+const inspectionPatchBody = z
+  .strictObject({
+    status: z.enum(INSPECTION_STATUSES).optional(),
+    notes: z.string().max(5000).nullish(),
+    locationOnSite: z.string().max(500).nullish(),
+  })
+  .refine((v) => Object.keys(v).length > 0, { message: "Body kosong" });
+
+function ownInspectionWhere(ctx: MyContext, id?: string, status?: string) {
+  const filters: any[] = [
+    eq(inspectionTable.tenantId, ctx.tenantId),
+    eq(inspectionTable.inspectorTenantUserId, ctx.tenantUserId),
+    isNull(inspectionTable.deletedAt),
+  ];
+  if (id) filters.push(eq(inspectionTable.id, id));
+  if (status) filters.push(eq(inspectionTable.status, status));
+  return and(...filters);
+}
+
+/** GET /v1/general/inspections — daftar inspeksi yang ditugaskan kepada saya. */
+generalRoutes.get("/inspections", requireGeneralPrincipal, async (c) => {
+  try {
+    const principal = c.get("principal") as GeneralPrincipal;
+    const checked = await requireMyContext(c, principal, "entity.read.mine");
+    if (checked instanceof Response) return checked;
+    const ctx = checked;
+    const status = c.req.query("status");
+    if (status && !(INSPECTION_STATUSES as readonly string[]).includes(status)) {
+      return invalidBody(c, ["status"]);
+    }
+    const query = parseEntityQuery(c.req.query() as Record<string, string>);
+    const filters: any[] = [ownInspectionWhere(ctx, undefined, status ?? undefined)];
+    if (query.q) filters.push(ilike(inspectionTable.reference, `%${query.q}%`));
+    const where = and(...filters);
+    return ctxDb(ctx, async (db: any) => {
+      const [rows, totals] = await Promise.all([
+        db
+          .select()
+          .from(inspectionTable)
+          .where(where)
+          .orderBy(
+            desc(inspectionTable.occurredAt),
+            desc(inspectionTable.createdAt),
+            desc(inspectionTable.id),
+          )
+          .limit(query.limit)
+          .offset(query.offset),
+        db.select({ c: count() }).from(inspectionTable).where(where),
+      ]);
+      apiHeaders(c, principal);
+      return c.json({
+        entity: "inspections",
+        data: rows.map(safeRow),
+        total: Number(totals[0]?.c ?? 0),
+        limit: query.limit,
+        offset: query.offset,
+      });
+    });
+  } catch (err) {
+    return failMine(c, err);
+  }
+});
+
+/** GET /v1/general/inspections/:id — bukan pemeriksa → 404. */
+generalRoutes.get("/inspections/:id", requireGeneralPrincipal, async (c) => {
+  try {
+    const principal = c.get("principal") as GeneralPrincipal;
+    const checked = await requireMyContext(c, principal, "entity.read.mine");
+    if (checked instanceof Response) return checked;
+    const ctx = checked;
+    const id = c.req.param("id");
+    if (!UUID_RE.test(id)) return notFoundMine(c);
+    return ctxDb(ctx, async (db: any) => {
+      const [row] = await db
+        .select()
+        .from(inspectionTable)
+        .where(ownInspectionWhere(ctx, id))
+        .limit(1);
+      if (!row) return notFoundMine(c);
+      const data = await attachInspectionPeopleInTx(db, ctx.tenantId, safeRow(row));
+      apiHeaders(c, principal);
+      return c.json({ entity: "inspections", data });
+    });
+  } catch (err) {
+    return failMine(c, err);
+  }
+});
+
+/**
+ * PATCH /v1/general/inspections/:id — progres pemeriksa:
+ * `draft→in_progress→submitted` + catatan/lokasi saat draft|in_progress.
+ * `→closed` / reopen / locked / server-managed → 403 / 400 / 409.
+ */
+generalRoutes.patch(
+  "/inspections/:id",
+  requireGeneralPrincipal,
+  csrfGuard,
+  async (c) => {
+    try {
+      const principal = c.get("principal") as GeneralPrincipal;
+      const checked = await requireMyContext(c, principal, "inspection.update.own");
+      if (checked instanceof Response) return checked;
+      const ctx = checked;
+      const id = c.req.param("id");
+      if (!UUID_RE.test(id)) return notFoundMine(c);
+      const body = inspectionPatchBody.safeParse(await c.req.json().catch(() => null));
+      if (!body.success) return invalidBody(c, zodIssues(body.error));
+      const to = body.data.status;
+      const outcome = await ctxDb(ctx, async (tx: any) => {
+        const where = ownInspectionWhere(ctx, id);
+        const [current] = await tx.select().from(inspectionTable).where(where).limit(1).for("update");
+        if (!current) return notFoundMine(c);
+        const from = String(current.status);
+        const statusChange = to !== undefined && to !== from;
+        if (to === "closed" || (from === "closed" && statusChange)) {
+          return new ApiWriteError(
+            403,
+            "forbidden",
+            "Penutupan dan pembukaan kembali inspeksi dilakukan admin/HSE.",
+            { reason: "admin_only_status" },
+          );
+        }
+        const allowed = OWNER_INSPECTION_TRANSITIONS[from] ?? [];
+        if (statusChange && !allowed.includes(to)) {
+          return new ApiWriteError(409, "invalid_transition", `Transisi status tidak diizinkan: ${from} -> ${to}.`, {
+            from,
+            to,
+            allowed,
+          });
+        }
+        const contentKeys = Object.keys(body.data).filter((k) => k !== "status");
+        const hasContent = contentKeys.length > 0;
+        if (current.locked && (hasContent || statusChange)) {
+          return new ApiWriteError(409, "locked", "Inspeksi terkunci. Hubungi admin/HSE untuk membuka kuncinya.", {
+            reason: "locked_content",
+          });
+        }
+        if (hasContent && from !== "draft" && from !== "in_progress") {
+          return new ApiWriteError(409, "invalid_transition", "Isi inspeksi hanya dapat diubah saat draft atau sedang dikerjakan.", {
+            from,
+            allowed,
+          });
+        }
+        const values: Record<string, unknown> = { updatedAt: new Date() };
+        if (body.data.notes !== undefined) values.notes = body.data.notes;
+        if (body.data.locationOnSite !== undefined) values.locationOnSite = body.data.locationOnSite;
+        if (statusChange) values.status = to;
+        if (to === "submitted") {
+          values.submittedAt = new Date();
+          values.submittedByTenantUserId = ctx.tenantUserId;
+        }
+        const casWhere = statusChange ? and(where, eq(inspectionTable.status, from)) : where;
+        const [updated] = await tx
+          .update(inspectionTable)
+          .set(values)
+          .where(casWhere)
+          .returning();
+        if (!updated) {
+          const [latest] = await tx.select().from(inspectionTable).where(where).limit(1);
+          if (!latest) return notFoundMine(c);
+          const actual = String(latest.status);
+          if (statusChange && actual === to) {
+            return await attachInspectionPeopleInTx(tx, ctx.tenantId, safeRow(latest));
+          }
+          return new ApiWriteError(409, "invalid_transition", "Status inspeksi sudah berubah; muat ulang.", {
+            from: actual,
+            allowed: OWNER_INSPECTION_TRANSITIONS[actual] ?? [],
+          });
+        }
+        await auditMine(
+          tx,
+          ctx,
+          "inspection_record",
+          id,
+          statusChange ? "status_change" : "update",
+          statusChange
+            ? `inspection status: ${from} -> ${String(to)}`
+            : "inspection progress updated",
+          statusChange ? { status: from } : null,
+          statusChange ? { status: String(to) } : null,
+        );
+        return await attachInspectionPeopleInTx(tx, ctx.tenantId, safeRow(updated));
+      });
+      if (outcome instanceof ApiWriteError) throw outcome;
+      if (outcome instanceof Response) return outcome;
+      apiHeaders(c, principal);
+      return c.json({ entity: "inspections", data: outcome });
     } catch (err) {
       return failMine(c, err);
     }

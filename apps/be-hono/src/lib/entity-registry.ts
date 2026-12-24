@@ -352,7 +352,9 @@ export async function listEntityRows(
               desc(rawColumn(entity.table, "createdAt")),
               desc(rawColumn(entity.table, "id")),
             ]
-          : [];
+          : entity.key === "documents" || entity.key === "equipment"
+            ? [desc(rawColumn(entity.table, "createdAt")), desc(rawColumn(entity.table, "id"))]
+            : [];
     const [rows, totals] = await Promise.all([
       tx.select().from(entity.table).where(where).orderBy(...order).limit(query.limit).offset(query.offset),
       tx.select({ c: count() }).from(entity.table).where(where),
@@ -478,6 +480,18 @@ export async function insertEntityRow(
         issues: ["inspectorTenantUserId"],
       });
     }
+    // SA-HSE-0036 C — pemilik dokumen opsional, bila terisi wajib anggota
+    // aktif tenant sesi → 400 `{issues:["ownerTenantUserId"]}`.
+    if (
+      entity.key === "documents" &&
+      typeof values.ownerTenantUserId === "string" &&
+      values.ownerTenantUserId !== "" &&
+      !(await tenantUserActiveInTx(tx, tenantId, values.ownerTenantUserId))
+    ) {
+      throw new ApiWriteError(400, "invalid_request", "Body dokumen tidak valid.", {
+        issues: ["ownerTenantUserId"],
+      });
+    }
     const [row] = await tx.insert(entity.table).values(values).returning();
     return safeRow(row);
   };
@@ -523,6 +537,19 @@ async function patchEntityRowOnTx(
   const idCol = rawColumn(entity.table, "id");
   if (!idCol) return null;
   const values = writableValues(entity, body);
+  // SA-HSE-0036 C — validasi pemilik dokumen pada PATCH (null = kosongkan, boleh).
+  if (
+    entity.key === "documents" &&
+    typeof values.ownerTenantUserId === "string" &&
+    values.ownerTenantUserId !== ""
+  ) {
+    const tenantId = await tenantIdFor(principal);
+    if (!tenantId || !(await tenantUserActiveInTx(tx, tenantId, values.ownerTenantUserId))) {
+      throw new ApiWriteError(400, "invalid_request", "Body dokumen tidak valid.", {
+        issues: ["ownerTenantUserId"],
+      });
+    }
+  }
   const where = and(eq(idCol, id), tenantFilter(entity, principal), deletedFilter(entity));
   if (Object.keys(values).length === 0) {
     // SA-HSE §55a A1 — baca lama dipindah ke callback yang SAMA (bukan

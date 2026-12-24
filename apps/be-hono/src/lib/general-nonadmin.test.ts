@@ -207,7 +207,24 @@ function resetAll() {
       createdAt: new Date("2026-03-03T00:00:00.000Z"), deletedAt: null,
     },
   ];
-  state.docs = [];
+  state.docs = [
+    {
+      id: DOCUMENT_ID, tenantId: TENANT_ID, title: "SOP Uji", key: "SOP-001",
+      description: "Prosedur uji", status: "published", ownerTenantUserId: OWNER_TU,
+      nextReviewOn: "2026-12-20", sourceAttachmentId: "aaaa1111-1111-4111-8111-111111111111",
+      createdAt: new Date("2026-03-01T00:00:00.000Z"), deletedAt: null,
+    },
+    {
+      id: nextUuid(), tenantId: TENANT_ID, title: "SOP Orang Lain", key: "SOP-002",
+      description: null, status: "draft", ownerTenantUserId: OTHER_TU,
+      nextReviewOn: null, createdAt: new Date("2026-03-02T00:00:00.000Z"), deletedAt: null,
+    },
+    {
+      id: nextUuid(), tenantId: OTHER_TENANT_ID, title: "SOP Asing", key: "SOP-ASING",
+      description: null, status: "draft", ownerTenantUserId: OWNER_TU,
+      nextReviewOn: null, createdAt: new Date("2026-03-03T00:00:00.000Z"), deletedAt: null,
+    },
+  ];
   state.equipment = [];
   state.audits = [];
   state.attachments = [];
@@ -564,9 +581,11 @@ globalThis.fetch = (async (input: any, init?: any) => {
 
 const { Hono } = await import("hono");
 const { generalRoutes } = await import("../routes/v1/general");
+const { documentDownloadRoutes } = await import("../routes/v1/document-downloads");
 const { entityRoutes } = await import("../routes/v1/entity");
 const app = new Hono();
 app.route("/v1/general", generalRoutes);
+app.route("/v1/documents", documentDownloadRoutes);
 app.route("/v1", entityRoutes);
 
 function cookieFor(userId: string, role = "user", scope = "UMUM"): string {
@@ -1167,5 +1186,41 @@ describe("SA-HSE-0036 B2 — Inspeksi milik pemeriksa (P-INS/P/N)", () => {
     const group = r.json.groups.find((g: any) => g.type === "inspections");
     expect(group).toBeTruthy();
     expect(group.items[0].href).toBe("/workspace/inspeksi");
+  });
+});
+
+describe("SA-HSE-0036 C — Dokumen milik pemilik baca-saja (P-DOC/N-DOC)", () => {
+  test("P-DOC-1/2/N-DOC-1/2/3/5: list/detail milik sendiri, nama pemilik, orang lain 404, admin 403, anon 401, master tetap 403", async () => {
+    resetAll();
+    const list = await req("GET", "/v1/general/documents");
+    expect(list.status).toBe(200);
+    expect(list.json.total).toBe(1);
+    expect(list.json.data[0].id).toBe(DOCUMENT_ID);
+    expect(JSON.stringify(list.json)).not.toContain("SOP Orang Lain");
+    expect(JSON.stringify(list.json)).not.toContain("SOP Asing");
+
+    const detail = await req("GET", `/v1/general/documents/${DOCUMENT_ID}`);
+    expect(detail.status).toBe(200);
+    expect(detail.json.data.ownerName).toBe("Budi Pelapor");
+    expect(detail.json.data.status).toBe("published");
+    expect(detail.json.data.nextReviewOn).toBe("2026-12-20");
+
+    expect((await req("GET", "/v1/general/documents?status=published&q=SOP-001")).json.data).toHaveLength(1);
+    expect((await req("GET", "/v1/general/documents?status=foo")).status).toBe(400);
+    expect((await req("PATCH", `/v1/general/documents/${DOCUMENT_ID}`, { description: "ubah" })).status).toBe(404);
+    expect((await req("POST", "/v1/general/documents", { title: "baru" })).status).toBe(404);
+    expect((await req("GET", "/v1/general/documents", undefined, ADMIN_COOKIE)).status).toBe(403);
+    expect((await req("GET", "/v1/general/documents", undefined, null)).status).toBe(401);
+    expect((await req("GET", `/v1/documents/${DOCUMENT_ID}/master`)).status).toBe(403);
+
+    const other = state.docs[1]!;
+    expect((await req("GET", `/v1/general/documents/${other.id}`)).status).toBe(404);
+    const foreign = state.docs[2]!;
+    expect((await req("GET", `/v1/general/documents/${foreign.id}`, undefined, OTHER_COOKIE)).status).toBe(404);
+    expect(gucTenants).not.toContain(OTHER_TENANT_ID);
+
+    const search = await req("GET", "/v1/general/search?q=SOP-001");
+    const group = search.json.groups.find((g: any) => g.type === "documents");
+    expect(group.items[0].href).toBe("/workspace/dokumen");
   });
 });

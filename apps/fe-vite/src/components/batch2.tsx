@@ -386,6 +386,17 @@ function countCapaOverdue(rows: DashRow[]): number {
     return Number.isFinite(t) && t < startOfToday.getTime() ? n + 1 : n;
   }, 0);
 }
+/** SA-HSE-0036 C — dokumen perlu tinjau ≤30 hari (termasuk lampau), bukan archived. */
+export function countDocumentReviewDue(rows: DashRow[]): number {
+  const horizon = Date.now() + 30 * 86_400_000;
+  return rows.reduce((n, row) => {
+    if (txt(row.status).toLowerCase() === "archived") return n;
+    const raw = txt(row.nextReviewOn);
+    if (!raw) return n;
+    const t = Date.parse(/^\d{4}-\d{2}-\d{2}$/.test(raw) ? `${raw}T00:00:00` : raw);
+    return Number.isFinite(t) && t <= horizon ? n + 1 : n;
+  }, 0);
+}
 function timestampOf(row: DashRow): number {
   const raw = txt(row.createdAt) || txt(row.updatedAt) || txt(row.date) || txt(row.created_at);
   const t = Date.parse(raw);
@@ -812,8 +823,8 @@ export function DashboardPage() {
         tone: "brand",
       },
       {
-        label: "Dokumen kedaluwarsa ≤30 hari",
-        value: countDue(documents, "expiryDate", 30) || countDue(documents, "validUntil", 30),
+        label: "Dokumen perlu tinjau ≤30 hari",
+        value: countDocumentReviewDue(documents),
         foot: "Lihat dokumen →",
         href: "/documents",
         tone: "warn",
@@ -923,6 +934,7 @@ export function DashboardPage() {
     {
       "corrective-actions": "/workspace/tindakan-korektif",
       inspections: "/workspace/inspeksi",
+      documents: "/workspace/dokumen",
     },
     7,
   );
@@ -1040,7 +1052,7 @@ const ENTITY_META: Partial<
   },
   documents: {
     label: moduleLabel("documents"),
-    viewAllHref: (q) => `/documents?q=${encodeURIComponent(q)}&status=active`,
+    viewAllHref: (q) => `/documents?q=${encodeURIComponent(q)}`,
   },
   hazid_assessments: {
     label: moduleLabel("hira"),

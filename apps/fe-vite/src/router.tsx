@@ -38,6 +38,7 @@ import {
 import {
   WorkspaceCapaPage,
   WorkspaceInspectionPage,
+  WorkspaceDocumentPage,
   WorkspaceHiraPage,
   WorkspaceIncidentPage,
 } from "./components/workspace";
@@ -405,6 +406,11 @@ const workspaceInspectionRoute = createRoute({
   path: "/workspace/inspeksi",
   component: WorkspaceInspectionPage,
 });
+const workspaceDocumentRoute = createRoute({
+  getParentRoute: () => generalLayout,
+  path: "/workspace/dokumen",
+  component: WorkspaceDocumentPage,
+});
 const workspaceFallbackRoute = createRoute({
   getParentRoute: () => generalLayout,
   path: "/workspace/$",
@@ -652,6 +658,7 @@ const routeTree = rootRoute.addChildren([
     workspaceHiraRoute,
     workspaceCapaRoute,
     workspaceInspectionRoute,
+    workspaceDocumentRoute,
     workspaceFallbackRoute,
     notificationsRoute,
     notificationPreferencesRoute,

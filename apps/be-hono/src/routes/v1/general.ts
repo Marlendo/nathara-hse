@@ -37,6 +37,7 @@ import { incidentReference, isIncidentStatus } from "../../lib/incident-workflow
 import { reporterViewInTx } from "../../lib/incident-reporter";
 import { attachCapaVerifierInTx } from "../../lib/capa-people";
 import { attachInspectionPeopleInTx } from "../../lib/inspection-people";
+import { attachDocumentPeopleInTx } from "../../lib/document-people";
 import { ApiWriteError } from "../../lib/idempotency";
 import {
   csrfGuard,
@@ -51,6 +52,7 @@ import { r2Configured } from "../../lib/r2";
 import { SignatureInkError, decodeSignatureDataUrl } from "../../lib/signature-ink";
 import {
   CA_STATUSES,
+  DOCUMENT_STATUSES,
   INCIDENT_SEVERITIES,
   INCIDENT_TYPES,
   INSPECTION_STATUSES,
@@ -224,6 +226,7 @@ generalRoutes.get("/search", requireGeneralPrincipal, async (c) => {
 const incidentsTable: any = (schema as any).incidents;
 const capaTable: any = (schema as any).correctiveActions;
 const inspectionTable: any = (schema as any).inspectionRecords;
+const documentsTable: any = (schema as any).documents;
 const assessmentTable: any = (schema as any).hazidAssessments;
 const assessmentTypesTable: any = (schema as any).hazidAssessmentTypes;
 const signatureTable: any = (schema as any).hazidAssessmentSignatures;
@@ -1831,3 +1834,91 @@ generalRoutes.patch(
     }
   },
 );
+
+/* -------------- SA-HSE-0036 C — Dokumen milik pemilik (baca) --------------- */
+// D36-6 ditunda (Fase E): TANPA unduh versi/ack; D36-8=A: baca-saja,
+// TANPA POST/PATCH G1. Master DOCX tetap admin-only (document-downloads.ts).
+
+function ownDocumentWhere(ctx: MyContext, id?: string, status?: string) {
+  const filters: any[] = [
+    eq(documentsTable.tenantId, ctx.tenantId),
+    eq(documentsTable.ownerTenantUserId, ctx.tenantUserId),
+    isNull(documentsTable.deletedAt),
+  ];
+  if (id) filters.push(eq(documentsTable.id, id));
+  if (status) filters.push(eq(documentsTable.status, status));
+  return and(...filters);
+}
+
+/** GET /v1/general/documents — daftar dokumen milik saya. */
+generalRoutes.get("/documents", requireGeneralPrincipal, async (c) => {
+  try {
+    const principal = c.get("principal") as GeneralPrincipal;
+    const checked = await requireMyContext(c, principal, "entity.read.mine");
+    if (checked instanceof Response) return checked;
+    const ctx = checked;
+    const status = c.req.query("status");
+    if (status && !(DOCUMENT_STATUSES as readonly string[]).includes(status)) {
+      return invalidBody(c, ["status"]);
+    }
+    const query = parseEntityQuery(c.req.query() as Record<string, string>);
+    const filters: any[] = [ownDocumentWhere(ctx, undefined, status ?? undefined)];
+    if (query.q) {
+      filters.push(
+        or(
+          ilike(documentsTable.title, `%${query.q}%`),
+          ilike(documentsTable.key, `%${query.q}%`),
+          ilike(documentsTable.description, `%${query.q}%`),
+        ),
+      );
+    }
+    const where = and(...filters);
+    return ctxDb(ctx, async (db: any) => {
+      const [rows, totals] = await Promise.all([
+        db
+          .select()
+          .from(documentsTable)
+          .where(where)
+          .orderBy(desc(documentsTable.createdAt), desc(documentsTable.id))
+          .limit(query.limit)
+          .offset(query.offset),
+        db.select({ c: count() }).from(documentsTable).where(where),
+      ]);
+      apiHeaders(c, principal);
+      return c.json({
+        entity: "documents",
+        data: rows.map(safeRow),
+        total: Number(totals[0]?.c ?? 0),
+        limit: query.limit,
+        offset: query.offset,
+      });
+    });
+  } catch (err) {
+    return failMine(c, err);
+  }
+});
+
+/** GET /v1/general/documents/:id — bukan pemilik → 404; baca-saja. */
+generalRoutes.get("/documents/:id", requireGeneralPrincipal, async (c) => {
+  try {
+    const principal = c.get("principal") as GeneralPrincipal;
+    const checked = await requireMyContext(c, principal, "entity.read.mine");
+    if (checked instanceof Response) return checked;
+    const ctx = checked;
+    const id = c.req.param("id");
+    if (!UUID_RE.test(id)) return notFoundMine(c);
+    return ctxDb(ctx, async (db: any) => {
+      const [row] = await db
+        .select()
+        .from(documentsTable)
+        .where(ownDocumentWhere(ctx, id))
+        .limit(1);
+      if (!row) return notFoundMine(c);
+      const data = await attachDocumentPeopleInTx(db, ctx.tenantId, safeRow(row));
+      apiHeaders(c, principal);
+      return c.json({ entity: "documents", data });
+    });
+  } catch (err) {
+    return failMine(c, err);
+  }
+});

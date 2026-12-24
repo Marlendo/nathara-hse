@@ -60,7 +60,7 @@ export const MINE_SPECS: Readonly<Record<string, MineSpec>> = {
     ownerColumn: "ownerTenantUserId",
     kind: "tenantUser",
     search: ["title", "key", "description"],
-    href: "/dashboard",
+    href: "/workspace/dokumen",
     label: "Dokumen",
   },
   compliance: {

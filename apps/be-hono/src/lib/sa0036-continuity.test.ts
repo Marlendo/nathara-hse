@@ -296,6 +296,11 @@ const {
   inspectionTypeMapInTx,
   withInspectionPeople,
 } = await import("./inspection-people");
+const {
+  attachDocumentPeople,
+  documentPeopleMapInTx,
+  withDocumentPeople,
+} = await import("./document-people");
 
 const app = new Hono();
 app.route("/v1/picker-options", pickerRoutes);
@@ -447,5 +452,72 @@ describe("SA-HSE-0036 B1 — picker inspection-inspectors + validasi pemeriksa +
     const detail = await req(`/v1/inspections/${INSPECTION_ID}`);
     expect(detail.status).toBe(200);
     expect(detail.json.data.inspectorName).toBe("Budi Santoso");
+  });
+});
+
+describe("SA-HSE-0036 C — picker document-owners + validasi pemilik + enrichment", () => {
+  test("P-DOC-1/N-DOC-2: picker document-owners = tenant_users.id anggota aktif tenant sesi", async () => {
+    const r = await req("/v1/picker-options?lookup=document-owners");
+    expect(r.status).toBe(200);
+    expect(r.json.options.map((o: any) => o.value)).toContain(INSPECTOR_ID);
+    expect(JSON.stringify(r.json)).not.toContain("Siti Nonaktif");
+    expect(JSON.stringify(r.json)).not.toContain("Andi Lintas");
+    expect((await req("/v1/picker-options?lookup=document-owners", NON_HSE_COOKIE)).status).toBe(401);
+  });
+
+  test("N-DOC-4: insert/PATCH dokumen pemilik invalid → 400 issues; null diizinkan", async () => {
+    const entity = publicApiEntity("documents")!;
+    const ok = await insertEntityRow(entity, sessionPrincipal, {
+      title: "SOP uji", key: "SOP-001", ownerTenantUserId: INSPECTOR_ID,
+    });
+    expect(ok.ownerTenantUserId).toBe(INSPECTOR_ID);
+    for (const bad of [SUSPENDED_ID, REMOVED_ID, OTHER_ID]) {
+      let caught: any = null;
+      try {
+        await insertEntityRow(entity, sessionPrincipal, { title: "SOP uji", ownerTenantUserId: bad });
+      } catch (err) {
+        caught = err;
+      }
+      expect(caught?.status).toBe(400);
+      expect(caught?.details?.issues).toEqual(["ownerTenantUserId"]);
+    }
+    state.docs = [{
+      id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc", tenantId: TENANT_ID,
+      title: "SOP uji", status: "draft", ownerTenantUserId: null, deletedAt: null,
+    }];
+    const badPatch = await req(
+      `/v1/documents/cccccccc-cccc-4ccc-8ccc-cccccccccccc`,
+      ADMIN_COOKIE,
+      { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ ownerTenantUserId: OTHER_ID }) },
+    );
+    expect(badPatch.status).toBe(400);
+    expect(badPatch.json.error.details.issues).toContain("ownerTenantUserId");
+    const clearPatch = await req(
+      `/v1/documents/cccccccc-cccc-4ccc-8ccc-cccccccccccc`,
+      ADMIN_COOKIE,
+      { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ ownerTenantUserId: null }) },
+    );
+    expect(clearPatch.status).toBe(200);
+  });
+
+  test("P-DOC-1: enrichment ownerName/ownerEmail + GET list/detail A1 + orderBy documents", async () => {
+    const rows = [{ id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc", ownerTenantUserId: INSPECTOR_ID }];
+    const map = await documentPeopleMapInTx(fakeDb, TENANT_ID, rows);
+    expect(map.get(INSPECTOR_ID)).toEqual({ name: "Budi Santoso", email: "budi@example.test" });
+    expect(withDocumentPeople(rows[0]!, map).ownerName).toBe("Budi Santoso");
+    const attached = await attachDocumentPeople(sessionPrincipal, rows[0]!);
+    expect(attached.ownerName).toBe("Budi Santoso");
+
+    state.docs = [{
+      id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc", tenantId: TENANT_ID,
+      title: "SOP uji", key: "SOP-001", status: "draft",
+      ownerTenantUserId: INSPECTOR_ID, nextReviewOn: "2026-12-20", deletedAt: null,
+    }];
+    const list = await req("/v1/documents");
+    expect(list.status).toBe(200);
+    expect(list.json.data[0].ownerName).toBe("Budi Santoso");
+    expect(state.orders.some((o) => o === "created_at|id")).toBe(true);
+    const detail = await req("/v1/documents/cccccccc-cccc-4ccc-8ccc-cccccccccccc");
+    expect(detail.json.data.ownerEmail).toBe("budi@example.test");
   });
 });

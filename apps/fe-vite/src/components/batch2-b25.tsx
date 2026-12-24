@@ -14,6 +14,8 @@ import { Link, useParams, useSearch } from "@tanstack/react-router";
 import { apiFetch } from "../lib/api";
 import { listEntity } from "../lib/data";
 import { DetailExport, ListExport, SpecialExport } from "./batch2-b26";
+import { formatIncidentDate } from "./incident-form";
+import { formatDocumentValue } from "./document-format";
 import { HseCreateModal } from "./hse-create-modal";
 import { HseSubNavTabs as SubNav } from "./hse-module-tabs";
 import { ButtonGroup, DataTable, DetailField, EmptyState, FilterBar, Notice as SharedNotice, PageHeader, Pagination as SharedPagination, StatusBadge as SharedStatusBadge, StatusFilterSelect, fieldLabelId, statusLabelId } from "./ui/shared";
@@ -141,7 +143,7 @@ function Pagination({ basePath, page, total }: { basePath: string; page: number;
   );
 }
 
-type Column = { key: string; label: string; link?: boolean };
+type Column = { key: string; label: string; link?: boolean; format?: (row: Row) => unknown };
 
 function RecordTable({ rows, basePath, columns }: { rows: Row[]; basePath: string; columns: Column[] }) {
   if (rows.length === 0) return <EmptyState>Tidak ada data.</EmptyState>;
@@ -158,7 +160,7 @@ function RecordTable({ rows, basePath, columns }: { rows: Row[]; basePath: strin
               ) : column.key === "status" || column.key === "state" ? (
                 <StatusBadge value={row[column.key]} />
               ) : (
-                <span className="muted">{str(row[column.key])}</span>
+                <span className="muted">{str(column.format ? column.format(row) : row[column.key])}</span>
               )}
             </td>
           ))}
@@ -183,7 +185,13 @@ type ListSpec = {
   // Opsional: halaman tanpa sub-nav (mis. /documents) tidak merender bar nav modul.
   nav?: { label: string; href: string }[];
   createLabel?: string;
-  createFields?: { name: string; label: string; required?: boolean; type?: string }[];
+  createFields?: {
+    name: string;
+    label: string;
+    required?: boolean;
+    type?: string;
+    options?: readonly { value: string; label: string }[];
+  }[];
   defaults?: Record<string, unknown>;
 };
 
@@ -273,6 +281,7 @@ function DomainDetailPage({
   workflow,
   toggle,
   extra,
+  formatValue,
 }: {
   entity: string;
   basePath: string;
@@ -281,6 +290,7 @@ function DomainDetailPage({
   workflow?: { field: string; statuses: readonly string[] };
   toggle?: { field: string; label: string };
   extra?: ReactNode;
+  formatValue?: (field: string, value: unknown, row: Row) => unknown;
 }) {
   const params = useParams({ strict: false }) as { id?: string };
   const id = params.id ?? "";
@@ -318,7 +328,13 @@ function DomainDetailPage({
       ) : (
         <>
           <section className="card grid gap-3 md:grid-cols-3">
-            {fields.map((field) => <Field key={field} label={fieldLabelId(field)} value={row[field]} />)}
+            {fields.map((field) => (
+              <Field
+                key={field}
+                label={fieldLabelId(field)}
+                value={formatValue ? formatValue(field, row[field], row) : row[field]}
+              />
+            ))}
           </section>
           {extra}
           {workflow && (
@@ -405,10 +421,27 @@ const DOC_COLUMNS: Column[] = [
   { key: "title", label: "Judul", link: true },
   { key: "key", label: "Kunci" },
   { key: "status", label: "Status" },
-  { key: "nextReviewOn", label: "Tinjauan berikutnya" },
+  { key: "nextReviewOn", label: "Tinjauan berikutnya", format: (row) => formatIncidentDate(row.nextReviewOn) },
 ];
 
-function docListSpec(): ListSpec {
+type PickerOption = { value: string; label: string };
+
+/** SA-HSE-0036 C — lookup pemilik dokumen sekali per mount halaman. */
+function useDocumentOwners(): PickerOption[] {
+  const [options, setOptions] = useState<PickerOption[]>([]);
+  useEffect(() => {
+    let active = true;
+    void apiFetch<{ options: PickerOption[] }>("/picker-options?lookup=document-owners").then((result) => {
+      if (active) setOptions(result.data?.options ?? []);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+  return options;
+}
+
+function docListSpec(owners: PickerOption[]): ListSpec {
   return {
     title: "Dokumen",
     description: "Dokumen terkendali Nathara HSE — siklus hidup draft, tinjau, terbit, arsip.",
@@ -422,12 +455,21 @@ function docListSpec(): ListSpec {
       { name: "key", label: "Kunci", required: true },
       { name: "description", label: "Deskripsi" },
       { name: "nextReviewOn", label: "Tinjauan berikutnya", type: "date" },
+      {
+        name: "ownerTenantUserId",
+        label: "Penanggung jawab",
+        type: "select",
+        options: [{ value: "", label: "Belum ditugaskan" }, ...owners],
+      },
     ],
   };
 }
 
 // Tanpa sub-nav: halaman dokumen langsung judul + aksi + filter + tabel.
-export function DocumentsPage() { return <DomainListPage spec={docListSpec()} />; }
+export function DocumentsPage() {
+  const owners = useDocumentOwners();
+  return <DomainListPage spec={docListSpec(owners)} />;
+}
 
 export function DocumentDetailPage() {
   const params = useParams({ strict: false }) as { id?: string };
@@ -436,9 +478,10 @@ export function DocumentDetailPage() {
       entity="documents"
       basePath="/documents"
       title="Dokumen"
-      fields={["title", "key", "description", "typeId", "categoryId", "status", "ownerTenantUserId", "reviewFrequencyMonths", "nextReviewOn", "headerIssuedOn", "headerRevisedOn", "headerVersionLabel", "sourceAttachmentId"]}
+      fields={["title", "key", "description", "typeId", "categoryId", "status", "ownerTenantUserId", "reviewFrequencyMonths", "nextReviewOn", "headerIssuedOn", "headerRevisedOn", "headerVersionLabel"]}
+      formatValue={formatDocumentValue}
       workflow={{ field: "status", statuses: DOC_STATUSES.filter((s) => s !== "all") }}
-      extra={<section className="card space-y-3"><h2 className="text-lg font-semibold">Unduhan</h2><DownloadLinks id={params.id ?? ""} /></section>}
+      extra={<section className="card space-y-3"><h2 className="text-lg font-semibold">Unduhan</h2><p className="muted text-sm">Master DOCX: tersedia dari unduhan.</p><DownloadLinks id={params.id ?? ""} /></section>}
     />
   );
 }

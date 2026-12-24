@@ -32,6 +32,7 @@ import {
   INCIDENT_TYPES,
   IncidentFormModal,
   emptyIncidentForm,
+  formatIncidentDate,
   formatIncidentDateTime,
   incidentFormBody,
   incidentFormIssue,
@@ -48,6 +49,7 @@ import {
 import { SignaturePad } from "./signature-pad";
 import { formatCapaValue } from "./capa-format";
 import { formatInspectionValue } from "./inspection-format";
+import { formatDocumentValue } from "./document-format";
 import {
   ButtonGroup,
   DataTable,
@@ -73,7 +75,7 @@ import {
 type Row = Record<string, any>;
 type Toast = { kind: "success" | "error"; text: string } | null;
 type Notify = (kind: "success" | "error", text: string) => void;
-type MinePath = "incidents" | "hira" | "capa" | "inspections";
+type MinePath = "incidents" | "hira" | "capa" | "inspections" | "documents";
 
 const EMPTY = "—";
 const PER_PAGE = 25;
@@ -90,6 +92,9 @@ const CAPA_STATUS_OPTIONS = [
 ] as const;
 const INSPECTION_STATUS_OPTIONS = [
   "all", "draft", "in_progress", "submitted", "closed",
+] as const;
+const DOCUMENT_STATUS_OPTIONS = [
+  "all", "draft", "under_review", "published", "archived",
 ] as const;
 
 /** Field detail SAMA dengan halaman detail admin (batch2-b22). */
@@ -111,6 +116,11 @@ const INSPECTION_DETAIL_FIELDS = [
   "reference", "typeId", "status", "occurredAt", "siteOrgUnitId", "locationOnSite",
   "inspectorTenantUserId", "supervisorTenantUserId", "notes", "submittedAt",
   "submittedByTenantUserId", "closedAt", "closedByTenantUserId", "locked",
+] as const;
+const DOCUMENT_DETAIL_FIELDS = [
+  "title", "key", "description", "typeId", "categoryId", "status",
+  "ownerTenantUserId", "reviewFrequencyMonths", "nextReviewOn",
+  "headerIssuedOn", "headerRevisedOn", "headerVersionLabel",
 ] as const;
 const DATE_FIELDS = new Set([
   "occurredAt", "assignedOn", "dueOn", "verifiedAt", "closedAt",
@@ -237,9 +247,11 @@ function MineListCard({
   total,
   rows,
   titleKey,
+  refKey = "reference",
   statusKey = "status",
   dateKey,
   dateLabel,
+  dateFormat = "datetime",
   openLabel,
   onOpen,
   mapped,
@@ -257,9 +269,11 @@ function MineListCard({
   total: number;
   rows: Row[] | null;
   titleKey: string;
+  refKey?: string;
   statusKey?: string;
   dateKey: string;
   dateLabel: string;
+  dateFormat?: "date" | "datetime";
   openLabel: string;
   onOpen: (id: string) => void;
   mapped: boolean;
@@ -269,7 +283,7 @@ function MineListCard({
   statusLabelOf?: (value: string) => string;
 }) {
   const columns: DataTableColumn[] = [
-    { key: "reference", label: fieldLabelId("reference") },
+    { key: refKey, label: fieldLabelId(refKey) },
     { key: "title", label: fieldLabelId("title") },
     { key: "status", label: fieldLabelId("status") },
     { key: "date", label: dateLabel },
@@ -306,10 +320,10 @@ function MineListCard({
                 <button
                   type="button"
                   className="text-teal-700 underline dark:text-teal-300"
-                  aria-label={`${openLabel} ${str(row.reference ?? row.id)}`}
+                  aria-label={`${openLabel} ${str(row[refKey] ?? row.id)}`}
                   onClick={() => onOpen(String(row.id))}
                 >
-                  {str(row.reference ?? row.id)}
+                  {str(row[refKey] ?? row.id)}
                 </button>
               </td>
               <td>{str(row[titleKey])}</td>
@@ -320,7 +334,11 @@ function MineListCard({
                 />
                 {extraStatusCell ? <span className="ml-2">{extraStatusCell(row)}</span> : null}
               </td>
-              <td className="muted">{formatIncidentDateTime(row[dateKey] ?? row.createdAt)}</td>
+              <td className="muted">
+                {dateFormat === "date"
+                  ? formatIncidentDate(row[dateKey] ?? row.createdAt)
+                  : formatIncidentDateTime(row[dateKey] ?? row.createdAt)}
+              </td>
             </tr>
           ))}
         </DataTable>
@@ -1215,6 +1233,64 @@ function InspectionSection({ notify, mapped }: { notify: Notify; mapped: boolean
   );
 }
 
+/* -------------------------------- Dokumen --------------------------------- */
+/**
+ * SA-HSE-0036 C (D36-8=A, D36-6 ditunda) — dokumen milik saya, BACA-SAJA:
+ * tanpa tombol status/create, tanpa unduh versi/ack (Fase E).
+ */
+function DocumentSection({ notify, mapped }: { notify: Notify; mapped: boolean }) {
+  const [status, setStatus] = useState("all");
+  const [page, setPage] = useState(1);
+  const { rows, total } = useMineList<Row>(
+    "documents", status, page, mapped, notify, "Gagal memuat daftar dokumen saya.",
+  );
+  const [detail, setDetail] = useState<Row | null>(null);
+
+  async function openDetail(id: string) {
+    const result = await apiFetch<{ data?: Row }>(`/general/documents/${id}`);
+    if (!result.ok) {
+      notify("error", errorText(result, "Gagal memuat detail dokumen."));
+      setDetail(null);
+      return;
+    }
+    setDetail(result.data?.data ?? null);
+  }
+
+  return (
+    <div className="space-y-4">
+      <MineListCard
+        title={`${moduleLabel("documents")} saya`}
+        options={DOCUMENT_STATUS_OPTIONS}
+        status={status}
+        onStatusChange={(value) => { setStatus(value); setDetail(null); }}
+        page={page}
+        onPageChange={(value) => { setPage(value); setDetail(null); }}
+        total={total}
+        rows={rows}
+        titleKey="title"
+        refKey="key"
+        statusKey="status"
+        dateKey="nextReviewOn"
+        dateLabel="Tinjauan berikutnya"
+        dateFormat="date"
+        openLabel={actionLabel("viewDetail")}
+        onOpen={(id) => void openDetail(id)}
+        mapped={mapped}
+        emptyText={`Belum ada ${moduleLabel("documents").toLowerCase()} yang ditugaskan kepada Anda.`}
+      />
+      {detail && (
+        <div className="space-y-3">
+          <DetailView fields={DOCUMENT_DETAIL_FIELDS} row={detail} formatValue={formatDocumentValue} />
+          <section className="card space-y-2">
+            <h2 className="text-lg font-semibold">Detail {str(detail.key)}</h2>
+            <p className="muted text-sm">Dokumen terkendali dikelola admin/HSE. Unduhan versi dan tanda-terima menyusul.</p>
+          </section>
+        </div>
+      )}
+    </div>
+  );
+}
+
 /* --------------------------------- Halaman -------------------------------- */
 /**
  * Satu shell bersama untuk ketiga rute seksi: header, banner mapping,
@@ -1264,7 +1340,7 @@ function WorkspaceShell({
         <section className="card space-y-3">
           <p>
             Halaman ini khusus pengguna non-admin. Sebagai admin/HSE, gunakan modul
-            {` ${moduleLabel("incidents")}, ${moduleLabel("hira")}, ${moduleLabel("inspections")}, dan ${moduleLabel("capa")} `}dari menu utama.
+            {` ${moduleLabel("incidents")}, ${moduleLabel("hira")}, ${moduleLabel("inspections")}, ${moduleLabel("capa")}, dan ${moduleLabel("documents")} `}dari menu utama.
           </p>
           <Link to={"/dashboard" as never} className="btn">Ke beranda</Link>
         </section>
@@ -1276,7 +1352,7 @@ function WorkspaceShell({
     <div className="mx-auto max-w-4xl space-y-4">
       <PageHeader
         title="Ruang kerja saya"
-        description={`${actionLabel("reportIncident")}, ${termLabel("signature")} ${moduleLabel("hira")}, kerjakan ${moduleLabel("inspections")} dan ${moduleLabel("capa")} yang ditugaskan kepada Anda.`}
+        description={`${actionLabel("reportIncident")}, ${termLabel("signature")} ${moduleLabel("hira")}, kerjakan ${moduleLabel("inspections")} dan ${moduleLabel("capa")}, serta baca ${moduleLabel("documents")} yang ditugaskan kepada Anda.`}
       />
 
       {mapped === false && mappingStatus === "inactive" && (
@@ -1314,4 +1390,8 @@ export function WorkspaceCapaPage() {
 
 export function WorkspaceInspectionPage() {
   return <WorkspaceShell renderSection={(notify, mapped) => <InspectionSection notify={notify} mapped={mapped} />} />;
+}
+
+export function WorkspaceDocumentPage() {
+  return <WorkspaceShell renderSection={(notify, mapped) => <DocumentSection notify={notify} mapped={mapped} />} />;
 }

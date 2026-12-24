@@ -34,6 +34,7 @@ import { apiError, apiHeaders } from "../../lib/http";
 import { denyNonHseSession } from "../../middlewares/guard";
 import { attachCapaPeople } from "../../lib/capa-people";
 import { attachInspectionPeople } from "../../lib/inspection-people";
+import { attachDocumentPeople } from "../../lib/document-people";
 import { csrfGuard, hasPermission, requirePrincipal, type Principal, type PrincipalEnv } from "../../lib/principal";
 import { validateEntityWriteBody } from "../../schemas/batch2";
 import {
@@ -84,7 +85,9 @@ entityRoutes.get("/:entity", denyNonHseSession, requirePrincipal, async (c) => {
         ? await attachCapaPeople(g.principal, page.data)
         : params.data.entity === "inspections"
           ? await attachInspectionPeople(g.principal, page.data)
-          : page.data;
+          : params.data.entity === "documents"
+            ? await attachDocumentPeople(g.principal, page.data)
+            : page.data;
     apiHeaders(c, g.principal);
     return c.json({ entity: params.data.entity, ...page, data });
   } catch (err) {
@@ -186,7 +189,9 @@ entityRoutes.get("/:entity/:id", denyNonHseSession, requirePrincipal, async (c) 
           ? await attachCapaPeople(g.principal, record)
           : params.data.entity === "inspections"
             ? await attachInspectionPeople(g.principal, record)
-            : record;
+            : params.data.entity === "documents"
+              ? await attachDocumentPeople(g.principal, record)
+              : record;
     apiHeaders(c, g.principal);
     return c.json({ entity: params.data.entity, data });
   } catch (err) {

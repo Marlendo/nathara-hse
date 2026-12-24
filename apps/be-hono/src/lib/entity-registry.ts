@@ -10,7 +10,7 @@
  * atau lockfile (SA §12: NOL dep baru).
  */
 import { randomUUID } from "node:crypto";
-import { and, count, eq, ilike, isNull, or } from "drizzle-orm";
+import { and, count, desc, eq, ilike, isNull, or } from "drizzle-orm";
 import {
   auditLog,
   complianceObligations,
@@ -340,8 +340,14 @@ export async function listEntityRows(
     const active = filters.filter(Boolean);
     const where = active.length ? and(...active) : undefined;
     // Kedua query di `tx` yang SAMA (GUC aktif) — bukan dua koneksi berbeda.
+    // SA-HSE-0035 P2a (A1) — urutan CAPA `createdAt desc, id desc` selaras G1
+    // (pagination deterministik antarhalaman); entitas lain tak berubah.
+    const order =
+      entity.key === "corrective-actions"
+        ? [desc(rawColumn(entity.table, "createdAt")), desc(rawColumn(entity.table, "id"))]
+        : [];
     const [rows, totals] = await Promise.all([
-      tx.select().from(entity.table).where(where).limit(query.limit).offset(query.offset),
+      tx.select().from(entity.table).where(where).orderBy(...order).limit(query.limit).offset(query.offset),
       tx.select({ c: count() }).from(entity.table).where(where),
     ]);
     return {
@@ -441,6 +447,18 @@ export async function insertEntityRow(
         });
       }
     }
+    // SA-HSE-0035 P2a — owner CAPA wajib anggota aktif tenant sesi,
+    // jika tidak → 400 `{issues:["ownerTenantUserId"]}` (bukan 500 FK).
+    if (
+      entity.key === "corrective-actions" &&
+      typeof values.ownerTenantUserId === "string" &&
+      values.ownerTenantUserId !== "" &&
+      !(await capaOwnerValidInTx(tx, tenantId, values.ownerTenantUserId))
+    ) {
+      throw new ApiWriteError(400, "invalid_request", "Body CAPA tidak valid.", {
+        issues: ["ownerTenantUserId"],
+      });
+    }
     const [row] = await tx.insert(entity.table).values(values).returning();
     return safeRow(row);
   };
@@ -516,6 +534,30 @@ export type IncidentTransitionOutcome =
 // Boundary `any`: schema `@beaconhs/db` terikat drizzle 0.45.2, BE 0.45.4
 // (pola sama seperti `principal.ts` — TANPA ubah dep/lockfile).
 const tenantUsersTable: any = tenantUsers;
+
+/**
+ * SA-HSE-0035 P2a — pastikan `ownerTenantUserId` adalah anggota AKTIF
+ * tenant sesi (400 issues, bukan 500 FK / owner lintas tenant).
+ */
+async function capaOwnerValidInTx(
+  tx: AnyDb,
+  tenantId: string,
+  ownerTenantUserId: string,
+): Promise<boolean> {
+  const [found] = await tx
+    .select({ id: tenantUsersTable.id })
+    .from(tenantUsersTable)
+    .where(
+      and(
+        eq(tenantUsersTable.tenantId, tenantId),
+        eq(tenantUsersTable.id, ownerTenantUserId),
+        eq(tenantUsersTable.status, "active"),
+        isNull(tenantUsersTable.removedAt),
+      ),
+    )
+    .limit(1);
+  return Boolean(found);
+}
 const auditLogTable: any = auditLog;
 
 const hazidSignatureTable: any = hazidAssessmentSignatures;
@@ -920,7 +962,16 @@ export async function patchCorrectiveActionRow(
   // SA-HSE §55a A1 — baca awal, resolve verifier, CAS, dan audit semua di
   // `tx` yang SAMA dari `scopedDb` (GUC aktif). Tidak ada `db.transaction`
   // bersarang dan tidak ada `patchEntityRow()` yang membuka koneksi lain.
+  const tenantId = await tenantIdFor(principal);
   return scopedDb(principal, async (tx: AnyDb): Promise<CapaPatchOutcome> => {
+    // SA-HSE-0035 P2a — validasi owner pada PATCH (null = kosongkan, boleh).
+    if (
+      typeof body.ownerTenantUserId === "string" &&
+      body.ownerTenantUserId !== "" &&
+      (!tenantId || !(await capaOwnerValidInTx(tx, tenantId, body.ownerTenantUserId)))
+    ) {
+      return { kind: "invalid_fields", fields: ["ownerTenantUserId"] };
+    }
     const where = and(eq(idCol, id), tenantFilter(entity, principal), deletedFilter(entity));
     if (incoming === undefined) {
       // Tanpa status: jalur generik lama tetap, di tx yang sama.

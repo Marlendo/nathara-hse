@@ -313,8 +313,8 @@ entityRoutes.patch("/:entity/:id", denyNonHseSession, requirePrincipal, csrfGuar
               throw new ApiWriteError(
                 400,
                 "invalid_request",
-                `Field dikelola server: ${outcome.fields.join(", ")}`,
-                { fields: outcome.fields },
+                `Field tidak valid: ${outcome.fields.join(", ")}`,
+                { fields: outcome.fields, issues: outcome.fields },
               );
             case "invalid_transition":
               auditReject("capa-transition", { status: 409, reason: "invalid-transition" });

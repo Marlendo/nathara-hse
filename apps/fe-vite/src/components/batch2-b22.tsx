@@ -28,7 +28,7 @@ import { HazardSetTaskLibraryPage } from "./hazard-set-task-library";
 import { AssessmentTypeLibraryPage } from "./assessment-type-library";
 import { RiskMatrixEditorPage } from "./risk-matrix-editor";
 import { HseSubNavTabs as SubNav } from "./hse-module-tabs";
-import { ButtonGroup, DataTable, DetailField, EmptyState, FilterBar, Notice as SharedNotice, PageHeader, Pagination as SharedPagination, StatusBadge as SharedStatusBadge, StatusFilterSelect, actionLabel, fieldLabelId, hiraStateLabel, moduleLabel, statusLabelId, termLabel } from "./ui/shared";
+import { ButtonGroup, CAPA_SEVERITY_LABEL_ID, DataTable, DetailField, EmptyState, FilterBar, Notice as SharedNotice, PageHeader, Pagination as SharedPagination, StatusBadge as SharedStatusBadge, StatusFilterSelect, actionLabel, fieldLabelId, hiraStateLabel, moduleLabel, statusLabelId, termLabel } from "./ui/shared";
 
 type Row = Record<string, unknown>;
 type RosterRow = {
@@ -262,7 +262,14 @@ type ListSpec = {
   // Opsional: halaman tanpa sub-nav (mis. Insiden) tidak merender bar nav modul.
   nav?: { label: string; href: string }[];
   createLabel?: string;
-  createFields?: { name: string; label: string; required?: boolean; type?: string }[];
+  createFields?: {
+    name: string;
+    label: string;
+    required?: boolean;
+    type?: string;
+    options?: readonly PickerOption[];
+    placeholder?: string;
+  }[];
   // SA-HSE-0027 P1-ADM-1: insiden memakai form shared yang sama dengan
   // /workspace (field wajib lengkap); entity lain tetap HseCreateModal lama.
   createKind?: "incident";
@@ -326,8 +333,12 @@ function DomainListPage({ spec }: { spec: ListSpec }) {
       body = { ...body, ...incidentFormBody(form as IncidentFormValues) };
     } else {
       for (const field of spec.createFields ?? []) {
+        if (field.type === "checkbox") {
+          body[field.name] = form[field.name] === "true";
+          continue;
+        }
         const value = form[field.name]?.trim();
-        if (value) body[field.name] = field.type === "date" ? value : value;
+        if (value) body[field.name] = value;
       }
     }
     const result = await mutate(spec.entity, null, body, "POST");
@@ -938,7 +949,49 @@ export function IncidentDetailPage() {
 /* ============================ CORRECTIVE ACTIONS ========================== */
 const CA_STATUSES = ["all", "open", "in_progress", "pending_verification", "closed", "cancelled"] as const;
 
+/** SA-HSE-0035 P2a (D3=A) — anggota aktif tenant sesi, sekali per mount. */
+function useCapaOwners(): PickerOption[] {
+  const [options, setOptions] = useState<PickerOption[]>([]);
+  useEffect(() => {
+    let active = true;
+    void apiFetch<{ options: PickerOption[] }>("/picker-options?lookup=capa-owners").then((result) => {
+      if (active) setOptions(result.data?.options ?? []);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+  return options;
+}
+
+const CAPA_SEVERITY_OPTIONS: readonly PickerOption[] = Object.entries(CAPA_SEVERITY_LABEL_ID)
+  .map(([value, label]) => ({ value, label }));
+
+/** SA-HSE-0035 P2a — form create lengkap (owner opsional, severity, tanggal, verifikasi). */
+function capaCreateFields(owners: PickerOption[]): NonNullable<ListSpec["createFields"]> {
+  return [
+    { name: "title", label: fieldLabelId("title"), required: true },
+    { name: "description", label: fieldLabelId("description"), type: "textarea" },
+    {
+      name: "severity",
+      label: fieldLabelId("severity"),
+      type: "select",
+      options: [{ value: "", label: "Pilih tingkat keparahan…" }, ...CAPA_SEVERITY_OPTIONS],
+    },
+    {
+      name: "ownerTenantUserId",
+      label: fieldLabelId("ownerTenantUserId"),
+      type: "select",
+      options: [{ value: "", label: "Belum ditugaskan" }, ...owners],
+    },
+    { name: "assignedOn", label: fieldLabelId("assignedOn"), type: "date" },
+    { name: "dueOn", label: fieldLabelId("dueOn"), type: "date" },
+    { name: "verificationRequired", label: fieldLabelId("verificationRequired"), type: "checkbox" },
+  ];
+}
+
 export function CorrectiveActionsPage() {
+  const owners = useCapaOwners();
   return <DomainListPage spec={{
     title: moduleLabel("capa"),
     entity: "corrective-actions",
@@ -947,11 +1000,7 @@ export function CorrectiveActionsPage() {
     dateKey: "createdAt",
     // Tanpa sub-nav: halaman CAPA langsung judul + aksi + filter + tabel.
     createLabel: `${moduleLabel("capa")} baru`,
-    createFields: [
-      { name: "title", label: fieldLabelId("title"), required: true },
-      { name: "description", label: fieldLabelId("description") },
-      { name: "dueOn", label: fieldLabelId("dueOn"), type: "date" },
-    ],
+    createFields: capaCreateFields(owners),
   }} />;
 }
 

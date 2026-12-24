@@ -21,7 +21,8 @@ import { actionLabel } from "./ui/shared";
  * `type` tetap string (backward-compatible dengan semua pemanggil lama).
  * SA-HSE-0033 P5 menambah dua bentuk khusus:
  *  - `textarea` → deskripsi/teks panjang;
- *  - `select`   → pilihan dari `options` (mis. jenis bahaya).
+ *  - `select`   → pilihan dari `options` (mis. jenis bahaya);
+ *  - `checkbox` → boolean dikirim ke pemanggil sebagai `"true"`/`"false"`.
  * Field lain (text, datetime-local, …) tetap dirender sebagai `<input>`.
  */
 export type CreateField = {
@@ -162,7 +163,13 @@ export function HseCreateModal({
                 return (
                   <label key={field.name} className="hse-modal-field">
                     <span>{field.label}</span>
-                    {field.type === "textarea" ? (
+                    {field.type === "checkbox" ? (
+                      <input
+                        type="checkbox"
+                        checked={value === "true"}
+                        onChange={(event) => onChange(field.name, event.target.checked ? "true" : "false")}
+                      />
+                    ) : field.type === "textarea" ? (
                       <textarea {...common} rows={3} />
                     ) : field.type === "select" ? (
                       <select {...common}>

@@ -15,7 +15,9 @@ import {
   orgUnits as orgUnitsSchema,
   people as peopleSchema,
   ppeTypes as ppeTypesSchema,
+  tenantUsers as tenantUsersSchema,
   trainingCourses as trainingCoursesSchema,
+  users as usersSchema,
 } from "@beaconhs/db/schema";
 // Boundary any: schema @beaconhs/db (drizzle 0.45.2) vs BE (0.45.4).
 const departments: any = departmentsSchema;
@@ -25,7 +27,10 @@ const inspectionTypes: any = inspectionTypesSchema;
 const orgUnits: any = orgUnitsSchema;
 const people: any = peopleSchema;
 const ppeTypes: any = ppeTypesSchema;
+const tenantUsers: any = tenantUsersSchema;
 const trainingCourses: any = trainingCoursesSchema;
+const users: any = usersSchema;
+import { HSE_REQUIRED_ROLE, HSE_REQUIRED_SCOPE } from "../../lib/config";
 import { getDb, withTenantDb } from "../../lib/db";
 import { apiHeaders } from "../../lib/http";
 import { requirePrincipal, tenantIdFor, type PrincipalEnv } from "../../lib/principal";
@@ -124,6 +129,58 @@ pickerRoutes.get("/", requirePrincipal, async (c) => {
           .orderBy(...orderFirst(t), asc(col(t, "name")))
           .limit(LIMIT + 1);
         result = bound(rows.map((r: any) => option(String(r.id), String(r.name))));
+      } else if (lookup === "capa-owners") {
+        // SA-HSE-0035 P2a — picker penanggung jawab CAPA: gate admin/HSE,
+        // anggota aktif tenant sesi, nilai = tenant_users.id (BUKAN people.id).
+        // Fail-closed: shape response picker tetap `{options:[],hasMore:false}`.
+        const session = c.get("session");
+        if (
+          principal.kind !== "session" ||
+          session?.role !== HSE_REQUIRED_ROLE ||
+          session?.scope !== HSE_REQUIRED_SCOPE
+        ) {
+          result = { options: [], hasMore: false };
+          return;
+        }
+        const tu = tenantUsers as unknown as PgTable;
+        const u = users as unknown as PgTable;
+        const parts = query
+          ? [col(tu, "displayName"), col(u, "name"), col(u, "email")]
+              .filter(Boolean)
+              .map((column) => ilike(column, term))
+          : [];
+        if (selected) parts.push(eq(col(tu, "id"), selected));
+        const rows = await db
+          .select({
+            id: col(tu, "id"),
+            displayName: col(tu, "displayName"),
+            name: col(u, "name"),
+            email: col(u, "email"),
+          })
+          .from(tu)
+          .innerJoin(u, eq(col(tu, "userId"), col(u, "id")))
+          .where(
+            and(
+              eq(col(tu, "tenantId"), tenantId),
+              eq(col(tu, "status"), "active"),
+              isNull(col(tu, "removedAt")),
+              parts.length ? sql`(${sql.join(parts, sql` or `)})` : undefined,
+            ),
+          )
+          .orderBy(
+            ...orderFirst(tu),
+            asc(sql`coalesce(${col(tu, "displayName")}, ${col(u, "name")})`),
+          )
+          .limit(LIMIT + 1);
+        result = bound(
+          rows.map((r: any) =>
+            option(
+              String(r.id),
+              String(r.displayName ?? r.name ?? ""),
+              r.email ? String(r.email) : undefined,
+            ),
+          ),
+        );
       } else if (lookup.includes("people") || lookup.includes("supervisors") || lookup.includes("owners")) {
         const t = people as unknown as PgTable;
         const rows = await db

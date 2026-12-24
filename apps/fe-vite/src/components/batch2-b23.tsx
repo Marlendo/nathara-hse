@@ -495,7 +495,40 @@ const INSPECTION_COLUMNS: Column[] = [
   { key: "occurredAt", label: "Terjadi" },
 ];
 
+type PickerOption = { value: string; label: string };
+
+/** SA-HSE-0034 Fase B (D6) — lookup jenis inspeksi sekali per mount halaman. */
+function useInspectionTypes(): PickerOption[] {
+  const [options, setOptions] = useState<PickerOption[]>([]);
+  useEffect(() => {
+    let active = true;
+    void apiFetch<{ options: PickerOption[] }>("/picker-options?lookup=inspection-types").then((result) => {
+      if (active) setOptions(result.data?.options ?? []);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+  return options;
+}
+
+/** `reference` selalu server-generated; form memilih `typeId` + `occurredAt` wajib. */
+function inspectionCreateFields(types: PickerOption[]): NonNullable<ListSpec["createFields"]> {
+  return [
+    {
+      name: "typeId",
+      label: termLabel("inspectionType"),
+      type: "select",
+      required: true,
+      options: [{ value: "", label: "Pilih jenis inspeksi…" }, ...types],
+    },
+    { name: "occurredAt", label: fieldLabelId("occurredAt"), type: "datetime-local", required: true },
+    { name: "locationOnSite", label: fieldLabelId("locationOnSite") },
+  ];
+}
+
 export function InspectionsPage() {
+  const types = useInspectionTypes();
   return <DomainListPage spec={{
     title: "Inspeksi",
     entity: "inspections",
@@ -504,15 +537,12 @@ export function InspectionsPage() {
     columns: INSPECTION_COLUMNS,
     nav: INSPECTION_NAV,
     createLabel: "Mulai inspeksi",
-    createFields: [
-      { name: "reference", label: "Referensi", required: true },
-      { name: "occurredAt", label: fieldLabelId("occurredAt"), type: "datetime-local", required: true },
-      { name: "locationOnSite", label: fieldLabelId("locationOnSite") },
-    ],
+    createFields: inspectionCreateFields(types),
   }} />;
 }
 
 export function InspectionRecordsPage() {
+  const types = useInspectionTypes();
   return <DomainListPage spec={{
     title: "Catatan inspeksi",
     entity: "inspections",
@@ -521,10 +551,7 @@ export function InspectionRecordsPage() {
     columns: INSPECTION_COLUMNS,
     nav: INSPECTION_NAV,
     createLabel: "Catatan baru",
-    createFields: [
-      { name: "reference", label: "Referensi", required: true },
-      { name: "occurredAt", label: fieldLabelId("occurredAt"), type: "datetime-local", required: true },
-    ],
+    createFields: inspectionCreateFields(types).slice(0, 2),
   }} />;
 }
 

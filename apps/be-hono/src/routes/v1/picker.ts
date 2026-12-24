@@ -11,6 +11,7 @@ import {
   departments as departmentsSchema,
   equipmentItems as equipmentItemsSchema,
   incidentClassifications as incidentClassificationsSchema,
+  inspectionTypes as inspectionTypesSchema,
   orgUnits as orgUnitsSchema,
   people as peopleSchema,
   ppeTypes as ppeTypesSchema,
@@ -20,6 +21,7 @@ import {
 const departments: any = departmentsSchema;
 const equipmentItems: any = equipmentItemsSchema;
 const incidentClassifications: any = incidentClassificationsSchema;
+const inspectionTypes: any = inspectionTypesSchema;
 const orgUnits: any = orgUnitsSchema;
 const people: any = peopleSchema;
 const ppeTypes: any = ppeTypesSchema;
@@ -105,6 +107,23 @@ pickerRoutes.get("/", requirePrincipal, async (c) => {
         const t = trainingCourses as unknown as PgTable;
         const rows = await db.select().from(t).where(match(t, ["name", "code"])).orderBy(asc(col(t, "name"))).limit(LIMIT + 1);
         result = bound(rows.map((r: any) => option(String(r.id), String(r.name), r.code ? String(r.code) : undefined)));
+      } else if (lookup === "inspection-types") {
+        // SA-HSE-0034 Fase B (D6) — picker jenis inspeksi untuk form create.
+        // Tenant-scoped eksplisit + `withTenantDb` (GUC aktif); NOL lookup
+        // lintas tenant, read-only.
+        const t = inspectionTypes as unknown as PgTable;
+        const where = and(
+          isNull(col(t, "deletedAt")),
+          tenantId ? eq(col(t, "tenantId"), tenantId) : undefined,
+          match(t, ["name"]),
+        );
+        const rows = await db
+          .select()
+          .from(t)
+          .where(where)
+          .orderBy(...orderFirst(t), asc(col(t, "name")))
+          .limit(LIMIT + 1);
+        result = bound(rows.map((r: any) => option(String(r.id), String(r.name))));
       } else if (lookup.includes("people") || lookup.includes("supervisors") || lookup.includes("owners")) {
         const t = people as unknown as PgTable;
         const rows = await db

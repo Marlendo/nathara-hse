@@ -149,12 +149,34 @@ function project(selection: any, rows: Row[]): Row[] {
   return rows.map((row) => Object.fromEntries(Object.keys(selection).map((k) => [k, row[k]])));
 }
 
+/** Ekstrak pola ilike (`%...%`) dari kondisi drizzle untuk mock picker. */
+function ilikeTerm(where: unknown): string | null {
+  let found: string | null = null;
+  const walk = (node: any) => {
+    if (!node || typeof node !== "object") {
+      if (typeof node === "string" && node.startsWith("%") && node.endsWith("%")) found = node.slice(1, -1);
+      return;
+    }
+    if (Array.isArray(node)) {
+      node.forEach(walk);
+      return;
+    }
+    if ("queryChunks" in node) walk(node.queryChunks);
+  };
+  walk(where);
+  return found;
+}
+
 function selectRows(table: unknown, where: unknown, selection?: any): Row[] {
   if (table === inspectionRecords) {
     return state.records.filter((r) => r.deletedAt == null && matches(r, where));
   }
   if (table === inspectionTypes) {
-    return state.types.filter((r) => r.deletedAt == null && matches(r, where));
+    const term = ilikeTerm(where);
+    return state.types.filter(
+      (r) => r.deletedAt == null && matches(r, where) &&
+        (term === null || String(r.name ?? "").toLowerCase().includes(term.toLowerCase())),
+    );
   }
   if (table === apiIdempotencyKeys) {
     return state.idem.filter((r) => matches(r, where));
@@ -360,7 +382,9 @@ mock.module("./db", () => ({
 
 const { Hono } = await import("hono");
 const { entityRoutes } = await import("../routes/v1/entity");
+const { pickerRoutes } = await import("../routes/v1/picker");
 const app = new Hono();
+app.route("/v1/picker-options", pickerRoutes); // SEBELUM generik (pola app.ts)
 app.route("/v1", entityRoutes);
 
 function cookieFor(role: string, scope: string, userId = ADMIN_USER_ID): string {
@@ -706,5 +730,43 @@ describe("POST /v1/inspections — create server-generated reference (mock app.r
     const r = await req("PATCH", `/v1/inspections/${INSPECTION_ID}`, { status: "in_progress" }, null, ORIGIN, API_TOKEN, "idem-step4-2");
     expect(r.status).toBe(404);
     expect(current()?.status).toBe("draft");
+  });
+});
+
+describe("Fase B (D6) — picker inspection-types + create dari form", () => {
+  test("B1: picker tenant-scoped, hanya jenis tenant sendiri (tenant lain tidak bocor)", async () => {
+    resetInspection("draft");
+    state.types = [
+      { id: TYPE_ID, tenantId: TENANT_ID, name: "Inspeksi harian", deletedAt: null },
+      { id: OTHER_ID, tenantId: OTHER_TENANT_ID, name: "Jenis tenant lain", deletedAt: null },
+      { id: "44444444-4444-4444-8444-444444444444", tenantId: TENANT_ID, name: "Dihapus", deletedAt: new Date() },
+    ];
+    const r = await req("GET", "/v1/picker-options?lookup=inspection-types");
+    expect(r.status).toBe(200);
+    expect(r.json.options).toEqual([{ value: TYPE_ID, label: "Inspeksi harian" }]);
+    expect(JSON.stringify(r.json)).not.toContain("Jenis tenant lain");
+    expect(JSON.stringify(r.json)).not.toContain("Dihapus");
+
+    const q = await req("GET", "/v1/picker-options?lookup=inspection-types&query=harian");
+    expect(q.status).toBe(200);
+    expect(q.json.options).toEqual([{ value: TYPE_ID, label: "Inspeksi harian" }]);
+
+    const empty = await req("GET", "/v1/picker-options?lookup=inspection-types&query=tidakada");
+    expect(empty.json.options).toEqual([]);
+  });
+
+  test("B2: create dari form (typeId terpilih + occurredAt) → 201 draft + reference server", async () => {
+    state.records = [];
+    state.audits = [];
+    const r = await postInspection({
+      typeId: TYPE_ID,
+      occurredAt: "2026-03-01T09:30",
+      locationOnSite: "Zona A",
+    });
+    expect(r.status).toBe(201);
+    expect(r.json.data.status).toBe("draft");
+    expect(r.json.data.typeId).toBe(TYPE_ID);
+    expect(/^INS-\d{4}-[0-9A-F]{8}$/.test(String(r.json.data.reference))).toBe(true);
+    expect(state.audits).toHaveLength(0);
   });
 });

@@ -46,6 +46,8 @@ import { statusLabelId, termLabel } from "./labels";
  * `./labels`; re-export di sini supaya seluruh dashboard memakai satu sumber. */
 export {
   ACTION_LABEL_ID,
+  CAPA_SEVERITY_LABEL_ID,
+  CAPA_SOURCE_LABEL_ID,
   FIELD_LABEL_ID,
   HIRA_STATE_LABEL_ID,
   MODULE_LABEL_ID,
@@ -53,6 +55,8 @@ export {
   STATUS_LABEL_ID,
   TERM_LABEL_ID,
   actionLabel,
+  capaSeverityLabelId,
+  capaSourceLabelId,
   fieldLabelId,
   hiraStateLabel,
   labelOf,

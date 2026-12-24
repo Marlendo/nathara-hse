@@ -704,7 +704,7 @@ const ADMIN_TILES: SvcTile[] = [
     title: moduleLabel("capa"),
     entity: "corrective-actions",
     href: "/corrective-actions",
-    desc: "Tindakan perbaikan dan status penyelesaiannya.",
+    desc: `${moduleLabel("capa")} dan status penyelesaiannya.`,
   },
   {
     title: "Register peralatan",
@@ -773,7 +773,7 @@ export function DashboardPage() {
       {
         label: `${moduleLabel("capa")} terlambat`,
         value: countDue(corrective, "dueDate", 0) || countWhere(corrective, isOpen),
-        foot: "Lihat tindakan →",
+        foot: `Lihat ${moduleLabel("capa")} →`,
         href: "/corrective-actions",
         tone: "warn",
       },

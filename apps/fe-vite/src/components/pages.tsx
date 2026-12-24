@@ -114,7 +114,7 @@ const MODULE_NAV = [
 
 /**
  * Nav modul NON-ADMIN (G1): urutan sama seperti nav admin (Insiden, HIRA,
- * Tindakan korektif), tapi menunjuk rute ruang kerja milik-sendiri.
+ * CAPA), tapi menunjuk rute ruang kerja milik-sendiri.
  * Label dari kamus tunggal `ui/labels.ts`; admin memakai `MODULE_NAV` utuh.
  */
 const GENERAL_MODULE_NAV = [

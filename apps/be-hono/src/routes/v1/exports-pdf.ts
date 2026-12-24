@@ -53,7 +53,7 @@ type PdfSpec = {
 
 const SPECS: readonly PdfSpec[] = [
   { path: "/apps/responses/:id/pdf", key: "apps-responses", permission: ["forms.response.read.all", "forms.response.read.site", "forms.response.read.self"], title: "Nathara HSE — Form response", fields: ["externalReference", "status", "templateId", "submittedAt", "closedAt", "currentStep"], prefix: "form-response" },
-  { path: "/corrective-actions/:id/pdf", key: "corrective-actions", permission: ["ca.read.all", "ca.read.site", "ca.read.self"], title: "Nathara HSE — Corrective action", fields: ["reference", "title", "severity", "status", "source", "assignedOn", "dueOn", "rootCause", "actionTaken"], prefix: "corrective-action" },
+  { path: "/corrective-actions/:id/pdf", key: "corrective-actions", permission: ["ca.read.all", "ca.read.site", "ca.read.self"], title: "Nathara HSE — CAPA", fields: ["reference", "title", "severity", "status", "source", "assignedOn", "dueOn", "rootCause", "actionTaken"], prefix: "corrective-action" },
   { path: "/documents/books/:id/pdf", key: "document-books", permission: ["documents.read"], title: "Nathara HSE — Document book", fields: ["title", "key", "status", "description", "nextReviewOn"], prefix: "document-book" },
   { path: "/documents/:id/pdf", key: "documents", permission: ["documents.manage"], title: "Nathara HSE — Document", fields: ["title", "key", "status", "typeId", "categoryId", "nextReviewOn", "headerVersionLabel", "description"], prefix: "document" },
   { path: "/documents/management-reviews/:id/pdf", key: "management-reviews", permission: ["documents.manage"], title: "Nathara HSE — Management review", fields: ["title", "reference", "status", "reviewedAt", "notes"], prefix: "management-review" },

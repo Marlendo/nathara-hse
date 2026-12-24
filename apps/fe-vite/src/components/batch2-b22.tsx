@@ -219,7 +219,7 @@ function RecordTable({
         { key: "reference", label: fieldLabelId("reference") },
         { key: "title", label: fieldLabelId("title") },
         { key: "status", label: fieldLabelId("status") },
-        { key: "date", label: dateKey === "occurredAt" ? termLabel("occurredAt") : termLabel("createdAt") },
+        { key: "date", label: fieldLabelId(dateKey) },
       ]}
     >
       {rows.map((row) => (
@@ -945,7 +945,7 @@ export function CorrectiveActionsPage() {
     basePath: "/corrective-actions",
     statuses: CA_STATUSES,
     dateKey: "createdAt",
-    // Tanpa sub-nav: halaman tindakan korektif langsung judul + aksi + filter + tabel.
+    // Tanpa sub-nav: halaman CAPA langsung judul + aksi + filter + tabel.
     createLabel: `${moduleLabel("capa")} baru`,
     createFields: [
       { name: "title", label: fieldLabelId("title"), required: true },
@@ -955,7 +955,7 @@ export function CorrectiveActionsPage() {
   }} />;
 }
 
-/** SA-HSE-0026 Step 3 — tombol workflow tindakan korektif per status (matrix 8 edge incl. D1). */
+/** SA-HSE-0026 Step 3 — tombol workflow CAPA per status (matrix 8 edge incl. D1). */
 const CAPA_ACTIONS: Record<string, readonly WorkflowAction[]> = {
   open: [
     { to: "in_progress", label: actionLabel("startWork") },

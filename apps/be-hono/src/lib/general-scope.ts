@@ -37,7 +37,7 @@ export const MINE_SPECS: Readonly<Record<string, MineSpec>> = {
     kind: "tenantUser",
     search: ["reference", "title"],
     href: "/dashboard",
-    label: "Tindakan korektif",
+    label: "CAPA",
   },
   "hazard-assessments": {
     table: "hazidAssessments",

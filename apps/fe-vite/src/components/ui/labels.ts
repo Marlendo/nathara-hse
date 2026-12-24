@@ -3,7 +3,7 @@
  *
  * Satu label Indonesia per konsep, dipakai lewat helper di bawah supaya tidak
  * ada lagi string terpisah-pisah yang bergeser antar-dashboard (mis.
- * "Penilaian bahaya" vs "Penilaian HIRA", "CAPA" vs "Tindakan korektif",
+ * "Penilaian bahaya" vs "Penilaian HIRA", "Tindakan korektif" vs "CAPA",
  * "Draf" vs "Draft", "Menunggu review" vs "Menunggu tinjauan",
  * "Mulai" vs "Mulai kerjakan", "Lingkup pekerjaan" vs "Ruang lingkup pekerjaan").
  *
@@ -11,13 +11,14 @@
  * tabel ini HANYA menerjemahkan nilai tampilan. Nilai tak dikenal jatuh ke
  * teks asli supaya tidak menyembunyikan informasi.
  *
- * Pilihan istilah:
+ * Pilihan istilah (SA-HSE-0035, keputusan human terbaru):
  *  - HIRA dipertahankan (akronim teknis baku); label penuh modul =
  *    "Penilaian HIRA", label pendek tab navigasi = "HIRA" (sama di admin dan
  *    workspace, sesuai permintaan nav admin).
- *  - "CAPA" BUKAN label resmi di aplikasi ini — label resmi modul di nav admin,
- *    judul halaman, dan copy workspace adalah "Tindakan korektif", sehingga
- *    semua teks tampilan "CAPA" disatukan ke "Tindakan korektif".
+ *  - Keputusan `10414d9a` ("CAPA" bukan label resmi; disatukan ke
+ *    "Tindakan korektif") DIMBALIKAN: label resmi modul di nav admin, judul
+ *    halaman, dan copy workspace adalah "CAPA". Path API/route bisnis
+ *    (`/corrective-actions`, `/workspace/tindakan-korektif`) tetap tidak berubah.
  *  - "Draft" (bukan "Draf") mengikuti label state HIRA yang sudah dipakai
  *    kedua dashboard; "Menunggu tinjauan" menggantikan "Menunggu review".
  */
@@ -28,13 +29,39 @@ const norm = (value: unknown): string =>
     .toLowerCase()
     .replace(/\s+/g, "_");
 
+/**
+ * Lookup satu pintu: kunci exact dicoba dulu, lalu indeks ternormalisasi
+ * (dibangun sekali per kamus). Kunci camelCase (`createdAt`, `startWork`, …)
+ * kini ikut terbaca, bukan bocor sebagai teks mentah.
+ */
+const normalizedIndexes = new WeakMap<Record<string, string>, Map<string, string>>();
+
+function normalizedIndex(dict: Record<string, string>): Map<string, string> {
+  let index = normalizedIndexes.get(dict);
+  if (!index) {
+    index = new Map<string, string>();
+    for (const [key, value] of Object.entries(dict)) {
+      const normalized = norm(key);
+      if (!index.has(normalized)) index.set(normalized, value);
+    }
+    normalizedIndexes.set(dict, index);
+  }
+  return index;
+}
+
+function lookupLabel(dict: Record<string, string>, key: unknown): string | undefined {
+  const raw = String(key ?? "");
+  if (Object.prototype.hasOwnProperty.call(dict, raw)) return dict[raw];
+  return normalizedIndex(dict).get(norm(raw));
+}
+
 /* ------------------------------- Modul ------------------------------------ */
 
 /** Nama penuh entitas/modul — judul halaman, kartu, pencarian, pesan. */
 export const MODULE_LABEL_ID: Record<string, string> = {
   incidents: "Insiden",
   hira: "Penilaian HIRA",
-  capa: "Tindakan korektif",
+  capa: "CAPA",
   documents: "Dokumen",
   equipment: "Peralatan",
   inspections: "Inspeksi",
@@ -46,21 +73,20 @@ export const MODULE_LABEL_ID: Record<string, string> = {
 
 export function moduleLabel(key: unknown): string {
   const raw = String(key ?? "");
-  return MODULE_LABEL_ID[norm(key)] ?? raw;
+  return lookupLabel(MODULE_LABEL_ID, key) ?? raw;
 }
 
 /** Label pendek tab navigasi — SAMA di nav admin dan tab workspace. */
 export const NAV_LABEL_ID: Record<string, string> = {
   incidents: "Insiden",
   hira: "HIRA",
-  capa: "Tindakan korektif",
+  capa: "CAPA",
   documents: "Dokumen",
   equipment: "Peralatan",
 };
 
 export function navLabel(key: unknown): string {
-  const raw = String(key ?? "");
-  return NAV_LABEL_ID[norm(key)] ?? moduleLabel(key);
+  return lookupLabel(NAV_LABEL_ID, key) ?? moduleLabel(key);
 }
 
 /* -------------------------------- Aksi ------------------------------------ */
@@ -84,6 +110,7 @@ export const ACTION_LABEL_ID: Record<string, string> = {
   closeRecord: "Tutup",
   save: "Simpan",
   saveChanges: "Simpan perubahan",
+  saveProgress: "Simpan progres",
   back: "Kembali",
   search: "Cari",
   add: "Tambah",
@@ -100,7 +127,7 @@ export const ACTION_LABEL_ID: Record<string, string> = {
 
 export function actionLabel(key: unknown): string {
   const raw = String(key ?? "");
-  return ACTION_LABEL_ID[norm(key)] ?? raw;
+  return lookupLabel(ACTION_LABEL_ID, key) ?? raw;
 }
 
 /* ----------------------------- Istilah umum ------------------------------- */
@@ -131,7 +158,7 @@ export const TERM_LABEL_ID: Record<string, string> = {
 
 export function termLabel(key: unknown): string {
   const raw = String(key ?? "");
-  return TERM_LABEL_ID[norm(key)] ?? raw;
+  return lookupLabel(TERM_LABEL_ID, key) ?? raw;
 }
 
 /* ------------------------------ Status ------------------------------------ */
@@ -198,7 +225,7 @@ export const STATUS_LABEL_ID: Record<string, string> = {
 /** Label display untuk satu nilai status/enum (nilai asli tidak berubah). */
 export function statusLabelId(value: unknown): string {
   const raw = String(value ?? "");
-  return STATUS_LABEL_ID[norm(value)] ?? raw;
+  return lookupLabel(STATUS_LABEL_ID, value) ?? raw;
 }
 
 /**
@@ -215,8 +242,7 @@ export const HIRA_STATE_LABEL_ID: Record<string, string> = {
 };
 
 export function hiraStateLabel(value: unknown): string {
-  const raw = String(value ?? "");
-  return HIRA_STATE_LABEL_ID[norm(value)] ?? statusLabelId(value);
+  return lookupLabel(HIRA_STATE_LABEL_ID, value) ?? statusLabelId(value);
 }
 
 /* -------------------------------- Field ---------------------------------- */
@@ -238,6 +264,8 @@ export const FIELD_LABEL_ID: Record<string, string> = {
   severity: "Tingkat keparahan",
   description: "Deskripsi",
   occurredAt: "Waktu kejadian",
+  createdAt: "Dibuat",
+  updatedAt: "Diperbarui",
   location: "Lokasi",
   locationOnSite: "Lokasi",
   rootCause: "Penyebab akar",
@@ -310,7 +338,8 @@ export const FIELD_LABEL_ID: Record<string, string> = {
   lastAnnualInspectionOn: "Tanggal inspeksi tahunan terakhir",
   nextAnnualInspectionDue: "Jatuh tempo inspeksi tahunan berikutnya",
   key: "Kunci",
-  ownerTenantUserId: "ID pemilik",
+  ownerTenantUserId: "Penanggung jawab",
+  verifiedByTenantUserId: "Diperiksa oleh",
   reviewFrequencyMonths: "Frekuensi tinjauan (bulan)",
   nextReviewOn: "Tinjauan berikutnya",
   headerApprovedBy: "Disetujui oleh (kop)",
@@ -356,7 +385,38 @@ export const FIELD_LABEL_ID: Record<string, string> = {
 
 /** Label display untuk satu nama field (lookup data tetap nama asli). */
 export function fieldLabelId(field: string): string {
-  return FIELD_LABEL_ID[field] ?? field;
+  return lookupLabel(FIELD_LABEL_ID, field) ?? field;
+}
+
+/* ------------------------------ CAPA enum ---------------------------------- */
+
+/** Kamus severity CAPA (`low|medium|high|critical`) — DISPLAY ONLY. */
+export const CAPA_SEVERITY_LABEL_ID: Record<string, string> = {
+  low: "Rendah",
+  medium: "Sedang",
+  high: "Tinggi",
+  critical: "Kritis",
+};
+
+export function capaSeverityLabelId(value: unknown): string {
+  const raw = String(value ?? "");
+  return lookupLabel(CAPA_SEVERITY_LABEL_ID, value) ?? raw;
+}
+
+/** Kamus source CAPA — DISPLAY ONLY (nilai enum kirim tidak berubah). */
+export const CAPA_SOURCE_LABEL_ID: Record<string, string> = {
+  inspection: "Inspeksi",
+  incident: "Insiden",
+  near_miss: "Nyaris celaka",
+  observation: "Observasi",
+  audit: "Audit",
+  jsha: "JSA",
+  other: "Lainnya",
+};
+
+export function capaSourceLabelId(value: unknown): string {
+  const raw = String(value ?? "");
+  return lookupLabel(CAPA_SOURCE_LABEL_ID, value) ?? raw;
 }
 
 /**

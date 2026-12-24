@@ -927,7 +927,7 @@ function CapaSection({ notify, mapped }: { notify: Notify; mapped: boolean }) {
   const [status, setStatus] = useState("all");
   const [page, setPage] = useState(1);
   const { rows, total, reload } = useMineList<Row>(
-    "capa", status, page, mapped, notify, "Gagal memuat daftar tindakan korektif saya.",
+    "capa", status, page, mapped, notify, `Gagal memuat daftar ${moduleLabel("capa").toLowerCase()} saya.`,
   );
   const [detail, setDetail] = useState<Row | null>(null);
   const [actionTaken, setActionTaken] = useState("");
@@ -937,7 +937,7 @@ function CapaSection({ notify, mapped }: { notify: Notify; mapped: boolean }) {
   async function openDetail(id: string) {
     const result = await apiFetch<{ data?: Row }>(`/general/capa/${id}`);
     if (!result.ok) {
-      notify("error", errorText(result, "Gagal memuat detail tindakan korektif."));
+      notify("error", errorText(result, `Gagal memuat detail ${moduleLabel("capa").toLowerCase()}.`));
       setDetail(null);
       return;
     }
@@ -956,7 +956,7 @@ function CapaSection({ notify, mapped }: { notify: Notify; mapped: boolean }) {
     });
     setBusy(false);
     if (!result.ok) {
-      notify("error", errorText(result, "Gagal memperbarui tindakan korektif."));
+      notify("error", errorText(result, `Gagal memperbarui ${moduleLabel("capa").toLowerCase()}.`));
       return;
     }
     notify("success", successText);
@@ -984,7 +984,7 @@ function CapaSection({ notify, mapped }: { notify: Notify; mapped: boolean }) {
         titleKey="title"
         statusKey="status"
         dateKey="createdAt"
-        dateLabel={termLabel("createdAt")}
+        dateLabel={fieldLabelId("createdAt")}
         openLabel={actionLabel("viewDetail")}
         onOpen={(id) => void openDetail(id)}
         mapped={mapped}

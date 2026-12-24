@@ -340,12 +340,19 @@ export async function listEntityRows(
     const active = filters.filter(Boolean);
     const where = active.length ? and(...active) : undefined;
     // Kedua query di `tx` yang SAMA (GUC aktif) — bukan dua koneksi berbeda.
-    // SA-HSE-0035 P2a (A1) — urutan CAPA `createdAt desc, id desc` selaras G1
+    // SA-HSE-0035 P2a / 0036 B1 — urutan CAPA `createdAt desc, id desc`,
+    // Inspeksi `occurredAt desc, createdAt desc, id desc` selaras G1
     // (pagination deterministik antarhalaman); entitas lain tak berubah.
     const order =
       entity.key === "corrective-actions"
         ? [desc(rawColumn(entity.table, "createdAt")), desc(rawColumn(entity.table, "id"))]
-        : [];
+        : entity.key === "inspections"
+          ? [
+              desc(rawColumn(entity.table, "occurredAt")),
+              desc(rawColumn(entity.table, "createdAt")),
+              desc(rawColumn(entity.table, "id")),
+            ]
+          : [];
     const [rows, totals] = await Promise.all([
       tx.select().from(entity.table).where(where).orderBy(...order).limit(query.limit).offset(query.offset),
       tx.select({ c: count() }).from(entity.table).where(where),
@@ -453,10 +460,22 @@ export async function insertEntityRow(
       entity.key === "corrective-actions" &&
       typeof values.ownerTenantUserId === "string" &&
       values.ownerTenantUserId !== "" &&
-      !(await capaOwnerValidInTx(tx, tenantId, values.ownerTenantUserId))
+      !(await tenantUserActiveInTx(tx, tenantId, values.ownerTenantUserId))
     ) {
       throw new ApiWriteError(400, "invalid_request", "Body CAPA tidak valid.", {
         issues: ["ownerTenantUserId"],
+      });
+    }
+    // SA-HSE-0036 B1 — pemeriksa inspeksi opsional, bila terisi wajib
+    // anggota aktif tenant sesi → 400 `{issues:["inspectorTenantUserId"]}`.
+    if (
+      entity.key === "inspections" &&
+      typeof values.inspectorTenantUserId === "string" &&
+      values.inspectorTenantUserId !== "" &&
+      !(await tenantUserActiveInTx(tx, tenantId, values.inspectorTenantUserId))
+    ) {
+      throw new ApiWriteError(400, "invalid_request", "Body inspeksi tidak valid.", {
+        issues: ["inspectorTenantUserId"],
       });
     }
     const [row] = await tx.insert(entity.table).values(values).returning();
@@ -536,13 +555,14 @@ export type IncidentTransitionOutcome =
 const tenantUsersTable: any = tenantUsers;
 
 /**
- * SA-HSE-0035 P2a — pastikan `ownerTenantUserId` adalah anggota AKTIF
- * tenant sesi (400 issues, bukan 500 FK / owner lintas tenant).
+ * SA-HSE-0035 P2a / 0036 B1+C — pastikan id penugasan (`tenant_users.id`)
+ * adalah anggota AKTIF tenant sesi (400 issues, bukan 500 FK / lintas tenant).
+ * Dipakai bersama oleh owner CAPA, pemeriksa Inspeksi, pemilik Dokumen.
  */
-async function capaOwnerValidInTx(
+async function tenantUserActiveInTx(
   tx: AnyDb,
   tenantId: string,
-  ownerTenantUserId: string,
+  tenantUserId: string,
 ): Promise<boolean> {
   const [found] = await tx
     .select({ id: tenantUsersTable.id })
@@ -550,7 +570,7 @@ async function capaOwnerValidInTx(
     .where(
       and(
         eq(tenantUsersTable.tenantId, tenantId),
-        eq(tenantUsersTable.id, ownerTenantUserId),
+        eq(tenantUsersTable.id, tenantUserId),
         eq(tenantUsersTable.status, "active"),
         isNull(tenantUsersTable.removedAt),
       ),
@@ -968,7 +988,7 @@ export async function patchCorrectiveActionRow(
     if (
       typeof body.ownerTenantUserId === "string" &&
       body.ownerTenantUserId !== "" &&
-      (!tenantId || !(await capaOwnerValidInTx(tx, tenantId, body.ownerTenantUserId)))
+      (!tenantId || !(await tenantUserActiveInTx(tx, tenantId, body.ownerTenantUserId)))
     ) {
       return { kind: "invalid_fields", fields: ["ownerTenantUserId"] };
     }
@@ -1149,8 +1169,19 @@ export async function patchInspectionRow(
   const hasLockKey = "locked" in body;
   const contentKeys = Object.keys(body).filter((k) => k !== "status" && k !== "locked");
 
+  const tenantId = await tenantIdFor(principal);
   try {
     return await scopedDb(principal, async (tx: AnyDb): Promise<InspectionPatchOutcome> => {
+      // SA-HSE-0036 B1 — pemeriksa pada PATCH konten wajib anggota aktif
+      // tenant sesi; null = kosongkan, boleh.
+      if (
+        typeof body.inspectorTenantUserId === "string" &&
+        body.inspectorTenantUserId !== "" &&
+        (!tenantId ||
+          !(await tenantUserActiveInTx(tx, tenantId, body.inspectorTenantUserId)))
+      ) {
+        return { kind: "invalid_fields", fields: ["inspectorTenantUserId"] };
+      }
       const where = and(eq(idCol, id), tenantFilter(entity, principal), deletedFilter(entity));
       const [current] = await tx.select().from(entity.table).where(where).limit(1).for("update");
       if (!current) return { kind: "not_found" };

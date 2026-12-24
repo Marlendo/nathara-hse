@@ -13,6 +13,8 @@ import { Link, useParams, useSearch } from "@tanstack/react-router";
 import { apiFetch } from "../lib/api";
 import { listEntity } from "../lib/data";
 import { DetailExport, ListExport, SpecialExport } from "./batch2-b26";
+import { formatIncidentDateTime } from "./incident-form";
+import { formatInspectionValue } from "./inspection-format";
 import { HseCreateModal } from "./hse-create-modal";
 import { HseSubNavTabs as SubNav } from "./hse-module-tabs";
 import { ButtonGroup, DataTable, DetailField, EmptyState, FilterBar, Notice as SharedNotice, PageHeader, Pagination as SharedPagination, StatusBadge as SharedStatusBadge, StatusFilterSelect, actionLabel, fieldLabelId, statusLabelId, termLabel } from "./ui/shared";
@@ -165,7 +167,7 @@ function Pagination({ basePath, page, total }: { basePath: string; page: number;
   );
 }
 
-type Column = { key: string; label: string; link?: boolean };
+type Column = { key: string; label: string; link?: boolean; format?: (row: Row) => unknown };
 
 function RecordTable({ rows, basePath, detailBasePath, columns }: {
   rows: Row[];
@@ -188,7 +190,7 @@ function RecordTable({ rows, basePath, detailBasePath, columns }: {
               ) : column.key === "status" ? (
                 <StatusBadge value={row.status} />
               ) : (
-                <span className="muted">{str(row[column.key])}</span>
+                <span className="muted">{str(column.format ? column.format(row) : row[column.key])}</span>
               )}
             </td>
           ))}
@@ -313,11 +315,13 @@ function DomainDetailPage({
   fields,
   workflow,
   toggle,
+  formatValue,
 }: {
   entity: string;
   basePath: string;
   title: string;
   fields: string[];
+  formatValue?: (field: string, value: unknown, row: Row) => unknown;
   workflow?: {
     field: string;
     statuses?: readonly string[];
@@ -365,7 +369,13 @@ function DomainDetailPage({
       ) : (
         <>
           <section className="card grid gap-3 md:grid-cols-3">
-            {fields.map((field) => <Field key={field} label={fieldLabelId(field)} value={row[field]} />)}
+            {fields.map((field) => (
+              <Field
+                key={field}
+                label={fieldLabelId(field)}
+                value={formatValue ? formatValue(field, row[field], row) : row[field]}
+              />
+            ))}
           </section>
           {workflow && (
             <section className="card space-y-3">
@@ -500,28 +510,42 @@ const INSPECTION_COLUMNS: Column[] = [
   { key: "reference", label: "Referensi", link: true },
   { key: "title", label: "Judul" },
   { key: "status", label: "Status" },
-  { key: "occurredAt", label: "Terjadi" },
+  {
+    key: "occurredAt",
+    label: fieldLabelId("occurredAt"),
+    format: (row) => formatIncidentDateTime(row.occurredAt),
+  },
 ];
 
 type PickerOption = { value: string; label: string };
 
-/** SA-HSE-0034 Fase B (D6) — lookup jenis inspeksi sekali per mount halaman. */
-function useInspectionTypes(): PickerOption[] {
+/** Lookup picker sekali per mount halaman (pola SA-HSE-0034/0035). */
+function usePickerOptions(lookup: string): PickerOption[] {
   const [options, setOptions] = useState<PickerOption[]>([]);
   useEffect(() => {
     let active = true;
-    void apiFetch<{ options: PickerOption[] }>("/picker-options?lookup=inspection-types").then((result) => {
+    void apiFetch<{ options: PickerOption[] }>(`/picker-options?lookup=${lookup}`).then((result) => {
       if (active) setOptions(result.data?.options ?? []);
     });
     return () => {
       active = false;
     };
-  }, []);
+  }, [lookup]);
   return options;
 }
 
-/** `reference` selalu server-generated; form memilih `typeId` + `occurredAt` wajib. */
-function inspectionCreateFields(types: PickerOption[]): NonNullable<ListSpec["createFields"]> {
+/** SA-HSE-0034 Fase B (D6) — lookup jenis inspeksi sekali per mount halaman. */
+function useInspectionTypes(): PickerOption[] {
+  return usePickerOptions("inspection-types");
+}
+
+/** SA-HSE-0036 B1 (D36-3=A) — pemeriksa opsional, anggota aktif tenant sesi. */
+function useInspectionInspectors(): PickerOption[] {
+  return usePickerOptions("inspection-inspectors");
+}
+
+/** `reference` selalu server-generated; form memilih `typeId` + `occurredAt` wajib + pemeriksa opsional. */
+function inspectionCreateFields(types: PickerOption[], inspectors: PickerOption[]): NonNullable<ListSpec["createFields"]> {
   return [
     {
       name: "typeId",
@@ -532,11 +556,18 @@ function inspectionCreateFields(types: PickerOption[]): NonNullable<ListSpec["cr
     },
     { name: "occurredAt", label: fieldLabelId("occurredAt"), type: "datetime-local", required: true },
     { name: "locationOnSite", label: fieldLabelId("locationOnSite") },
+    {
+      name: "inspectorTenantUserId",
+      label: "Pemeriksa",
+      type: "select",
+      options: [{ value: "", label: "Belum ditugaskan" }, ...inspectors],
+    },
   ];
 }
 
 export function InspectionsPage() {
   const types = useInspectionTypes();
+  const inspectors = useInspectionInspectors();
   return <DomainListPage spec={{
     title: "Inspeksi",
     entity: "inspections",
@@ -546,12 +577,13 @@ export function InspectionsPage() {
     columns: INSPECTION_COLUMNS,
     nav: INSPECTION_NAV,
     createLabel: "Mulai inspeksi",
-    createFields: inspectionCreateFields(types),
+    createFields: inspectionCreateFields(types, inspectors),
   }} />;
 }
 
 export function InspectionRecordsPage() {
   const types = useInspectionTypes();
+  const inspectors = useInspectionInspectors();
   return <DomainListPage spec={{
     title: "Catatan inspeksi",
     entity: "inspections",
@@ -560,7 +592,7 @@ export function InspectionRecordsPage() {
     columns: INSPECTION_COLUMNS,
     nav: INSPECTION_NAV,
     createLabel: "Catatan baru",
-    createFields: inspectionCreateFields(types),
+    createFields: inspectionCreateFields(types, inspectors),
   }} />;
 }
 
@@ -592,6 +624,7 @@ export function InspectionRecordDetailPage() {
   return <DomainDetailPage
     entity="inspections" basePath="/inspections/records" title="Catatan inspeksi"
     fields={["reference", "typeId", "status", "occurredAt", "siteOrgUnitId", "locationOnSite", "inspectorTenantUserId", "supervisorTenantUserId", "notes", "submittedAt", "closedAt", "locked"]}
+    formatValue={formatInspectionValue}
     workflow={{ field: "status", actions: INSPECTION_ACTIONS }}
     toggle={{
       field: "locked",

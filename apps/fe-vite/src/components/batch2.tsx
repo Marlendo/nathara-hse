@@ -366,6 +366,13 @@ function countDue(rows: DashRow[], field: string, days: number): number {
     return Number.isFinite(t) && t <= horizon ? n + 1 : n;
   }, 0);
 }
+/** SA-HSE-0036 B1 (D36-5=A) — Inspeksi aktif = draft | in_progress (tanpa kolom baru). */
+export function countInspectionActive(rows: DashRow[]): number {
+  return countWhere(rows, (row) => {
+    const status = txt(row.status).toLowerCase();
+    return status === "draft" || status === "in_progress";
+  });
+}
 /** SA-HSE-0035 P2c — CAPA terlambat = `dueOn` sebelum hari ini + status terbuka. */
 function countCapaOverdue(rows: DashRow[]): number {
   const startOfToday = new Date();
@@ -798,8 +805,8 @@ export function DashboardPage() {
         tone: "warn",
       },
       {
-        label: "Inspeksi jatuh tempo ≤7 hari",
-        value: countDue(inspections, "dueDate", 7) || countWhere(inspections, isOpen),
+        label: "Inspeksi aktif",
+        value: countInspectionActive(inspections),
         foot: "Lihat inspeksi →",
         href: "/inspections/records",
         tone: "brand",

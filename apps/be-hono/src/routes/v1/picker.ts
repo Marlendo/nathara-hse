@@ -129,10 +129,15 @@ pickerRoutes.get("/", requirePrincipal, async (c) => {
           .orderBy(...orderFirst(t), asc(col(t, "name")))
           .limit(LIMIT + 1);
         result = bound(rows.map((r: any) => option(String(r.id), String(r.name))));
-      } else if (lookup === "capa-owners") {
-        // SA-HSE-0035 P2a — picker penanggung jawab CAPA: gate admin/HSE,
-        // anggota aktif tenant sesi, nilai = tenant_users.id (BUKAN people.id).
-        // Fail-closed: shape response picker tetap `{options:[],hasMore:false}`.
+      } else if (
+        lookup === "capa-owners" ||
+        lookup === "inspection-inspectors" ||
+        lookup === "document-owners"
+      ) {
+        // SA-HSE-0035 P2a / 0036 B1+C — SATU helper SQL untuk ketiga lookup
+        // penugasan: gate admin/HSE, anggota aktif tenant sesi, nilai =
+        // tenant_users.id (BUKAN people.id). Fail-closed: shape picker tetap
+        // `{options:[],hasMore:false}`.
         const session = c.get("session");
         if (
           principal.kind !== "session" ||

@@ -33,6 +33,7 @@ import { ApiWriteError, runIdempotentMutation } from "../../lib/idempotency";
 import { apiError, apiHeaders } from "../../lib/http";
 import { denyNonHseSession } from "../../middlewares/guard";
 import { attachCapaPeople } from "../../lib/capa-people";
+import { attachInspectionPeople } from "../../lib/inspection-people";
 import { csrfGuard, hasPermission, requirePrincipal, type Principal, type PrincipalEnv } from "../../lib/principal";
 import { validateEntityWriteBody } from "../../schemas/batch2";
 import {
@@ -76,12 +77,14 @@ entityRoutes.get("/:entity", denyNonHseSession, requirePrincipal, async (c) => {
     if (g.error) return g.error;
     const query = parseEntityQuery(c.req.query() as Record<string, string>);
     const page = await listEntityRows(entity, g.principal, query);
-    // SA-HSE-0035 P2b — enrichment aditif nama owner/verifier pada list CAPA
-    // (1 query batch untuk halaman, bukan N+1); entitas lain tak berubah.
+    // SA-HSE-0035 P2b / 0036 B1 — enrichment aditif nama pada list CAPA /
+    // Inspeksi (1 query batch per halaman, bukan N+1); entitas lain tak berubah.
     const data =
       params.data.entity === "corrective-actions"
         ? await attachCapaPeople(g.principal, page.data)
-        : page.data;
+        : params.data.entity === "inspections"
+          ? await attachInspectionPeople(g.principal, page.data)
+          : page.data;
     apiHeaders(c, g.principal);
     return c.json({ entity: params.data.entity, ...page, data });
   } catch (err) {
@@ -181,7 +184,9 @@ entityRoutes.get("/:entity/:id", denyNonHseSession, requirePrincipal, async (c) 
         ? await attachIncidentReporter(g.principal, record)
         : params.data.entity === "corrective-actions"
           ? await attachCapaPeople(g.principal, record)
-          : record;
+          : params.data.entity === "inspections"
+            ? await attachInspectionPeople(g.principal, record)
+            : record;
     apiHeaders(c, g.principal);
     return c.json({ entity: params.data.entity, data });
   } catch (err) {

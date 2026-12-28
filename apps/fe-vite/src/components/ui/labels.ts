@@ -421,6 +421,148 @@ export function capaSourceLabelId(value: unknown): string {
   return lookupLabel(CAPA_SOURCE_LABEL_ID, value) ?? raw;
 }
 
+/* ------------------------------ Audit log ---------------------------------- */
+
+/**
+ * Kamus `entityType` audit (sama dengan `apps/be-hono/src/lib/audit-labels.ts`).
+ * Kunci asli tetap dikirim ke API filter; hanya tampilan yang diterjemahkan.
+ */
+export const AUDIT_ENTITY_LABEL_ID: Record<string, string> = {
+  incident: "Insiden",
+  hazard_assessment: "Penilaian HIRA",
+  hazid_assessment: "Penilaian HIRA",
+  hazid_assessment_signature: "Tanda tangan Penilaian HIRA",
+  hazid_assessment_type: "Jenis penilaian HIRA",
+  hazid_hazard: "Bahaya",
+  hazid_hazard_type: "Jenis bahaya",
+  hazid_hazard_set: "Kumpulan bahaya",
+  hazid_task: "Tugas penilaian HIRA",
+  corrective_action: "CAPA",
+  inspection_record: "Inspeksi",
+  inspection: "Inspeksi",
+  document: "Dokumen",
+  document_book: "Buku dokumen",
+  equipment_item: "Peralatan",
+  equipment: "Peralatan",
+  tenant: "Organisasi",
+  organization: "Organisasi",
+  tenant_user: "Pengguna organisasi",
+  user: "Pengguna",
+  sso_session: "Sesi masuk SSO",
+  tenant_risk_matrix: "Matriks risiko",
+  training_class: "Kelas pelatihan",
+  compliance_obligation: "Kewajiban kepatuhan",
+  email_template: "Templat email",
+  form_automation: "Otomatisasi formulir",
+  form_response: "Tanggapan formulir",
+};
+
+/** Kamus `action` audit (sama dengan BE). */
+export const AUDIT_ACTION_LABEL_ID: Record<string, string> = {
+  create: "Buat",
+  edit: "Ubah",
+  update: "Ubah",
+  delete: "Hapus",
+  status_change: "Ganti status",
+  review: "Tinjau",
+  submit: "Ajukan",
+  sign: "Tanda tangan",
+  lock: "Kunci",
+  unlock: "Buka kunci",
+  export: "Ekspor",
+  login: "Masuk",
+  approve: "Setujui",
+  reject: "Tolak",
+  reopen: "Buka kembali",
+  close: "Tutup",
+  cancel: "Batalkan",
+  publish: "Terbitkan",
+  archive: "Arsipkan",
+  activate: "Aktifkan",
+  deactivate: "Nonaktifkan",
+  assign: "Tugaskan",
+  upload: "Unggah",
+  download: "Unduh",
+  view: "Lihat",
+  "tenant.created": "Buat organisasi",
+  "tenant.updated": "Ubah organisasi",
+  "tenant.member.added": "Tambah anggota organisasi",
+  "tenant.member.removed": "Keluarkan anggota organisasi",
+  "tenant.member.status_changed": "Ganti status anggota organisasi",
+  "tenant.member.reactivated": "Aktifkan kembali anggota organisasi",
+};
+
+const AUDIT_UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+const AUDIT_HEX = /^[0-9a-f]{16,}$/i;
+const AUDIT_BASE64 = /^[A-Za-z0-9+/]{24,}={0,2}$/;
+const AUDIT_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/** Fallback humanisasi: underscore/camelCase/dot → spasi + Title case; UUID → "Lainnya". */
+export function humanizeAuditLabel(value: unknown, fallback = "Lainnya"): string {
+  const raw = String(value ?? "").trim().slice(0, 120);
+  if (!raw || AUDIT_UUID.test(raw) || AUDIT_HEX.test(raw) || AUDIT_BASE64.test(raw) || AUDIT_EMAIL.test(raw)) {
+    return fallback;
+  }
+  const words = raw
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2")
+    .replace(/[^A-Za-z0-9]+/g, " ")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase())
+    .join(" ");
+  return words || fallback;
+}
+
+export function auditEntityLabel(key: unknown): string {
+  return lookupLabel(AUDIT_ENTITY_LABEL_ID, key) ?? humanizeAuditLabel(key);
+}
+
+export function auditActionLabel(key: unknown): string {
+  return lookupLabel(AUDIT_ACTION_LABEL_ID, key) ?? humanizeAuditLabel(key);
+}
+
+/** Opsi dropdown filter audit — label Indonesia, nilai = kunci asli API. */
+export const AUDIT_ENTITY_FILTER_OPTIONS: readonly (readonly [key: string, label: string])[] = [
+  ["incident", "Insiden"],
+  ["hazid_assessment", "Penilaian HIRA"],
+  ["hazid_assessment_signature", "Tanda tangan Penilaian HIRA"],
+  ["hazid_assessment_type", "Jenis penilaian HIRA"],
+  ["hazid_hazard_type", "Jenis bahaya"],
+  ["hazid_hazard", "Bahaya"],
+  ["hazid_hazard_set", "Kumpulan bahaya"],
+  ["hazid_task", "Tugas penilaian HIRA"],
+  ["corrective_action", "CAPA"],
+  ["inspection_record", "Inspeksi"],
+  ["document", "Dokumen"],
+  ["equipment_item", "Peralatan"],
+  ["tenant", "Organisasi"],
+  ["tenant_user", "Pengguna organisasi"],
+  ["tenant_risk_matrix", "Matriks risiko"],
+  ["sso_session", "Sesi masuk SSO"],
+];
+
+export const AUDIT_ACTION_FILTER_OPTIONS: readonly (readonly [key: string, label: string])[] = [
+  ["create", "Buat"],
+  ["update", "Ubah"],
+  ["delete", "Hapus"],
+  ["status_change", "Ganti status"],
+  ["review", "Tinjau"],
+  ["submit", "Ajukan"],
+  ["sign", "Tanda tangan"],
+  ["lock", "Kunci"],
+  ["unlock", "Buka kunci"],
+  ["export", "Ekspor"],
+  ["login", "Masuk"],
+  ["tenant.created", "Buat organisasi"],
+  ["tenant.updated", "Ubah organisasi"],
+  ["tenant.member.added", "Tambah anggota organisasi"],
+  ["tenant.member.removed", "Keluarkan anggota organisasi"],
+  ["tenant.member.status_changed", "Ganti status anggota organisasi"],
+  ["tenant.member.reactivated", "Aktifkan kembali anggota organisasi"],
+];
+
 /**
  * Satu pintu lookup untuk semua domain label:
  * `labelOf("pending", "hira")` → "Menunggu tinjauan",
@@ -428,7 +570,7 @@ export function capaSourceLabelId(value: unknown): string {
  */
 export function labelOf(
   value: unknown,
-  domain: "status" | "hira" | "field" | "module" | "nav" | "action" | "term" = "status",
+  domain: "status" | "hira" | "field" | "module" | "nav" | "action" | "term" | "auditEntity" | "auditAction" = "status",
 ): string {
   switch (domain) {
     case "hira":
@@ -443,6 +585,10 @@ export function labelOf(
       return actionLabel(value);
     case "term":
       return termLabel(value);
+    case "auditEntity":
+      return auditEntityLabel(value);
+    case "auditAction":
+      return auditActionLabel(value);
     default:
       return statusLabelId(value);
   }

@@ -1,17 +1,23 @@
 /**
  * SA-HSE-0033 P9 — halaman Audit Log (A1; `admin.audit.read` diverifikasi BE).
  *
- * Tabel shared + filter lokal (tanggal/entity/action) + pagination 25/halaman
- * + tombol Unduh CSV same-origin. BE yang melakukan redaksi D33-14: tidak ada
- * IP/User-Agent/before/after di response maupun CSV — FE tidak pernah
- * menerimanya. Guard sejati 100% di BE Hono; FE hanya menerjemahkan status.
- * NOL dependency baru, NOL secret di bundle.
+ * Proyeksi manusiawi dari BE: `actorName`, `entityLabel`, `actionLabel`,
+ * `summaryId`, `detailId` (Bahasa Indonesia). FE TIDAK pernah menerima atau
+ * merender UUID/actorUserId/entityId, IP/User-Agent, maupun before/after;
+ * fallback amal untuk BE lama memakai kamus label & menyembunyikan nilai mentah.
+ * Guard sejati 100% di BE Hono. NOL dependency baru, NOL secret di bundle.
  */
 import { useCallback, useEffect, useState } from "react";
 import { apiFetch } from "../lib/api";
 import { ExportLinks } from "./batch2-b26";
 import {
+  AUDIT_ACTION_FILTER_OPTIONS,
+  AUDIT_ENTITY_FILTER_OPTIONS,
   actionLabel,
+  auditActionLabel,
+  auditEntityLabel,
+} from "./ui/labels";
+import {
   ButtonGroup,
   DataTable,
   EmptyState,
@@ -26,11 +32,12 @@ import {
 type AuditRow = {
   occurredAt: string | null;
   entityType: string;
-  entityId: string | null;
+  entityLabel: string;
   action: string;
-  actorUserId: string | null;
-  summary: string | null;
-  metadata: Record<string, string | number | boolean | null>;
+  actionLabel: string;
+  actorName: string;
+  summaryId: string;
+  detailId: string;
 };
 
 type AuditList = {
@@ -44,8 +51,9 @@ type AuditList = {
 
 const PAGE_SIZE = 25;
 const EMPTY = "—";
+const UNKNOWN_ACTOR = "Tidak diketahui";
 const DAY_MS = 86_400_000;
-const inputClass = "w-full rounded-md border px-3 py-2";
+const inputClass = "w-full rounded-md border px-3 py-2 bg-transparent";
 
 function isoDay(date: Date): string {
   return date.toISOString().slice(0, 10);
@@ -66,11 +74,32 @@ function dateLabel(value: unknown): string {
   return new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short" }).format(date);
 }
 
-function metadataLabel(metadata: AuditRow["metadata"]): string {
-  const entries = Object.keys(metadata ?? {})
-    .sort()
-    .map((key) => `${key}=${str(metadata[key])}`);
-  return entries.length === 0 ? EMPTY : entries.join(", ");
+/**
+ * Normalisasi baris respons: BE baru mengirim field manusiawi; bila BE lama
+ * hanya mengirim kunci/actorUserId/summary mentah, jangan pernah tampilkan
+ * UUID atau teks Inggris — pakai kamus + ringkasan generik Indonesia.
+ */
+function projectRow(raw: unknown): AuditRow {
+  const row = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const entityLabel = typeof row.entityLabel === "string" && row.entityLabel
+    ? row.entityLabel
+    : auditEntityLabel(row.entityType);
+  const actionLabel = typeof row.actionLabel === "string" && row.actionLabel
+    ? row.actionLabel
+    : auditActionLabel(row.action);
+  return {
+    occurredAt: typeof row.occurredAt === "string" ? row.occurredAt : null,
+    entityType: typeof row.entityType === "string" ? row.entityType : "",
+    entityLabel,
+    action: typeof row.action === "string" ? row.action : "",
+    actionLabel,
+    actorName: typeof row.actorName === "string" && row.actorName ? row.actorName : UNKNOWN_ACTOR,
+    summaryId:
+      typeof row.summaryId === "string" && row.summaryId
+        ? row.summaryId
+        : `${actionLabel} ${entityLabel}`.trim(),
+    detailId: typeof row.detailId === "string" ? row.detailId : EMPTY,
+  };
 }
 
 /** Terjemahan status auth — sama seperti halaman admin lain (A1). */
@@ -143,7 +172,7 @@ export function AuditLogPage() {
       return;
     }
     setPageError(null);
-    setRows(result.data?.data ?? []);
+    setRows((result.data?.data ?? []).map(projectRow));
     setTotal(result.data?.total ?? 0);
   }, [applied, offset]);
 
@@ -180,7 +209,7 @@ export function AuditLogPage() {
     <div className="mx-auto max-w-6xl space-y-4">
       <PageHeader
         title="Audit log"
-        description="Riwayat aksi HSE. Sesuai kebijakan privasi, ekspor ini TIDAK memuat alamat IP, User-Agent, atau isi perubahan mentah."
+        description="Riwayat aksi HSE dengan nama pengguna dan keterangan Bahasa Indonesia. Sesuai kebijakan privasi, ekspor ini TIDAK memuat ID/UUID, alamat IP, User-Agent, atau isi perubahan mentah."
         actions={<ExportLinks items={[{ label: `${actionLabel("download")} CSV`, href: csvHref }]} label="Ekspor audit" />}
       />
 
@@ -207,24 +236,32 @@ export function AuditLogPage() {
             />
           </FormField>
           <FormField label="Jenis entitas">
-            <input
-              type="text"
+            <select
               className={inputClass}
               value={entityInput}
-              maxLength={120}
-              placeholder="mis. hazard_assessment"
               onChange={(event) => setEntityInput(event.target.value)}
-            />
+            >
+              <option value="">Semua entitas</option>
+              {AUDIT_ENTITY_FILTER_OPTIONS.map(([key, label]) => (
+                <option key={key} value={key}>
+                  {label}
+                </option>
+              ))}
+            </select>
           </FormField>
           <FormField label="Aksi">
-            <input
-              type="text"
+            <select
               className={inputClass}
               value={actionInput}
-              maxLength={120}
-              placeholder="mis. review"
               onChange={(event) => setActionInput(event.target.value)}
-            />
+            >
+              <option value="">Semua aksi</option>
+              {AUDIT_ACTION_FILTER_OPTIONS.map(([key, label]) => (
+                <option key={key} value={key}>
+                  {label}
+                </option>
+              ))}
+            </select>
           </FormField>
           <ButtonGroup>
             <button type="submit" className="btn">
@@ -254,21 +291,21 @@ export function AuditLogPage() {
             <DataTable
               columns={[
                 { key: "occurredAt", label: "Waktu" },
-                { key: "entityType", label: "Entitas" },
-                { key: "action", label: "Aksi" },
-                { key: "actorUserId", label: "Pengguna" },
-                { key: "summary", label: "Ringkasan" },
-                { key: "metadata", label: "Detail" },
+                { key: "entityLabel", label: "Entitas" },
+                { key: "actionLabel", label: "Aksi" },
+                { key: "actorName", label: "Pengguna" },
+                { key: "summaryId", label: "Ringkasan" },
+                { key: "detailId", label: "Detail" },
               ]}
             >
               {rows.map((row, index) => (
-                <tr key={`${row.occurredAt ?? "t"}-${row.entityId ?? "e"}-${index}`}>
+                <tr key={`${row.occurredAt ?? "t"}-${index}`}>
                   <td>{dateLabel(row.occurredAt)}</td>
-                  <td className="font-medium">{str(row.entityType)}</td>
-                  <td>{str(row.action)}</td>
-                  <td>{str(row.actorUserId)}</td>
-                  <td>{str(row.summary)}</td>
-                  <td>{metadataLabel(row.metadata)}</td>
+                  <td className="font-medium">{str(row.entityLabel)}</td>
+                  <td>{str(row.actionLabel)}</td>
+                  <td>{str(row.actorName)}</td>
+                  <td>{str(row.summaryId)}</td>
+                  <td>{str(row.detailId)}</td>
                 </tr>
               ))}
             </DataTable>

@@ -14,12 +14,16 @@ import {
   auditLog,
   hazidAssessments,
   tenantUsers,
+  users,
 } from "@beaconhs/db/schema";
+import { AUDIT_UNKNOWN_ACTOR, auditEntityLabel, humanizeAuditToken } from "./audit-labels";
 import {
   AUDIT_CSV_COLUMNS,
   AUDIT_MAX_ROWS,
   parseAuditWindow,
   projectAuditRow,
+  renderAuditDetailId,
+  renderAuditSummaryId,
   safeAuditMetadata,
 } from "./audit-export";
 import { createSsoSessionCookie } from "./session";
@@ -43,7 +47,8 @@ const FROM = "2026-12-01";
 const TO = "2026-12-17";
 
 type Row = Record<string, any>;
-const state: { tenantUsers: Row[]; apiKeys: Row[]; audits: Row[]; assessments: Row[] } = {
+const state: { users: Row[]; tenantUsers: Row[]; apiKeys: Row[]; audits: Row[]; assessments: Row[] } = {
+  users: [],
   tenantUsers: [],
   apiKeys: [],
   audits: [],
@@ -95,8 +100,18 @@ function assessmentRow(ref: string, extra: Row = {}): Row {
 
 function resetAll() {
   gucTenants.length = 0;
+  state.users.length = 0;
+  state.users.push(
+    { id: ADMIN, name: "Admin HSE", email: "admin@example.test" },
+    { id: "user-actor-1", name: "Budi Santoso", email: "budi@example.test" },
+    { id: "user-actor-2", name: "Nama Global", email: "siti@example.test" },
+    { id: "user-actor-opaque", name: "206aa267-3f4b-4a1c-9d2e-7c1a9f0b1234", email: "x@example.test" },
+  );
   state.tenantUsers.length = 0;
-  state.tenantUsers.push({ tenantId: TENANT, userId: ADMIN, status: "active", removedAt: null });
+  state.tenantUsers.push(
+    { tenantId: TENANT, userId: ADMIN, status: "active", removedAt: null, displayName: null },
+    { tenantId: TENANT, userId: "user-actor-2", status: "active", removedAt: null, displayName: "Siti Rahmawati" },
+  );
   state.apiKeys.length = 0;
   state.apiKeys.push({
     id: "key-audit",
@@ -116,6 +131,7 @@ function resetAll() {
     assessmentRow("HAZ-OTHER", { tenantId: OTHER, reference: "HAZ-ASING" }),
   );
   tableRows.clear();
+  tableRows.set(users, state.users);
   tableRows.set(tenantUsers, state.tenantUsers);
   tableRows.set(apiKeys, state.apiKeys);
   tableRows.set(auditLog, state.audits);
@@ -295,18 +311,89 @@ async function req(path: string, options: { cookie?: string | null; token?: stri
 beforeEach(resetAll);
 
 /* ----------------------------------- U ----------------------------------- */
-describe("U — redaksi audit D33-14 + window", () => {
-  test("proyeksi TANPA IP/User-Agent/before/after/dedupKey", () => {
+describe("U — redaksi audit D33-14 + proyeksi manusiawi + window", () => {
+  test("proyeksi TANPA IP/UA/before/after/dedupKey/UUID/mentah", () => {
     const row = projectAuditRow(auditRow("audit-u"));
     const keys = Object.keys(row);
-    for (const forbidden of ["actorIp", "actorUserAgent", "before", "after", "dedupKey"]) {
+    for (const forbidden of [
+      "actorIp", "actorUserAgent", "before", "after", "dedupKey",
+      "actorUserId", "entityId", "summary", "metadata", "principal",
+    ]) {
       expect(keys.includes(forbidden)).toBe(false);
     }
-    expect(row.summary).toContain("pending -> approved");
-    expect(row.actorUserId).toBe("user-actor-1");
     expect(Object.keys(row).sort()).toEqual(
-      ["action", "actorUserId", "entityId", "entityType", "metadata", "occurredAt", "summary"].sort(),
+      ["action", "actionLabel", "actorName", "detailId", "entityLabel", "entityType", "occurredAt", "summaryId"].sort(),
     );
+    expect(row.entityLabel).toBe("Penilaian HIRA");
+    expect(row.actionLabel).toBe("Tinjau");
+    expect(row.actorName).toBe(AUDIT_UNKNOWN_ACTOR);
+    expect(row.summaryId).toBe("Tinjauan Penilaian HIRA dari Menunggu tinjauan menjadi Disetujui");
+    expect(row.detailId).toBe("Dari Menunggu tinjauan menjadi Disetujui · Revisi 2");
+  });
+
+  test("actorName: nama resolusi & fallback aman untuk UUID opak", () => {
+    expect(projectAuditRow(auditRow("a"), "Budi Santoso").actorName).toBe("Budi Santoso");
+    expect(projectAuditRow(auditRow("a"), "206aa267-3f4b-4a1c-9d2e-7c1a9f0b1234").actorName).toBe(AUDIT_UNKNOWN_ACTOR);
+    expect(projectAuditRow(auditRow("a"), "budi@example.test").actorName).toBe(AUDIT_UNKNOWN_ACTOR);
+  });
+
+  test("CAPA status_change → kalimat Indonesia lengkap 'dari X menjadi Y' tanpa English/UUID", () => {
+    const raw = auditRow("capa-1", {
+      entityType: "corrective_action",
+      entityId: "206aa267-3f4b-4a1c-9d2e-7c1a9f0b1234",
+      action: "status_change",
+      summary: "corrective action status: pending_verification -> closed",
+      metadata: { principal: "session", from: "pending_verification", to: "closed", secretField: "x" },
+    });
+    const row = projectAuditRow(raw, "Budi Santoso");
+    expect(row.entityLabel).toBe("CAPA");
+    expect(row.actionLabel).toBe("Ganti status");
+    expect(row.summaryId).toBe("Status CAPA diubah dari Menunggu verifikasi menjadi Ditutup");
+    expect(row.detailId).toBe("Dari Menunggu verifikasi menjadi Ditutup");
+    const json = JSON.stringify(row);
+    for (const forbidden of [
+      "corrective action status:", "pending_verification", "principal=session",
+      "from=", "to=", "secretField", "206aa267", "actorUserId", "entityId",
+    ]) {
+      expect(json.includes(forbidden)).toBe(false);
+    }
+  });
+
+  test("HIRA & insiden status menghasilkan kalimat Indonesia", () => {
+    const hira = projectAuditRow(auditRow("hira-1", {
+      entityType: "hazid_assessment",
+      action: "review",
+      summary: "HIRA review: pending -> approved",
+      metadata: { principal: "session" },
+    }));
+    expect(hira.summaryId).toBe("Tinjauan Penilaian HIRA dari Menunggu tinjauan menjadi Disetujui");
+    const insiden = projectAuditRow(auditRow("inc-1", {
+      entityType: "incident",
+      action: "status_change",
+      summary: "incident status: under_investigation -> closed",
+      metadata: { principal: "session", from: "under_investigation", to: "closed" },
+    }));
+    expect(insiden.summaryId).toBe("Status Insiden diubah dari Dalam investigasi menjadi Ditutup");
+    expect(insiden.detailId).toBe("Dari Dalam investigasi menjadi Ditutup");
+  });
+
+  test("kunci tak dikenal di-humanisasi; UUID tidak pernah tampil", () => {
+    expect(auditEntityLabel("some_new_entity")).toBe("Some New Entity");
+    expect(auditEntityLabel("206aa267-3f4b-4a1c-9d2e-7c1a9f0b1234")).toBe("Lainnya");
+    expect(humanizeAuditToken("camelCaseKey")).toBe("Camel Case Key");
+    const row = projectAuditRow(auditRow("unknown-1", {
+      entityType: "some_new_entity",
+      action: "custom_action",
+      summary: "custom_action some_new_entity",
+      metadata: { principal: "session", from: "206aa267-3f4b-4a1c-9d2e-7c1a9f0b1234" },
+    }));
+    expect(row.summaryId).not.toContain("_");
+    expect(row.detailId).not.toContain("206aa267");
+    expect(row.detailId).not.toContain("principal");
+    expect(renderAuditSummaryId({ entityType: "document", action: "update", summary: "Added 2 signing crew" }))
+      .toBe("2 anggota regu penandatangan ditambahkan");
+    expect(renderAuditDetailId({ entityType: "tenant_user", metadata: { principal: "apiKey", revision: 3, from: "active", to: "suspended" } }))
+      .toBe("Dari Aktif menjadi Ditangguhkan · Revisi 3");
   });
 
   test("metadata hanya key allow-list + nilai primitif", () => {
@@ -314,12 +401,12 @@ describe("U — redaksi audit D33-14 + window", () => {
     expect(safe).toEqual({ revision: 3, principal: "apiKey" });
   });
 
-  test("kolom CSV audit tidak memuat field terlarang", () => {
+  test("kolom CSV audit berbahasa Indonesia & TANPA ID/UUID/mentah", () => {
     const labels = AUDIT_CSV_COLUMNS.map(([label]) => label.toLowerCase());
-    for (const forbidden of ["ip", "user agent", "before", "after"]) {
+    expect(labels).toEqual(["waktu", "entitas", "aksi", "pengguna", "ringkasan", "detail"]);
+    for (const forbidden of ["id", "uuid", "ip", "user agent", "before", "after", "principal", "metadata"]) {
       expect(labels.some((label) => label.includes(forbidden))).toBe(false);
     }
-    expect(labels).toContain("summary");
   });
 
   test("window default 30 hari, Tolak rentang & tanggal invalid", () => {
@@ -353,7 +440,7 @@ describe("P — CSV HIRA + list/ekspor audit", () => {
     expect(res.text).not.toContain("HAZ-2026-0001");
   });
 
-  test("F-P4 list JSON audit terpaginsi", async () => {
+  test("F-P4 list JSON audit terpaginsi + resolusi actorName tanpa UUID", async () => {
     const res = await req(`/audit-log?from=${FROM}&to=${TO}&limit=1&offset=1`);
     expect(res.status).toBe(200);
     const body = await res.json();
@@ -361,22 +448,57 @@ describe("P — CSV HIRA + list/ekspor audit", () => {
     expect(body.data).toHaveLength(1);
     expect(body.limit).toBe(1);
     expect(body.offset).toBe(1);
-    expect(Object.keys(body.data[0] ?? {}).includes("actorIp")).toBe(false);
+    expect(body.data[0].actorName).toBe("Budi Santoso");
+    expect(body.data[0].entityLabel).toBe("Penilaian HIRA");
+    expect(body.data[0].actionLabel).toBe("Tinjau");
+    expect(body.data[0].summaryId).toBe("Tinjauan Penilaian HIRA dari Menunggu tinjauan menjadi Disetujui");
+    for (const forbidden of ["actorIp", "actorUserId", "entityId", "summary", "metadata"]) {
+      expect(Object.keys(body.data[0] ?? {}).includes(forbidden)).toBe(false);
+    }
+    for (const forbidden of ["user-actor-1", "aaaaaaa1-aaaa-4aaa-8aaa-aaaaaaaaaaa1", "pending -> approved", "principal"]) {
+      expect(res.text.includes(forbidden)).toBe(false);
+    }
+    expect(res.text).not.toMatch(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/i);
     expect(gucTenants).toContain(TENANT);
   });
 
-  test("F-P2 ekspor CSV audit teredaksi + F-N6 tanpa IP/UA", async () => {
+  test("F-P2 ekspor CSV audit teredaksi + nama/ringkasan Indonesia, tanpa UUID", async () => {
     const res = await req(`/audit-log/export.csv?from=${FROM}&to=${TO}`);
     expect(res.status).toBe(200);
     expect(res.contentType).toContain("text/csv");
-    expect(res.text).toContain("Summary");
-    expect(res.text).toContain("pending -> approved");
-    expect(res.text).not.toContain("203.0.113.77");
-    expect(res.text).not.toContain("Mozilla/5.0");
-    expect(res.text).not.toContain("Nama Pegawai");
-    expect(res.text).not.toContain("RAHASIA TENANT LAIN");
-    expect(res.text).not.toContain("signerName");
-    expect(res.text).toContain("principal");
+    expect(res.text).toContain("Pengguna");
+    expect(res.text).toContain("Budi Santoso");
+    expect(res.text).toContain("Ringkasan");
+    expect(res.text).toContain("Tinjauan Penilaian HIRA dari Menunggu tinjauan menjadi Disetujui");
+    expect(res.text).toContain("Dari Menunggu tinjauan menjadi Disetujui · Revisi 2");
+    for (const forbidden of [
+      "203.0.113.77", "Mozilla/5.0", "Nama Pegawai", "RAHASIA TENANT LAIN",
+      "signerName", "principal", "pending -> approved", "Summary", "Actor",
+      "user-actor-1", "aaaaaaa1-aaaa-4aaa-8aaa-aaaaaaaaaaa1",
+    ]) {
+      expect(res.text.includes(forbidden)).toBe(false);
+    }
+    expect(res.text).not.toMatch(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/i);
+  });
+
+  test("ekspor CSV memakai displayName tenant & fallback 'Tidak diketahui'", async () => {
+    state.audits.length = 0;
+    state.audits.push(
+      auditRow("a-member", { actorUserId: "user-actor-2", entityType: "corrective_action", action: "status_change", summary: "corrective action status: pending_verification -> closed", metadata: { principal: "session", from: "pending_verification", to: "closed" } }),
+      auditRow("a-missing", { actorUserId: "user-tidak-ada", entityType: "tenant_user", action: "tenant.member.status_changed", summary: "Tenant member status changed", metadata: { principal: "session", from: "active", to: "suspended" } }),
+      auditRow("a-opaque", { actorUserId: "user-actor-opaque", entityType: "incident", action: "create", summary: "Incident reported" }),
+    );
+    const res = await req(`/audit-log/export.csv?from=${FROM}&to=${TO}`);
+    expect(res.status).toBe(200);
+    expect(res.text).toContain("Siti Rahmawati");
+    expect(res.text).toContain("Status CAPA diubah dari Menunggu verifikasi menjadi Ditutup");
+    expect(res.text).toContain("Status anggota organisasi diubah dari Aktif menjadi Ditangguhkan");
+    expect(res.text).toContain(AUDIT_UNKNOWN_ACTOR);
+    expect(res.text).not.toContain("Nama Global");
+    expect(res.text).not.toContain("206aa267");
+    expect(res.text).not.toContain("user-tidak-ada");
+    expect(res.text).not.toContain("corrective action status:");
+    expect(res.text).not.toContain("principal=session");
   });
 
   test("F-P3 overflow 422 + header batas baris", async () => {
@@ -419,7 +541,7 @@ describe("N — guard, permission, tenant, validasi", () => {
   test("F-N5 tenant lain tidak pernah muncul", async () => {
     const list = await req(`/audit-log?from=${FROM}&to=${TO}`);
     expect(list.text).not.toContain("RAHASIA TENANT LAIN");
-    expect(list.text).toContain("pending -> approved");
+    expect(list.text).toContain("Tinjauan Penilaian HIRA dari Menunggu tinjauan menjadi Disetujui");
     for (const tenant of gucTenants) expect(tenant).toBe(TENANT);
   });
 });

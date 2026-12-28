@@ -9,9 +9,22 @@
  * `before`, `after`, atau `dedupKey` — proyeksi ada di `lib/audit-export.ts`.
  * NOL migrasi, NOL dependency baru, NOL perubahan enum/guard.
  */
+import { and, eq, or } from "drizzle-orm";
 import { Hono } from "hono";
 import type { Context } from "hono";
+import {
+  tenantUsers as tenantUsersTable,
+  users as usersTable,
+} from "@beaconhs/db/schema";
+
+/**
+ * Jembatan tipe: `@beaconhs/db` (drizzle-orm 0.45.2) vs BE (0.45.4),
+ * sama seperti `lib/provision.ts` — TANPA menaikkan dependency.
+ */
+const users: any = usersTable;
+const tenantUsers: any = tenantUsersTable;
 import { auditExport, auditReject } from "../../lib/audit";
+import { AUDIT_UNKNOWN_ACTOR, auditActorName } from "../../lib/audit-labels";
 import {
   AUDIT_CSV_COLUMNS,
   AUDIT_MAX_PAGE_SIZE,
@@ -21,6 +34,7 @@ import {
   fetchAuditExportRows,
   fetchAuditPage,
   parseAuditWindow,
+  type AuditActorResolver,
   type AuditFilter,
 } from "../../lib/audit-export";
 import { withTenantDb } from "../../lib/db";
@@ -91,6 +105,46 @@ function readQuery(c: C, withPaging: boolean): QueryResult {
   };
 }
 
+/**
+ * Resolusi `actorUserId` → nama manusiawi khusus konteks tenant sesi:
+ * `tenant_users.displayName` (bila ada) mengalahkan `users.name`; baris tak
+ * ditemukan/attribut opak → `"Tidak diketahui"`. UUID aktor tidak pernah
+ * dikirim ke FE/CSV.
+ */
+function actorNameResolver(tx: any, tenantId: string): AuditActorResolver {
+  return async (actorIds) => {
+    const names = new Map<string, string>();
+    for (let i = 0; i < actorIds.length; i += 200) {
+      const chunk = actorIds.slice(i, i + 200);
+      if (chunk.length === 0) continue;
+      const userRows = await (tx as any)
+        .select({ id: users.id, name: users.name })
+        .from(users)
+        .where(or(...chunk.map((id) => eq(users.id, id))));
+      for (const row of userRows as any[]) {
+        if (!row?.id) continue;
+        const name = auditActorName(row.name);
+        if (name !== AUDIT_UNKNOWN_ACTOR) names.set(String(row.id), name);
+      }
+      const memberRows = await (tx as any)
+        .select({ userId: tenantUsers.userId, displayName: tenantUsers.displayName })
+        .from(tenantUsers)
+        .where(
+          and(
+            eq(tenantUsers.tenantId, tenantId),
+            or(...chunk.map((id) => eq(tenantUsers.userId, id))),
+          ),
+        );
+      for (const row of memberRows as any[]) {
+        if (!row?.userId) continue;
+        const name = auditActorName(row.displayName);
+        if (name !== AUDIT_UNKNOWN_ACTOR) names.set(String(row.userId), name);
+      }
+    }
+    return names;
+  };
+}
+
 type Authorized = { ok: true; principal: Principal; tenantId: string } | { ok: false; response: Response };
 
 async function authorize(c: C): Promise<Authorized> {
@@ -115,7 +169,14 @@ auditLogRoutes.get("/audit-log", denyNonHseSession, requirePrincipal, async (c) 
     const query = readQuery(c, true);
     if (!query.ok) return query.response;
     const { rows, total } = await withTenantDb(access.tenantId, (tx) =>
-      fetchAuditPage(tx, access.tenantId, query.filter, query.limit, query.offset),
+      fetchAuditPage(
+        tx,
+        access.tenantId,
+        query.filter,
+        query.limit,
+        query.offset,
+        actorNameResolver(tx, access.tenantId),
+      ),
     );
     apiHeaders(c, access.principal);
     return c.json(
@@ -144,7 +205,7 @@ auditLogRoutes.get("/audit-log/export.csv", denyNonHseSession, requirePrincipal,
     const query = readQuery(c, false);
     if (!query.ok) return query.response;
     const { rows, overflow } = await withTenantDb(access.tenantId, (tx) =>
-      fetchAuditExportRows(tx, access.tenantId, query.filter),
+      fetchAuditExportRows(tx, access.tenantId, query.filter, actorNameResolver(tx, access.tenantId)),
     );
     if (overflow) {
       c.header("X-Nathara-Export-Row-Limit", String(AUDIT_MAX_ROWS));

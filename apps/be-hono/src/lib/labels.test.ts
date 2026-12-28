@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import {
+  AUDIT_ACTION_LABEL_ID as FE_AUDIT_ACTION_LABEL_ID,
+  AUDIT_ENTITY_LABEL_ID as FE_AUDIT_ENTITY_LABEL_ID,
   actionLabel,
+  auditActionLabel as feAuditActionLabel,
+  auditEntityLabel as feAuditEntityLabel,
   capaSeverityLabelId,
   capaSourceLabelId,
   fieldLabelId,
@@ -11,6 +15,12 @@ import {
   statusLabelId,
   termLabel,
 } from "../../../fe-vite/src/components/ui/labels";
+import {
+  AUDIT_ACTION_LABEL_ID,
+  AUDIT_ENTITY_LABEL_ID,
+  auditActionLabel as beAuditActionLabel,
+  auditEntityLabel as beAuditEntityLabel,
+} from "./audit-labels";
 
 describe("SA-HSE-0035 U — kamus label UI tunggal", () => {
   test("U1 modul & nav CAPA", () => {
@@ -78,5 +88,18 @@ describe("SA-HSE-0035 U — kamus label UI tunggal", () => {
     expect(statusLabelId(undefined)).toBe("");
     expect(hiraStateLabel("unknown_state")).toBe("unknown_state");
     expect(labelOf(undefined, "action")).toBe("");
+  });
+
+  test("U9 kamus audit BE = FE (entitas/aksi) & fallback tanpa kunci mentah", () => {
+    expect(AUDIT_ENTITY_LABEL_ID).toEqual(FE_AUDIT_ENTITY_LABEL_ID);
+    expect(AUDIT_ACTION_LABEL_ID).toEqual(FE_AUDIT_ACTION_LABEL_ID);
+    for (const key of ["corrective_action", "hazid_assessment", "incident", "inspection_record", "tenant", "user"]) {
+      expect(beAuditEntityLabel(key)).toBe(feAuditEntityLabel(key));
+    }
+    for (const key of ["status_change", "review", "create", "update", "delete", "sign", "lock", "unlock"]) {
+      expect(beAuditActionLabel(key)).toBe(feAuditActionLabel(key));
+    }
+    expect(beAuditEntityLabel("206aa267-3f4b-4a1c-9d2e-7c1a9f0b1234")).toBe("Lainnya");
+    expect(feAuditEntityLabel("206aa267-3f4b-4a1c-9d2e-7c1a9f0b1234")).toBe("Lainnya");
   });
 });

@@ -1932,11 +1932,12 @@ generalRoutes.get("/documents/:id", requireGeneralPrincipal, async (c) => {
 // D36-9 ditunda (tidak ada lapor hilang di Fase D); D36-11 ditunda ke Fase G:
 // TANPA POST/PATCH G1, checkout, atau work order.
 
+// SA-HSE-0037 — "Peralatan saya" ⇔ current_holder_tenant_user_id = anggota
+// tenant_users sesi (pola ownCapaWhere); tanpa mapping → 403 requireMyContext.
 function ownEquipmentWhere(ctx: MyContext, id?: string, status?: string) {
-  const personIds = ctx.personIds?.length ? ctx.personIds : [NO_PERSON_SENTINEL];
   const filters: any[] = [
     eq(equipmentTable.tenantId, ctx.tenantId),
-    inArray(equipmentTable.currentHolderPersonId, personIds),
+    eq(equipmentTable.currentHolderTenantUserId, ctx.tenantUserId),
     isNull(equipmentTable.deletedAt),
   ];
   if (id) filters.push(eq(equipmentTable.id, id));
@@ -1944,16 +1945,13 @@ function ownEquipmentWhere(ctx: MyContext, id?: string, status?: string) {
   return and(...filters);
 }
 
-const NO_PERSON_SENTINEL = "00000000-0000-0000-0000-000000000000";
-
-/** GET /v1/general/equipment — hanya peralatan di tangan `people` milik sesi. */
+/** GET /v1/general/equipment — hanya peralatan yang dipegang anggota sesi. */
 generalRoutes.get("/equipment", requireGeneralPrincipal, async (c) => {
   try {
     const principal = c.get("principal") as GeneralPrincipal;
     const checked = await requireMyContext(c, principal, "entity.read.mine");
     if (checked instanceof Response) return checked;
     const ctx = checked;
-    ctx.personIds = await resolvePersonIds(ctx); // fail-closed: tanpa people → []
     const status = c.req.query("status");
     if (status && !(EQUIPMENT_STATUSES as readonly string[]).includes(status)) {
       return invalidBody(c, ["status"]);
@@ -2002,7 +2000,6 @@ generalRoutes.get("/equipment/:id", requireGeneralPrincipal, async (c) => {
     const checked = await requireMyContext(c, principal, "entity.read.mine");
     if (checked instanceof Response) return checked;
     const ctx = checked;
-    ctx.personIds = await resolvePersonIds(ctx);
     const id = c.req.param("id");
     if (!UUID_RE.test(id)) return notFoundMine(c);
     return ctxDb(ctx, async (db: any) => {

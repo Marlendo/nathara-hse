@@ -27,7 +27,6 @@ import {
   inspectionTypes,
   journalEntries,
   orgUnits,
-  people,
   ppeItems,
   reportDefinitions,
   reportRuns,
@@ -499,17 +498,10 @@ export async function insertEntityRow(
         issues: ["ownerTenantUserId"],
       });
     }
-    // SA-HSE-0036 D — pemegang peralatan wajib `people` di tenant sesi
-    // → 400 `{issues:["currentHolderPersonId"]}` (bukan 500 FK).
-    if (
-      entity.key === "equipment" &&
-      typeof values.currentHolderPersonId === "string" &&
-      values.currentHolderPersonId !== "" &&
-      !(await personValidInTx(tx, tenantId, values.currentHolderPersonId))
-    ) {
-      throw new ApiWriteError(400, "invalid_request", "Body peralatan tidak valid.", {
-        issues: ["currentHolderPersonId"],
-      });
+    // SA-HSE-0037 §3.2/§3.3 — pemegang berbasis tenant_users aktif; field
+    // people lama non-null ditolak 400 managed, null/absen dibuang (DORMANT).
+    if (entity.key === "equipment") {
+      await validateEquipmentHolderOnTx(tx, tenantId, values);
     }
     const [row] = await tx.insert(entity.table).values(values).returning();
     return safeRow(row);
@@ -556,18 +548,11 @@ async function patchEntityRowOnTx(
   const idCol = rawColumn(entity.table, "id");
   if (!idCol) return null;
   const values = writableValues(entity, body);
-  // SA-HSE-0036 D — validasi pemegang peralatan pada PATCH (null = kosongkan).
-  if (
-    entity.key === "equipment" &&
-    typeof values.currentHolderPersonId === "string" &&
-    values.currentHolderPersonId !== ""
-  ) {
+  // SA-HSE-0037 §3.2/§3.3 — validasi pemegang peralatan pada PATCH
+  // (null = kosongkan; field people lama non-null ditolak, null dibuang).
+  if (entity.key === "equipment") {
     const tenantId = await tenantIdFor(principal);
-    if (!tenantId || !(await personValidInTx(tx, tenantId, values.currentHolderPersonId))) {
-      throw new ApiWriteError(400, "invalid_request", "Body peralatan tidak valid.", {
-        issues: ["currentHolderPersonId"],
-      });
-    }
+    await validateEquipmentHolderOnTx(tx, tenantId, values);
   }
   // SA-HSE-0036 C — validasi pemilik dokumen pada PATCH (null = kosongkan, boleh).
   if (
@@ -612,32 +597,43 @@ export type IncidentTransitionOutcome =
 // Boundary `any`: schema `@beaconhs/db` terikat drizzle 0.45.2, BE 0.45.4
 // (pola sama seperti `principal.ts` — TANPA ubah dep/lockfile).
 const tenantUsersTable: any = tenantUsers;
-const peopleTable: any = people;
 
-/** SA-HSE-0036 D — `people` aktif di tenant sesi (pemegang peralatan). */
-async function personValidInTx(
+/**
+ * SA-HSE-0037 §3.2/§3.3 — kontrak tulis pemegang peralatan (insert + PATCH).
+ * Field `people` lama non-null ditolak 400 managed (split-brain senyap);
+ * null/absen dibuang dari nilai tulis agar kolom dormant tak tersentuh.
+ * `currentHolderTenantUserId` bila diisi wajib anggota aktif tenant sesi.
+ */
+async function validateEquipmentHolderOnTx(
   tx: AnyDb,
-  tenantId: string,
-  personId: string,
-): Promise<boolean> {
-  const [found] = await tx
-    .select({ id: peopleTable.id })
-    .from(peopleTable)
-    .where(
-      and(
-        eq(peopleTable.tenantId, tenantId),
-        eq(peopleTable.id, personId),
-        isNull(peopleTable.deletedAt),
-      ),
-    )
-    .limit(1);
-  return Boolean(found);
+  tenantId: string | null,
+  values: Record<string, unknown>,
+): Promise<void> {
+  for (const legacyKey of ["currentHolderPersonId", "lastSeenHolderPersonId"]) {
+    if (typeof values[legacyKey] === "string" && values[legacyKey] !== "") {
+      throw new ApiWriteError(400, "invalid_request", "Body peralatan tidak valid.", {
+        issues: [legacyKey],
+      });
+    }
+  }
+  if (
+    typeof values.currentHolderTenantUserId === "string" &&
+    values.currentHolderTenantUserId !== "" &&
+    (!tenantId || !(await tenantUserActiveInTx(tx, tenantId, values.currentHolderTenantUserId)))
+  ) {
+    throw new ApiWriteError(400, "invalid_request", "Body peralatan tidak valid.", {
+      issues: ["currentHolderTenantUserId"],
+    });
+  }
+  delete values.currentHolderPersonId;
+  delete values.lastSeenHolderPersonId;
 }
 
 /**
- * SA-HSE-0035 P2a / 0036 B1+C — pastikan id penugasan (`tenant_users.id`)
- * adalah anggota AKTIF tenant sesi (400 issues, bukan 500 FK / lintas tenant).
- * Dipakai bersama oleh owner CAPA, pemeriksa Inspeksi, pemilik Dokumen.
+ * SA-HSE-0035 P2a / 0036 B1+C / 0037 — pastikan id penugasan
+ * (`tenant_users.id`) adalah anggota AKTIF tenant sesi (400 issues, bukan
+ * 500 FK / lintas tenant). Dipakai oleh owner CAPA, pemeriksa Inspeksi,
+ * pemilik Dokumen, dan pemegang Peralatan.
  */
 async function tenantUserActiveInTx(
   tx: AnyDb,

@@ -132,10 +132,11 @@ pickerRoutes.get("/", requirePrincipal, async (c) => {
       } else if (
         lookup === "capa-owners" ||
         lookup === "inspection-inspectors" ||
-        lookup === "document-owners"
+        lookup === "document-owners" ||
+        lookup === "equipment-holders"
       ) {
-        // SA-HSE-0035 P2a / 0036 B1+C — SATU helper SQL untuk ketiga lookup
-        // penugasan: gate admin/HSE, anggota aktif tenant sesi, nilai =
+        // SA-HSE-0035 P2a / 0036 B1+C / 0037 — SATU helper SQL untuk keempat
+        // lookup penugasan: gate admin/HSE, anggota aktif tenant sesi, nilai =
         // tenant_users.id (BUKAN people.id). Fail-closed: shape picker tetap
         // `{options:[],hasMore:false}`.
         const session = c.get("session");

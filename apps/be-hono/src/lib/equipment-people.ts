@@ -1,20 +1,23 @@
 /**
- * SA-HSE-0036 D — enrichment aditif nama pemegang Peralatan.
+ * SA-HSE-0037 §6.1 — enrichment aditif nama/email pemegang Peralatan.
  *
  * FIELD ADITIF READ-ONLY untuk response list/detail A1 (`/v1/equipment`)
- * dan detail G1 (`/v1/general/equipment/:id`): `currentHolderName`.
- * Sumber: `currentHolderPersonId` → `people` (tenant sesi), nama
- * `firstName lastName` + `formalName` bila ada. Satu query batch per halaman
- * (bukan N+1), fail-soft, NOL `supabase_sub`/secret, NOL dep/skema/guard baru.
+ * dan detail G1 (`/v1/general/equipment/:id`): `currentHolderName` +
+ * `currentHolderEmail`. Sumber: `currentHolderTenantUserId` → `tenant_users`
+ * (tenant sesi) → `users` (displayName/name/email), pola `capa-people.ts`.
+ * Satu query batch per halaman (bukan N+1), fail-soft, NOL `supabase_sub`/
+ * secret, NOL dep/skema/guard baru. Permukaan ekspor dipertahankan.
  */
-import { and, eq, inArray, isNull } from "drizzle-orm";
-import { people as peopleSchema } from "@beaconhs/db/schema";
+import { and, eq, inArray } from "drizzle-orm";
+import { tenantUsers as tenantUsersTable, users as usersTable } from "@beaconhs/db/schema";
 import { withTenantDb } from "./db";
 import { tenantIdFor, type Principal } from "./principal";
 
-const people = peopleSchema as any;
+const tenantUsers = tenantUsersTable as any;
+const users = usersTable as any;
 
-export type EquipmentPeopleView = { currentHolderName: string | null };
+export type EquipmentHolderInfo = { name: string | null; email: string | null };
+export type EquipmentPeopleView = { currentHolderName: string | null; currentHolderEmail: string | null };
 
 function cleaned(value: unknown): string | null {
   if (typeof value !== "string") return null;
@@ -22,36 +25,34 @@ function cleaned(value: unknown): string | null {
   return trimmed === "" ? null : trimmed;
 }
 
-export function holderNameOf(row: Record<string, unknown>): string | null {
-  return cleaned(row.formalName) ?? cleaned([row.firstName, row.lastName].filter(Boolean).join(" ").trim());
-}
-
 export async function equipmentHolderMapInTx(
   tx: any,
   tenantId: string,
   rows: readonly Record<string, unknown>[],
-): Promise<Map<string, string>> {
+): Promise<Map<string, EquipmentHolderInfo>> {
   const ids = new Set<string>();
   for (const row of rows) {
-    const value = row.currentHolderPersonId;
+    const value = row.currentHolderTenantUserId;
     if (typeof value === "string" && value !== "") ids.add(value);
   }
-  const map = new Map<string, string>();
+  const map = new Map<string, EquipmentHolderInfo>();
   if (ids.size === 0) return map;
   try {
     const found = await tx
-      .select()
-      .from(people)
-      .where(
-        and(
-          eq(people.tenantId, tenantId),
-          inArray(people.id, [...ids]),
-          isNull(people.deletedAt),
-        ),
-      );
+      .select({
+        id: tenantUsers.id,
+        displayName: tenantUsers.displayName,
+        name: users.name,
+        email: users.email,
+      })
+      .from(tenantUsers)
+      .innerJoin(users, eq(users.id, tenantUsers.userId))
+      .where(and(eq(tenantUsers.tenantId, tenantId), inArray(tenantUsers.id, [...ids])));
     for (const item of found) {
-      const name = holderNameOf(item);
-      if (name) map.set(String(item.id), name);
+      map.set(String(item.id), {
+        name: cleaned(item.displayName) ?? cleaned(item.name) ?? null,
+        email: cleaned(item.email) ?? null,
+      });
     }
   } catch {
     // Additive/display-only — jangan menggagalkan endpoint peralatan karena lookup.
@@ -61,14 +62,16 @@ export async function equipmentHolderMapInTx(
 
 export function withEquipmentPeople<T extends Record<string, unknown>>(
   row: T,
-  map: Map<string, string>,
+  map: Map<string, EquipmentHolderInfo>,
 ): T & EquipmentPeopleView {
+  const holder =
+    typeof row.currentHolderTenantUserId === "string"
+      ? map.get(row.currentHolderTenantUserId)
+      : undefined;
   return {
     ...row,
-    currentHolderName:
-      typeof row.currentHolderPersonId === "string"
-        ? (map.get(row.currentHolderPersonId) ?? null)
-        : null,
+    currentHolderName: holder?.name ?? null,
+    currentHolderEmail: holder?.email ?? null,
   };
 }
 
@@ -96,7 +99,7 @@ export async function attachEquipmentPeople<T extends Record<string, unknown>>(
 ): Promise<(T & EquipmentPeopleView) | (T & EquipmentPeopleView)[]> {
   const list = Array.isArray(input) ? input : [input];
   const tenantId = await tenantIdFor(principal);
-  let map = new Map<string, string>();
+  let map = new Map<string, EquipmentHolderInfo>();
   if (tenantId && list.length > 0) {
     map = await withTenantDb(tenantId, (tx) => equipmentHolderMapInTx(tx, tenantId, list));
   }

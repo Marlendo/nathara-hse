@@ -21,8 +21,9 @@ export type MineSpec = {
 /**
  * Daftar TUTUP. Entitas tanpa pemilik yang jelas (locations, ppe, report_*,
  * org-units, dll.) TIDAK punya entri → handler balas 404/kosong.
- * SA-HSE-0036 D: `equipment` ditambah dengan pemilik `currentHolderPersonId`
- * (kind:"person"); tanpa `people` tertaut sesi → daftar kosong fail-closed.
+ * SA-HSE-0037: `equipment` pemiliknya `currentHolderTenantUserId`
+ * (kind:"tenantUser"), pola `ownCapaWhere`; tanpa mapping aktif → 403 dari
+ * `requireMyContext` (SA-0031).
  */
 export const MINE_SPECS: Readonly<Record<string, MineSpec>> = {
   incidents: {
@@ -89,11 +90,11 @@ export const MINE_SPECS: Readonly<Record<string, MineSpec>> = {
     href: "/dashboard",
     label: "Pelatihan",
   },
-  // SA-HSE-0036 D — pemegang = `people` tertaut sesi (kind:"person", pola training).
+  // SA-HSE-0037 — pemegang = Karyawan/anggota aktif (tenant_users.id sesi).
   equipment: {
     table: "equipmentItems",
-    ownerColumn: "currentHolderPersonId",
-    kind: "person",
+    ownerColumn: "currentHolderTenantUserId",
+    kind: "tenantUser",
     search: ["assetTag", "name", "serialNumber"],
     href: "/workspace/peralatan",
     label: "Peralatan",

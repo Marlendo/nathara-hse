@@ -67,6 +67,13 @@ const PNG_1X1 =
 
 type Row = Record<string, any>;
 
+const userRows: Record<string, { name: string; email: string }> = {
+  [OWNER_USER]: { name: "Budi Uji", email: "budi@example.test" },
+  [OTHER_USER]: { name: "Sari Uji", email: "sari@example.test" },
+  [ADMIN_USER]: { name: "Admin Uji", email: "admin@example.test" },
+  [NOPERSON_USER]: { name: "Tanpa Orang", email: "noperson@example.test" },
+};
+
 const state: {
   incidents: Row[];
   capas: Row[];
@@ -231,19 +238,19 @@ function resetAll() {
     {
       id: EQUIPMENT_ID, tenantId: TENANT_ID, assetTag: "EQ-001", name: "Helm Uji",
       serialNumber: "SN-001", status: "in_service", ownership: "owned", isMissing: false,
-      currentHolderPersonId: PERSON_OWNER,
+      currentHolderTenantUserId: OWNER_TU,
       createdAt: new Date("2026-03-01T00:00:00.000Z"), deletedAt: null,
     },
     {
       id: nextUuid(), tenantId: TENANT_ID, assetTag: "EQ-OTHER", name: "Alat Orang Lain",
       serialNumber: "SN-002", status: "in_service", ownership: "owned", isMissing: false,
-      currentHolderPersonId: PERSON_OTHER,
+      currentHolderTenantUserId: OTHER_TU,
       createdAt: new Date("2026-03-02T00:00:00.000Z"), deletedAt: null,
     },
     {
       id: nextUuid(), tenantId: OTHER_TENANT_ID, assetTag: "EQ-ASING", name: "Alat Asing",
       serialNumber: "SN-003", status: "in_service", ownership: "rented", isMissing: false,
-      currentHolderPersonId: PERSON_OTHER,
+      currentHolderTenantUserId: OWNER_TU,
       createdAt: new Date("2026-03-03T00:00:00.000Z"), deletedAt: null,
     },
   ];
@@ -305,7 +312,19 @@ function selectRows(table: unknown, where: unknown, selection?: any): Row[] {
           uuids.includes(String(r.id)) ||
           uuids.includes(String(r.tenantId)),
       )
-      .map((r) => ({ ...r }));
+      .map((r) => {
+        //lookup tenant_users → users (enrichment nama/email)
+        if (selection && "name" in selection) {
+          const u = userRows[r.userId];
+          return {
+            id: r.id,
+            displayName: r.displayName ?? null,
+            name: u?.name ?? null,
+            email: u?.email ?? null,
+          };
+        }
+        return { ...r };
+      });
   }
   if (table === people) {
     // SA-HSE-0036 D — enrichment holder: `inArray(people.id, [...])` + tenant
@@ -359,7 +378,7 @@ function selectRows(table: unknown, where: unknown, selection?: any): Row[] {
       ? "inspectorTenantUserId"
       : table === documents
         ? "ownerTenantUserId"
-        : "currentHolderPersonId";
+        : "currentHolderTenantUserId";
     const statusValues = table === inspectionRecords
       ? ["draft", "in_progress", "submitted", "closed"]
       : table === documents
@@ -367,17 +386,10 @@ function selectRows(table: unknown, where: unknown, selection?: any): Row[] {
         : ["in_service", "out_of_service", "in_repair", "lost", "retired"];
     const wantedStatuses = strings.filter((s) => statusValues.includes(s));
     const terms = strings.filter((s) => s.startsWith("%") && s.endsWith("%"));
-    const personIds = table === equipmentItems
-      ? uuids.filter((u) => state.people.some((p) => p.id === u))
-      : [];
     const filtered = rows.filter((r) => {
       if (r.deletedAt) return false;
       if (!uuids.includes(r.tenantId)) return false;
-      if (table === equipmentItems) {
-        if (personIds.length === 0 || !personIds.includes(r[ownerKey])) return false;
-      } else if (!uuids.includes(r[ownerKey])) {
-        return false;
-      }
+      if (!uuids.includes(r[ownerKey])) return false;
       if (uuids.some((u) => u !== r.tenantId && u !== r[ownerKey] && u !== r.id)) {
         if (!uuids.includes(r.id)) return false;
       }
@@ -1255,19 +1267,27 @@ describe("SA-HSE-0036 C — Dokumen milik pemilik baca-saja (P-DOC/N-DOC)", () =
   });
 });
 
-describe("SA-HSE-0036 D — Peralatan yang dipegang saya baca-saja (P-EQ/N-EQ)", () => {
-  test("P-EQ-1/2/N-EQ-1/2/3/5: daftar/detail milik people saya, orang lain & tanpa people 404/kosong, admin 403, anon 401", async () => {
+describe("SA-HSE-0037 — Peralatan yang dipegang saya baca-saja (P-EQ37/N-EQ37)", () => {
+  test("P-EQ37-2/4 & N-EQ37-1/3/4/8/9: daftar/detail milik tenant_users sesi, tanpa baris people tetap tampil; orang lain/asing 404; admin 403; anon 401", async () => {
     resetAll();
+    // N-EQ37-1: NOPERSON_COOKIE tidak punya baris `people`, tetapi mapped di tenant_users.
+    const noperson = await req("GET", "/v1/general/equipment", undefined, NOPERSON_COOKIE);
+    expect(noperson.status).toBe(200);
+    expect(noperson.json.data).toHaveLength(0);
+    expect(noperson.json.total).toBe(0);
+
     const list = await req("GET", "/v1/general/equipment");
     expect(list.status).toBe(200);
     expect(list.json.total).toBe(1);
     expect(list.json.data[0].id).toBe(EQUIPMENT_ID);
+    expect(list.json.data[0].currentHolderTenantUserId).toBe(OWNER_TU);
     expect(JSON.stringify(list.json)).not.toContain("EQ-OTHER");
     expect(JSON.stringify(list.json)).not.toContain("EQ-ASING");
 
     const detail = await req("GET", `/v1/general/equipment/${EQUIPMENT_ID}`);
     expect(detail.status).toBe(200);
-    expect(detail.json.data.currentHolderName).toBe("Budi Uji");
+    expect(detail.json.data.currentHolderName).toBe("Budi Pelapor");
+    expect(detail.json.data.currentHolderEmail).toBe("budi@example.test");
     expect(detail.json.data.status).toBe("in_service");
 
     expect((await req("GET", "/v1/general/equipment?status=in_service&q=EQ-001")).json.data).toHaveLength(1);
@@ -1275,21 +1295,27 @@ describe("SA-HSE-0036 D — Peralatan yang dipegang saya baca-saja (P-EQ/N-EQ)",
 
     const other = state.equipment[1]!;
     expect((await req("GET", `/v1/general/equipment/${other.id}`)).status).toBe(404);
+    const foreign = state.equipment[2]!;
+    expect((await req("GET", `/v1/general/equipment/${foreign.id}`, undefined, OTHER_COOKIE)).status).toBe(404);
     expect((await req("PATCH", `/v1/general/equipment/${EQUIPMENT_ID}`, { status: "lost" })).status).toBe(404);
     expect((await req("PATCH", `/v1/general/equipment/${EQUIPMENT_ID}`, { isMissing: true })).status).toBe(404);
     expect((await req("POST", "/v1/general/equipment", { assetTag: "EQ-BARU" })).status).toBe(404);
-
-    const noperson = await req("GET", "/v1/general/equipment", undefined, NOPERSON_COOKIE);
-    expect(noperson.status).toBe(200);
-    expect(noperson.json.data).toHaveLength(0);
-    expect(noperson.json.total).toBe(0);
 
     expect((await req("GET", "/v1/general/equipment", undefined, ADMIN_COOKIE)).status).toBe(403);
     expect((await req("GET", "/v1/general/equipment", undefined, null)).status).toBe(401);
     expect(gucTenants).not.toContain(OTHER_TENANT_ID);
 
+    // P-EQ37-4: widget "Peralatan saya" (MINE_SPECS) sejalan dengan list G1.
     const search = await req("GET", "/v1/general/search?q=EQ-001");
     const group = search.json.groups.find((g: any) => g.type === "equipment");
     expect(group.items[0].href).toBe("/workspace/peralatan");
+    expect(group.items).toHaveLength(1);
+  });
+
+  test("N-EQ37-2: tanpa mapping tenant_users → 403 mapping_missing + daftar kosong", async () => {
+    resetAll();
+    const r = await req("GET", "/v1/general/equipment", undefined, NOMAP_COOKIE);
+    expect(r.status).toBe(403);
+    expect(r.json.error.details.reason).toBe("mapping_missing");
   });
 });

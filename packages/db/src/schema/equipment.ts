@@ -140,7 +140,8 @@ export const equipmentItems = pgTable(
     weight: text('weight'),
     dimensions: text('dimensions'),
     currentSiteOrgUnitId: uuid('current_site_org_unit_id'),
-    currentHolderPersonId: uuid('current_holder_person_id'),
+    currentHolderPersonId: uuid('current_holder_person_id'), // SA-HSE-0037: DORMANT — basis legacy people; tidak ditulis/dibaca jalur aplikasi; jangan DROP tanpa analisis terpisah (lihat SA-0037 §2.3)
+    currentHolderTenantUserId: uuid('current_holder_tenant_user_id'), // SA-HSE-0037: pemegang berbasis Karyawan (tenant_users), pola ownerTenantUserId CAPA/dokumen
     photoAttachmentId: uuid('photo_attachment_id'),
     manualAttachmentId: uuid('manual_attachment_id'),
     // Pre-use inspections gate on each use rather than a calendar; recurring
@@ -154,7 +155,7 @@ export const equipmentItems = pgTable(
     isMissing: boolean('is_missing').default(false).notNull(),
     lastSeenAt: timestamp('last_seen_at', { withTimezone: true }),
     lastSeenSiteOrgUnitId: uuid('last_seen_site_org_unit_id'),
-    lastSeenHolderPersonId: uuid('last_seen_holder_person_id'),
+    lastSeenHolderPersonId: uuid('last_seen_holder_person_id'), // SA-HSE-0037: DORMANT — tidak ada penulis/pembaca; tanpa kolom analog (D37-1=A)
     // ----- Report-missing / report-found workflow -----
     // Set when a user files a "report missing" with last seen date / location /
     // notes; cleared (with `missingFoundAt` set) when the item is reported
@@ -175,10 +176,11 @@ export const equipmentItems = pgTable(
     bulkQrToken: text('bulk_qr_token'),
     bulkQrGeneratedAt: timestamp('bulk_qr_generated_at', { withTimezone: true }),
     // ----- Availability shortcut for the "available for checkout" filter -----
-    // When `currentHolderPersonId` is null AND status='in_service' AND
-    // `isMissing` is false AND there is no open checkout row, the item is
-    // considered available; we cache the computed flag here so the list page
-    // can filter without repeating the custody sub-query.
+    // SA-HSE-0037 §7 — SUSPENDED bersama checkout Fase G: basis lama
+    // `currentHolderPersonId` digantikan `currentHolderTenantUserId`; flag ini
+    // adalah cache checkout Fase G dan akan dihitung ulang di sana dari pemegang
+    // `tenant_users` + ledger checkout terbuka dalam satu transaksi. Jangan
+    // menghitung ulang / memfilter flag ini sebelum Fase G.
     isAvailableForCheckout: boolean('is_available_for_checkout').default(true).notNull(),
     metadata: jsonb('metadata').$type<Record<string, unknown>>().default({}).notNull(),
     ...timestamps,
@@ -200,6 +202,10 @@ export const equipmentItems = pgTable(
     typeIdx: index('equipment_items_type_idx').on(t.tenantId, t.typeId),
     siteIdx: index('equipment_items_site_idx').on(t.tenantId, t.currentSiteOrgUnitId),
     holderIdx: index('equipment_items_holder_idx').on(t.tenantId, t.currentHolderPersonId),
+    holderTenantUserIdx: index('equipment_items_holder_tenant_user_idx').on(
+      t.tenantId,
+      t.currentHolderTenantUserId,
+    ),
     lastSeenSiteIdx: index('equipment_items_last_seen_site_idx').on(
       t.tenantId,
       t.lastSeenSiteOrgUnitId,
@@ -234,6 +240,11 @@ export const equipmentItems = pgTable(
       name: 'equipment_items_tenant_current_holder_fk',
       columns: [t.tenantId, t.currentHolderPersonId],
       foreignColumns: [people.tenantId, people.id],
+    }),
+    currentHolderTenantUserFk: foreignKey({
+      name: 'equipment_items_tenant_current_holder_tenant_user_fk',
+      columns: [t.tenantId, t.currentHolderTenantUserId],
+      foreignColumns: [tenantUsers.tenantId, tenantUsers.id],
     }),
     lastSeenSiteFk: foreignKey({
       name: 'equipment_items_tenant_last_seen_site_fk',
@@ -409,6 +420,10 @@ export const equipmentItemsRelations = relations(equipmentItems, ({ one, many })
   currentHolder: one(people, {
     fields: [equipmentItems.tenantId, equipmentItems.currentHolderPersonId],
     references: [people.tenantId, people.id],
+  }),
+  currentHolderTenantUser: one(tenantUsers, {
+    fields: [equipmentItems.tenantId, equipmentItems.currentHolderTenantUserId],
+    references: [tenantUsers.tenantId, tenantUsers.id],
   }),
   history: many(equipmentLocationHistory),
   workOrders: many(equipmentWorkOrders),

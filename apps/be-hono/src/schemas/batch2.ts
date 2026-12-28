@@ -230,7 +230,8 @@ export const equipmentWriteSchema = z.looseObject({
   weight: nullableText(100),
   dimensions: nullableText(200),
   currentSiteOrgUnitId: uuid.nullish(),
-  currentHolderPersonId: uuid.nullish(),
+  currentHolderPersonId: uuid.nullish(), // SA-HSE-0037 managed — non-null ditolak registry §3.3 (DORMANT)
+  currentHolderTenantUserId: uuid.nullish(), // SA-HSE-0037 — pemegang berbasis Karyawan (tenant_users.id aktif)
   photoAttachmentId: uuid.nullish(),
   manualAttachmentId: uuid.nullish(),
   requiresPreUseInspection: z.boolean().optional(),
@@ -239,7 +240,7 @@ export const equipmentWriteSchema = z.looseObject({
   isMissing: z.boolean().optional(),
   lastSeenAt: z.coerce.date().optional(),
   lastSeenSiteOrgUnitId: uuid.nullish(),
-  lastSeenHolderPersonId: uuid.nullish(),
+  lastSeenHolderPersonId: uuid.nullish(), // SA-HSE-0037 managed — non-null ditolak registry §3.3 (DORMANT)
   missingReportedAt: z.coerce.date().optional(),
   missingLastSeenAt: isoDate.nullish(),
   missingLastSeenLocation: nullableText(500),

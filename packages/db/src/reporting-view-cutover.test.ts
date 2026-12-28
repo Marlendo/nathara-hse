@@ -94,4 +94,82 @@ describe('reporting view cutover', () => {
     expect(dropViewAt).toBeGreaterThan(-1)
     expect(dropColumnAt).toBeGreaterThan(dropViewAt)
   })
+
+  it('keeps report_equipment_items append-only with an explicit column list', () => {
+    const view = REPORT_VIEWS_SQL.find((statement) =>
+      statement.includes('CREATE OR REPLACE VIEW report_equipment_items'),
+    )
+    expect(view).toBeDefined()
+    expect(view).not.toMatch(/\bSELECT\s+\*/i)
+    expect(view).not.toMatch(/\be\.\*/i)
+
+    // Physical column order of equipment_items before 0109, followed by the
+    // computed alias installed in the original projection.
+    const installedColumns = [
+      'id',
+      'tenant_id',
+      'type_id',
+      'category_id',
+      'asset_tag',
+      'serial_number',
+      'name',
+      'description',
+      'notes',
+      'qr_token',
+      'status',
+      'is_draft',
+      'manufacturer',
+      'model',
+      'model_year',
+      'purchase_date',
+      'purchase_price',
+      'purchase_vendor',
+      'warranty_expires_on',
+      'ownership',
+      'rental_provider',
+      'rental_ends_on',
+      'vin',
+      'license_plate',
+      'registration_expires_on',
+      'insurance_expires_on',
+      'current_hours',
+      'current_odometer',
+      'meters_updated_at',
+      'fuel_type',
+      'power_rating',
+      'capacity',
+      'weight',
+      'dimensions',
+      'current_site_org_unit_id',
+      'current_holder_person_id',
+      'photo_attachment_id',
+      'manual_attachment_id',
+      'requires_pre_use_inspection',
+      'pre_use_inspection_type_id',
+      'last_pre_use_inspection_at',
+      'is_missing',
+      'last_seen_at',
+      'last_seen_site_org_unit_id',
+      'last_seen_holder_person_id',
+      'missing_reported_at',
+      'missing_reported_by',
+      'missing_last_seen_at',
+      'missing_last_seen_location',
+      'missing_notes',
+      'missing_found_at',
+      'bulk_qr_token',
+      'bulk_qr_generated_at',
+      'is_available_for_checkout',
+      'metadata',
+      'created_at',
+      'updated_at',
+      'deleted_at',
+      'department_id',
+      'next_oil_change_due',
+    ]
+
+    const projection = view!.slice(view!.indexOf('SELECT'), view!.indexOf('FROM equipment_items e'))
+    const aliases = [...projection.matchAll(/\bAS\s+(\w+)/g)].map((m) => m[1])
+    expect(aliases).toEqual([...installedColumns, 'current_holder_tenant_user_id'])
+  })
 })

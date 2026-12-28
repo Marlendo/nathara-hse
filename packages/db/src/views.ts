@@ -420,12 +420,78 @@ export const REPORT_VIEWS_SQL: string[] = [
    ) usage ON true
    WHERE e.deleted_at IS NULL`,
 
+  // Explicit column list: CREATE OR REPLACE VIEW cannot insert or rename columns
+  // in the installed sequence (SQLSTATE 42P16). Keep the pre-0109 column order
+  // (including next_oil_change_due at the end of the legacy projection), then
+  // append current_holder_tenant_user_id as the last column.
   `CREATE OR REPLACE VIEW report_equipment_items AS
-   SELECT e.*,
+   SELECT
+     e.id                              AS id,
+     e.tenant_id                       AS tenant_id,
+     e.type_id                         AS type_id,
+     e.category_id                     AS category_id,
+     e.asset_tag                       AS asset_tag,
+     e.serial_number                   AS serial_number,
+     e.name                            AS name,
+     e.description                     AS description,
+     e.notes                           AS notes,
+     e.qr_token                        AS qr_token,
+     e.status                          AS status,
+     e.is_draft                        AS is_draft,
+     e.manufacturer                    AS manufacturer,
+     e.model                           AS model,
+     e.model_year                      AS model_year,
+     e.purchase_date                   AS purchase_date,
+     e.purchase_price                  AS purchase_price,
+     e.purchase_vendor                 AS purchase_vendor,
+     e.warranty_expires_on             AS warranty_expires_on,
+     e.ownership                       AS ownership,
+     e.rental_provider                 AS rental_provider,
+     e.rental_ends_on                  AS rental_ends_on,
+     e.vin                             AS vin,
+     e.license_plate                   AS license_plate,
+     e.registration_expires_on         AS registration_expires_on,
+     e.insurance_expires_on            AS insurance_expires_on,
+     e.current_hours                   AS current_hours,
+     e.current_odometer                AS current_odometer,
+     e.meters_updated_at               AS meters_updated_at,
+     e.fuel_type                       AS fuel_type,
+     e.power_rating                    AS power_rating,
+     e.capacity                        AS capacity,
+     e.weight                          AS weight,
+     e.dimensions                      AS dimensions,
+     e.current_site_org_unit_id        AS current_site_org_unit_id,
+     e.current_holder_person_id        AS current_holder_person_id,
+     e.photo_attachment_id             AS photo_attachment_id,
+     e.manual_attachment_id            AS manual_attachment_id,
+     e.requires_pre_use_inspection     AS requires_pre_use_inspection,
+     e.pre_use_inspection_type_id      AS pre_use_inspection_type_id,
+     e.last_pre_use_inspection_at      AS last_pre_use_inspection_at,
+     e.is_missing                      AS is_missing,
+     e.last_seen_at                    AS last_seen_at,
+     e.last_seen_site_org_unit_id      AS last_seen_site_org_unit_id,
+     e.last_seen_holder_person_id      AS last_seen_holder_person_id,
+     e.missing_reported_at             AS missing_reported_at,
+     e.missing_reported_by             AS missing_reported_by,
+     e.missing_last_seen_at            AS missing_last_seen_at,
+     e.missing_last_seen_location      AS missing_last_seen_location,
+     e.missing_notes                   AS missing_notes,
+     e.missing_found_at                AS missing_found_at,
+     e.bulk_qr_token                   AS bulk_qr_token,
+     e.bulk_qr_generated_at            AS bulk_qr_generated_at,
+     e.is_available_for_checkout       AS is_available_for_checkout,
+     e.metadata                        AS metadata,
+     e.created_at                      AS created_at,
+     e.updated_at                      AS updated_at,
+     e.deleted_at                      AS deleted_at,
+     e.department_id                   AS department_id,
      (SELECT min((r.value->>'dueOn')::date)
       FROM equipment_service_plans p CROSS JOIN LATERAL jsonb_array_elements(p.rules) r(value)
       WHERE p.tenant_id=e.tenant_id AND p.equipment_item_id=e.id AND p.is_active
-        AND p.category='oil_change' AND r.value->>'kind'='calendar') AS next_oil_change_due
+        AND p.category='oil_change' AND r.value->>'kind'='calendar') AS next_oil_change_due,
+     -- New column stays appended. CREATE OR REPLACE VIEW cannot rename or
+     -- insert columns into the installed sequence.
+     e.current_holder_tenant_user_id   AS current_holder_tenant_user_id
    FROM equipment_items e`,
 
   // PPE report projection with the legacy filter/group dimensions resolved to

@@ -1,5 +1,5 @@
 /**
- * SA-HSE-0036 D — formatter bersama untuk detail Peralatan admin & workspace
+ * SA-HSE-0037 — formatter bersama untuk detail Peralatan admin & workspace
  * (DISPLAY ONLY). Kunci lookup/query/body tetap nilai asli.
  */
 import { formatIncidentDate, formatIncidentDateTime } from "./incident-form";
@@ -19,7 +19,8 @@ export function formatEquipmentValue(field: string, value: unknown, row: Row): u
   switch (field) {
     case "status":
       return empty ? "—" : statusLabelId(value);
-    case "currentHolderPersonId": {
+    case "currentHolderTenantUserId":
+    case "currentHolderPersonId": { // alias transisional SA-HSE-0037 (baris grid lama); hapus pada cleanup dormant
       const name = typeof row.currentHolderName === "string" ? row.currentHolderName.trim() : "";
       return name || "Belum dipegang";
     }

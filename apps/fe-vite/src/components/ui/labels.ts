@@ -333,6 +333,7 @@ export const FIELD_LABEL_ID: Record<string, string> = {
   issuedByTenantUserId: "ID penerbit",
   details: "Detail",
   currentHolderPersonId: "ID pemegang",
+  currentHolderTenantUserId: "Pemegang",
   purchaseDate: "Tanggal beli",
   lastInspectionOn: "Tanggal inspeksi terakhir",
   nextInspectionDue: "Jatuh tempo inspeksi berikutnya",

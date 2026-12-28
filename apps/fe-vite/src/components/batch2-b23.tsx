@@ -678,9 +678,9 @@ const EQUIPMENT_COLUMNS: Column[] = [
   { key: "status", label: "Status" },
 ];
 
-/** SA-HSE-0036 D — lookup `people` tenant-scoped, nilai = people.id. */
+/** SA-HSE-0037 — lookup `equipment-holders` (anggota aktif), nilai = tenant_users.id. */
 function useEquipmentHolders(): PickerOption[] {
-  return usePickerOptions("people");
+  return usePickerOptions("equipment-holders");
 }
 
 export function EquipmentPage() {
@@ -698,7 +698,7 @@ export function EquipmentPage() {
       { name: "name", label: "Nama", required: true },
       { name: "serialNumber", label: "Nomor seri" },
       {
-        name: "currentHolderPersonId",
+        name: "currentHolderTenantUserId",
         label: "Pemegang",
         type: "select",
         options: [{ value: "", label: "Belum dipegang" }, ...holders],
@@ -714,7 +714,7 @@ export function EquipmentNewPage() {
 export function EquipmentDetailPage() {
   return <DomainDetailPage
     entity="equipment" basePath="/equipment" title="Peralatan"
-    fields={["assetTag", "name", "serialNumber", "status", "typeId", "categoryId", "departmentId", "manufacturer", "model", "ownership", "currentSiteOrgUnitId", "currentHolderPersonId", "isMissing", "notes"]}
+    fields={["assetTag", "name", "serialNumber", "status", "typeId", "categoryId", "departmentId", "manufacturer", "model", "ownership", "currentSiteOrgUnitId", "currentHolderTenantUserId", "isMissing", "notes"]}
     formatValue={formatEquipmentValue}
     workflow={{ field: "status", statuses: EQUIPMENT_STATUSES.filter((s) => s !== "all") }}
     toggle={{ field: "isMissing", label: "Laporkan hilang" }}

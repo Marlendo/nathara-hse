@@ -129,7 +129,7 @@ const DOCUMENT_DETAIL_FIELDS = [
 const EQUIPMENT_DETAIL_FIELDS = [
   "assetTag", "name", "serialNumber", "status", "typeId", "categoryId",
   "departmentId", "manufacturer", "model", "ownership", "currentSiteOrgUnitId",
-  "currentHolderPersonId", "isMissing", "notes",
+  "currentHolderTenantUserId", "isMissing", "notes",
 ] as const;
 const DATE_FIELDS = new Set([
   "occurredAt", "assignedOn", "dueOn", "verifiedAt", "closedAt",
@@ -1302,18 +1302,16 @@ function DocumentSection({ notify, mapped }: { notify: Notify; mapped: boolean }
 
 /* ------------------------------- Peralatan -------------------------------- */
 /**
- * SA-HSE-0036 D (D36-9/D36-11 ditunda) — peralatan di tangan `people` saya,
- * BACA-SAJA: tanpa tombol status/create/lapor hilang/checkout/WO (Fase G).
- * Tanpa `people` tertaut sesi → daftar kosong + banner (fail-closed).
+ * SA-HSE-0037 (D36-9/D36-11 ditunda) — peralatan yang dipegang saya sebagai
+ * Karyawan (`tenant_users`), BACA-SAJA: tanpa tombol status/create/lapor
+ * hilang/checkout/WO (Fase G). Mapping kontrak SA-0031 tetap di shell.
  */
 function EquipmentSection({
   notify,
   mapped,
-  personIds,
 }: {
   notify: Notify;
   mapped: boolean;
-  personIds: readonly string[];
 }) {
   const [status, setStatus] = useState("all");
   const [page, setPage] = useState(1);
@@ -1334,11 +1332,6 @@ function EquipmentSection({
 
   return (
     <div className="space-y-4">
-      {mapped && personIds.length === 0 && (
-        <section className="card space-y-2" role="alert">
-          <p className="font-medium">Belum ada data orang (people) yang tertaut ke akun Anda. Hubungi admin HSE agar peralatan yang Anda pegang dapat ditampilkan.</p>
-        </section>
-      )}
       <MineListCard
         title={`${moduleLabel("equipment")} saya`}
         options={EQUIPMENT_STATUS_OPTIONS}
@@ -1480,8 +1473,6 @@ export function WorkspaceDocumentPage() {
 
 export function WorkspaceEquipmentPage() {
   return <WorkspaceShell
-    renderSection={(notify, mapped, personIds) => (
-      <EquipmentSection notify={notify} mapped={mapped} personIds={personIds} />
-    )}
+    renderSection={(notify, mapped) => <EquipmentSection notify={notify} mapped={mapped} />}
   />;
 }

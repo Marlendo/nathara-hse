@@ -1,15 +1,15 @@
 /**
- * SA-HSE-0036 D (U) — formatter bersama Peralatan.
+ * SA-HSE-0037 (U-EQ37-1) — formatter bersama Peralatan.
  * Jalankan: `bun test apps/fe-vite/src/components/equipment-format.test.ts`
  */
 import { describe, expect, test } from "bun:test";
 import { formatEquipmentValue } from "./equipment-format";
 
-describe("SA-HSE-0036 D — U formatter Peralatan", () => {
-  test("status, pemegang, ownership, tanggal, isMissing", () => {
+describe("SA-HSE-0037 — U-EQ37-1 formatter Peralatan", () => {
+  test("status, pemegang (field baru + alias lama), ownership, tanggal, isMissing", () => {
     const row = {
       status: "in_repair",
-      currentHolderPersonId: "99999999-9999-4999-8999-999999999999",
+      currentHolderTenantUserId: "99999999-9999-4999-8999-999999999999",
       currentHolderName: "Budi Pegang",
       ownership: "leased",
       purchaseDate: "2026-05-10",
@@ -18,7 +18,9 @@ describe("SA-HSE-0036 D — U formatter Peralatan", () => {
       notes: "Catatan uji",
     };
     expect(formatEquipmentValue("status", row.status, row)).toBe("Dalam perbaikan");
-    expect(formatEquipmentValue("currentHolderPersonId", row.currentHolderPersonId, row)).toBe("Budi Pegang");
+    expect(formatEquipmentValue("currentHolderTenantUserId", row.currentHolderTenantUserId, row)).toBe("Budi Pegang");
+    expect(formatEquipmentValue("currentHolderPersonId", row.currentHolderTenantUserId, row)).toBe("Budi Pegang");
+    expect(formatEquipmentValue("currentHolderTenantUserId", null, {})).toBe("Belum dipegang");
     expect(formatEquipmentValue("currentHolderPersonId", null, {})).toBe("Belum dipegang");
     expect(formatEquipmentValue("ownership", row.ownership, row)).toBe("Sewa-beli");
     expect(formatEquipmentValue("purchaseDate", row.purchaseDate, row)).toBe("10 Mei 2026");

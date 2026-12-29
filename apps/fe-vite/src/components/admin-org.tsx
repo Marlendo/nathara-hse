@@ -20,6 +20,8 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { apiFetch } from "../lib/api";
 import { fetchGeneralMe } from "../lib/auth";
+import { resolveEmployeeName } from "./employee-display";
+import { employeeRoleLabel } from "./ui/labels";
 import {
   actionLabel,
   ButtonGroup,
@@ -51,6 +53,8 @@ type Employee = {
   userId: string;
   name: string;
   email: string;
+  /** Peran display dari penugasan peran keanggotaan (opsional, tanpa efek hak akses). */
+  role?: string | null;
   firstSeenAt: string | null;
   membership: Membership | null;
 };
@@ -319,24 +323,24 @@ export function EmployeesPage() {
               columns={[
                 { key: "name", label: "Nama" },
                 { key: "email", label: "Email" },
+                { key: "role", label: "Peran" },
                 { key: "membership", label: "Status keanggotaan" },
                 { key: "tenant", label: "Organisasi" },
-                { key: "joined", label: "Bergabung" },
-                { key: "firstSeen", label: "Pertama masuk" },
               ]}
             >
               {rows.map((employee) => {
                 const derived = derivedLabel(employee.membership);
                 return (
                   <tr key={employee.userId}>
-                    <td className="font-medium">{str(employee.name)}</td>
+                    <td className="font-medium">
+                      {resolveEmployeeName(employee.name, employee.email)}
+                    </td>
                     <td className="hse-table-cell-email">{str(employee.email)}</td>
+                    <td>{employeeRoleLabel(employee.role)}</td>
                     <td>
                       <MembershipBadge derived={derived} />
                     </td>
                     <td>{str(employee.membership?.tenantName)}</td>
-                    <td>{dateLabel(employee.membership?.joinedAt)}</td>
-                    <td>{dateLabel(employee.firstSeenAt)}</td>
                   </tr>
                 );
               })}

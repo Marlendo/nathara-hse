@@ -31,11 +31,14 @@ import {
 } from "drizzle-orm";
 import {
   auditLog as auditLogTable,
+  roleAssignments as roleAssignmentsTable,
+  roles as rolesTable,
   tenantUsers as tenantUsersTable,
   tenants as tenantsTable,
   users as usersTable,
 } from "@beaconhs/db/schema";
 import { auditReject } from "./audit";
+import { resolveEmployeeName } from "./employee-display";
 import { SLUG_RE, type DerivedStatus, type MemberStatus, type PatchTenantBody } from "../schemas/admin-org";
 
 // Jembatan tipe (pola `principal.ts`): schema workspace
@@ -43,6 +46,8 @@ import { SLUG_RE, type DerivedStatus, type MemberStatus, type PatchTenantBody } 
 const tenants = tenantsTable as any;
 const tenantUsers = tenantUsersTable as any;
 const users = usersTable as any;
+const roleAssignments = roleAssignmentsTable as any;
+const roles = rolesTable as any;
 const auditLog = auditLogTable as any;
 
 export class AdminOrgError extends Error {
@@ -337,10 +342,12 @@ export async function listEmployees(
       userId: users.id,
       name: users.name,
       email: users.email,
+      isSuperAdmin: users.isSuperAdmin,
       firstSeenAt: users.createdAt,
       tuId: tenantUsers.id,
       tuTenantId: tenantUsers.tenantId,
       tuStatus: tenantUsers.status,
+      displayName: tenantUsers.displayName,
       joinedAt: tenantUsers.joinedAt,
       invitedAt: tenantUsers.invitedAt,
       removedAt: tenantUsers.removedAt,
@@ -350,6 +357,27 @@ export async function listEmployees(
     .leftJoin(tenants, eq(tenants.id, tenantUsers.tenantId))
     .where(filters.length ? and(...filters) : undefined)
     .orderBy(desc(users.createdAt), asc(users.id));
+
+  // Peran DISPLAY dari penugasan peran keanggotaan yang sudah ada
+  // (`role_assignments` → `roles.key`); TANPA kolom baru/migrasi dan TANPA
+  // implikasi otorisasi (hak A1 tetap 100% klaim JWT SSO).
+  const roleRows = tenantId
+    ? ((await db
+        .select({ tenantUserId: roleAssignments.tenantUserId, roleKey: roles.key })
+        .from(roleAssignments)
+        .innerJoin(roles, eq(roles.id, roleAssignments.roleId))
+        .where(eq(roleAssignments.tenantId, tenantId))) as any[])
+    : [];
+  const roleByTenantUser = new Map<string, string>();
+  for (const item of roleRows.sort((a, b) => {
+    const aAdmin = /admin/i.test(String(a.roleKey ?? "")) ? 0 : 1;
+    const bAdmin = /admin/i.test(String(b.roleKey ?? "")) ? 0 : 1;
+    return aAdmin - bAdmin || String(a.roleKey ?? "").localeCompare(String(b.roleKey ?? ""));
+  })) {
+    const id = String(item.tenantUserId);
+    const key = String(item.roleKey ?? "").trim();
+    if (key && !roleByTenantUser.has(id)) roleByTenantUser.set(id, key);
+  }
 
   // Filter turunan + pencarian diterapkan ulang di JS dengan predikat
   // eksplisit (idempoten terhadap filter SQL) agar semantik label §5.1 persis.
@@ -368,10 +396,12 @@ export async function listEmployees(
     data: page.map((row) => {
       const hasMember =
         row.tuId && (!tenantId || String(row.tuTenantId) === tenantId);
+      const assignedRole = hasMember ? roleByTenantUser.get(String(row.tuId)) : null;
       return {
         userId: String(row.userId),
-        name: String(row.name ?? ""),
+        name: resolveEmployeeName(row.name, row.email, row.displayName),
         email: String(row.email ?? ""),
+        role: assignedRole ?? (row.isSuperAdmin ? "admin" : null),
         firstSeenAt: row.firstSeenAt ?? null,
         membership: hasMember
           ? {

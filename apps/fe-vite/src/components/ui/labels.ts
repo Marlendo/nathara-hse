@@ -523,6 +523,31 @@ export function auditActionLabel(key: unknown): string {
   return lookupLabel(AUDIT_ACTION_LABEL_ID, key) ?? humanizeAuditLabel(key);
 }
 
+/* ------------------------------ Peran karyawan ----------------------------- */
+
+/**
+ * Kamus peran tampilan (DISPLAY ONLY) untuk kolom "Peran" di Karyawan.
+ * Sumber nilai = penugasan peran keanggotaan (`roles.key`) dari proyeksi BE;
+ * tanpa penugasan → fallback "Anggota". Nilai tak dikenal dihumanisasi aman
+ * (tidak pernah menampilkan UUID / enum mentah).
+ */
+export const EMPLOYEE_ROLE_LABEL_ID: Record<string, string> = {
+  admin: "Admin",
+  administrator: "Administrator",
+  superadmin: "Superadmin",
+  super_admin: "Superadmin",
+  tenant_admin: "Administrator",
+  member: "Anggota",
+  anggota: "Anggota",
+  worker: "Pekerja",
+  user: "Pengguna",
+};
+
+export function employeeRoleLabel(value: unknown): string {
+  if (value === null || value === undefined || String(value).trim() === "") return "Anggota";
+  return lookupLabel(EMPLOYEE_ROLE_LABEL_ID, value) ?? humanizeAuditLabel(value, "Anggota");
+}
+
 /** Opsi dropdown filter audit — label Indonesia, nilai = kunci asli API. */
 export const AUDIT_ENTITY_FILTER_OPTIONS: readonly (readonly [key: string, label: string])[] = [
   ["incident", "Insiden"],
@@ -570,9 +595,11 @@ export const AUDIT_ACTION_FILTER_OPTIONS: readonly (readonly [key: string, label
  */
 export function labelOf(
   value: unknown,
-  domain: "status" | "hira" | "field" | "module" | "nav" | "action" | "term" | "auditEntity" | "auditAction" = "status",
+  domain: "status" | "hira" | "field" | "module" | "nav" | "action" | "term" | "auditEntity" | "auditAction" | "employeeRole" = "status",
 ): string {
   switch (domain) {
+    case "employeeRole":
+      return employeeRoleLabel(value);
     case "hira":
       return hiraStateLabel(value);
     case "field":

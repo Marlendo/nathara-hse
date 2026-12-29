@@ -19,6 +19,7 @@ import { HSE_REQUIRED_ROLE, HSE_REQUIRED_SCOPE } from "./config";
 import { getAdminDb } from "./db";
 import { auditSsoEvent } from "./audit";
 import { normalizeEmail, SsoAccessDeniedError } from "./verify";
+import { isGenericEmployeeName, resolveEmployeeName } from "./employee-display";
 
 export class SsoEmailLinkRequiredError extends Error {
   constructor() {
@@ -27,16 +28,11 @@ export class SsoEmailLinkRequiredError extends Error {
   }
 }
 
-function isFallbackName(name: string | null | undefined): boolean {
-  if (!name) return true;
-  return /^Pengguna Nathara HSE/i.test(name.trim());
-}
+const isFallbackName = isGenericEmployeeName;
 
+/** Generator nama: nama asli saja, atau lokal-part email (tanpa prefiks generik). */
 function deriveDisplayName(name: string | null | undefined, email: string): string {
-  const trimmed = name?.trim();
-  if (trimmed && !isFallbackName(trimmed)) return trimmed;
-  const local = email.split("@")[0]?.trim();
-  return local ? `Pengguna Nathara HSE (${local})` : "Pengguna Nathara HSE";
+  return resolveEmployeeName(name, email);
 }
 
 export type ProvisionInput = {

@@ -349,6 +349,7 @@ export async function listEmployees(
       tuTenantId: tenantUsers.tenantId,
       tuStatus: tenantUsers.status,
       displayName: tenantUsers.displayName,
+      tuDisplayRole: tenantUsers.displayRole,
       joinedAt: tenantUsers.joinedAt,
       invitedAt: tenantUsers.invitedAt,
       removedAt: tenantUsers.removedAt,
@@ -359,10 +360,10 @@ export async function listEmployees(
     .where(filters.length ? and(...filters) : undefined)
     .orderBy(desc(users.createdAt), asc(users.id));
 
-  // Peran DISPLAY (employee-role.ts): `tenant_users.role` tidak ada di skema;
-  // satu-satunya peran keanggotaan tersimpan = `role_assignments` → `roles.key`,
-  // lalu fallback `users.isSuperAdmin`, lalu null (FE → "Anggota").
-  // TANPA kolom baru/migrasi dan TANPA implikasi otorisasi (hak A1 = JWT SSO).
+  // Peran DISPLAY (employee-role.ts, SA-0039): prioritas #1 =
+  // `tenant_users.display_role` (disync klaim SSO saat login), lalu
+  // `role_assignments` → `roles.key` (dormant), lalu `users.isSuperAdmin`,
+  // lalu null (FE → "Anggota"). TANPA implikasi otorisasi (hak A1 = JWT SSO).
   const roleRows = tenantId
     ? ((await db
         .select({ tenantUserId: roleAssignments.tenantUserId, roleKey: roles.key })
@@ -389,12 +390,17 @@ export async function listEmployees(
     data: page.map((row) => {
       const hasMember =
         row.tuId && (!tenantId || String(row.tuTenantId) === tenantId);
+      const displayRole = hasMember ? row.tuDisplayRole : null;
       const assignedRole = hasMember ? roleByTenantUser.get(String(row.tuId)) : null;
       return {
         userId: String(row.userId),
         name: resolveEmployeeName(row.name, row.email, row.displayName),
         email: String(row.email ?? ""),
-        role: resolveEmployeeRole({ assignedRole, isSuperAdmin: row.isSuperAdmin }),
+        role: resolveEmployeeRole({
+          displayRole,
+          assignedRole,
+          isSuperAdmin: row.isSuperAdmin,
+        }),
         firstSeenAt: row.firstSeenAt ?? null,
         membership: hasMember
           ? {

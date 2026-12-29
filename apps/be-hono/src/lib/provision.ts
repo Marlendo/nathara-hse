@@ -5,8 +5,8 @@
  * admin/HSE lolos. NOL password (kolom account.password dihapus 0107).
  */
 import { randomUUID } from "node:crypto";
-import { eq } from "drizzle-orm";
-import { users as usersTable } from "@beaconhs/db/schema";
+import { and, eq, isNull } from "drizzle-orm";
+import { tenantUsers as tenantUsersTable, users as usersTable } from "@beaconhs/db/schema";
 
 /**
  * Jembatan tipe: `@beaconhs/db/schema` dikompilasi workspace dengan
@@ -15,11 +15,13 @@ import { users as usersTable } from "@beaconhs/db/schema";
  * app lama / mengubah root overrides.
  */
 const users = usersTable as any;
+const tenantUsers = tenantUsersTable as any;
 import { HSE_REQUIRED_ROLE, HSE_REQUIRED_SCOPE } from "./config";
 import { getAdminDb } from "./db";
 import { auditSsoEvent } from "./audit";
 import { normalizeEmail, SsoAccessDeniedError } from "./verify";
 import { isGenericEmployeeName, resolveEmployeeName } from "./employee-display";
+import { employeeDisplayRoleFromClaims } from "./employee-role";
 
 export class SsoEmailLinkRequiredError extends Error {
   constructor() {
@@ -135,4 +137,23 @@ export async function provisionUser(input: ProvisionInput): Promise<{ userId: st
  */
 export async function provisionGeneralUser(input: ProvisionInput): Promise<{ userId: string }> {
   return provisionIdentity(input, "general-login");
+}
+
+/**
+ * SA-HSE-0039 §2.3 — sync DISPLAY-ONLY `tenant_users.display_role` dari klaim
+ * SSO terverifikasi hasil provision. Tepat satu UPDATE per `user_id` dengan
+ * `removed_at IS NULL`, overwrite tiap login (upgrade & downgrade). NOL INSERT:
+ * user tanpa keanggotaan = 0 baris, sukses diam (manual-only SA-0031 utuh).
+ * TIDAK mengubah status keanggotaan; TIDAK ada efek otorisasi (JWT otoritatif).
+ * Dipanggil fail-soft dari `runSsoExchange` — kontrak `provisionIdentity` utuh.
+ */
+export async function syncEmployeeDisplayRole(
+  userId: string,
+  claims: { role: string; scope: string },
+): Promise<void> {
+  const displayRole = employeeDisplayRoleFromClaims(claims);
+  await getAdminDb()
+    .update(tenantUsers)
+    .set({ displayRole, updatedAt: new Date() })
+    .where(and(eq(tenantUsers.userId, userId), isNull(tenantUsers.removedAt)));
 }

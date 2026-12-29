@@ -150,6 +150,7 @@ const EMPLOYEE_COLUMN_FIELDS = new Map<any, string>([
   [tenantUsers.id, "tuId"],
   [tenantUsers.tenantId, "tuTenantId"],
   [tenantUsers.status, "tuStatus"],
+  [tenantUsers.displayRole, "tuDisplayRole"],
   [tenantUsers.joinedAt, "joinedAt"],
   [tenantUsers.invitedAt, "invitedAt"],
   [tenantUsers.removedAt, "removedAt"],
@@ -364,6 +365,7 @@ function executeSelect(
         tuTenantId: tu?.tenantId ?? null,
         tuStatus: tu?.status ?? null,
         displayName: tu?.displayName ?? null,
+        tuDisplayRole: tu?.displayRole ?? null,
         joinedAt: tu?.joinedAt ?? null,
         invitedAt: tu?.invitedAt ?? null,
         removedAt: tu?.removedAt ?? null,
@@ -963,5 +965,46 @@ describe("E1 — proyeksi peran karyawan (display-only, tanpa migrasi)", () => {
     const byId = (id: string) => res.json.data.find((r: any) => r.userId === id);
     expect(byId(ADMIN_USER).role).toBe("admin");
     expect(byId(BUDI_USER).role).toBeNull();
+  });
+
+  test("SA-0039: display_role menang atas role_assignments + isSuperAdmin; NULL → fallback lama; nama bersih utuh", async () => {
+    resetState();
+    const created = await req("POST", "/v1/admin/tenants", {
+      name: "Nathara",
+      slug: "nathara",
+      addSelf: true,
+    });
+    const tenantId = String(created.json.data.id);
+    await req("POST", `/v1/admin/tenants/${tenantId}/members`, { userId: BUDI_USER });
+
+    const adminTu = state.tenantUsers.find((t) => t.userId === ADMIN_USER)!;
+    const budiTu = state.tenantUsers.find((t) => t.userId === BUDI_USER)!;
+    adminTu.displayRole = "member"; // klaim terbaru non-admin mengalahkan legacy superadmin
+    budiTu.displayRole = "admin"; // klaim terbaru admin mengalahkan penugasan member
+    state.roles = [{ id: "role-admin", key: "admin" }, { id: "role-member", key: "member" }];
+    state.roleAssignments = [
+      { tenantId, tenantUserId: adminTu.id, roleKey: "admin" },
+      { tenantId, tenantUserId: budiTu.id, roleKey: "member" },
+    ];
+
+    const res = await req("GET", "/v1/admin/employees");
+    expect(res.status).toBe(200);
+    const byId = (id: string) => res.json.data.find((r: any) => r.userId === id);
+    expect(byId(ADMIN_USER).role).toBe("member");
+    expect(byId(BUDI_USER).role).toBe("admin");
+    expect(byId(SARI_USER).role).toBeNull(); // belum anggota → display_role tak dibaca
+    expect(byId(ADMIN_USER).name).toBe("Admin Uji");
+    expect(byId(BUDI_USER).name).toBe("Budi Uji");
+    expect(JSON.stringify(res.json)).not.toContain("isSuperAdmin");
+    expect(JSON.stringify(res.json)).not.toContain("tuDisplayRole");
+
+    // Interim baris lama NULL → rantai lama (assigned → superadmin → null).
+    adminTu.displayRole = null;
+    budiTu.displayRole = null;
+    const interim = await req("GET", "/v1/admin/employees");
+    const byIdInterim = (id: string) => interim.json.data.find((r: any) => r.userId === id);
+    expect(byIdInterim(ADMIN_USER).role).toBe("admin");
+    expect(byIdInterim(BUDI_USER).role).toBe("member");
+    expect(byIdInterim(SARI_USER).role).toBeNull();
   });
 });

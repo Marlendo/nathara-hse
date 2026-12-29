@@ -764,6 +764,13 @@
       "when": 1798427833159,
       "tag": "0109_equipment_holder_tenant_user",
       "breakpoints": true
+    },
+    {
+      "idx": 109,
+      "version": "7",
+      "when": 1798511687103,
+      "tag": "0110_tenant_user_display_role",
+      "breakpoints": true
     }
   ]
 }

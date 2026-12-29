@@ -184,6 +184,9 @@ export const tenantUsers = pgTable(
     // to the membership rather than the global identity so the same account can
     // use an appropriate language in each tenant.
     localeOverride: text('locale_override'),
+    // SA-HSE-0039: label DISPLAY-ONLY kolom Peran Karyawan — disync dari klaim SSO saat login
+    // (lib/employee-role.ts). DILARANG dipakai otorisasi; JWT tetap satu-satunya otoritas.
+    displayRole: text('display_role'),
     status: tenantUserStatus('status').default('active').notNull(),
     invitedAt: timestamp('invited_at', { withTimezone: true }),
     invitedBy: text('invited_by').references(() => users.id),
@@ -200,6 +203,10 @@ export const tenantUsers = pgTable(
     localeSupported: check(
       'tenant_users_locale_override_supported_check',
       sql`${t.localeOverride} is null or ${t.localeOverride} in ('en', 'fr', 'es')`,
+    ),
+    displayRoleSupported: check(
+      'tenant_users_display_role_supported_check',
+      sql`${t.displayRole} is null or ${t.displayRole} in ('admin', 'member')`,
     ),
   }),
 )

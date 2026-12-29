@@ -3,7 +3,11 @@
  * Jalankan: `bun test apps/be-hono/src/lib/employee-role.test.ts`
  */
 import { describe, expect, test } from "bun:test";
-import { indexRoleAssignments, resolveEmployeeRole } from "./employee-role";
+import {
+  employeeDisplayRoleFromClaims,
+  indexRoleAssignments,
+  resolveEmployeeRole,
+} from "./employee-role";
 
 describe("BE — prioritas sumber peran karyawan", () => {
   test("penugasan peran tenant → kunci peran (admin menang bila multi-role)", () => {
@@ -34,5 +38,46 @@ describe("BE — prioritas sumber peran karyawan", () => {
     expect(resolveEmployeeRole({ assignedRole: index.get("tu-4") })).toBe(
       "550e8400-e29b-41d4-a716-446655440000",
     );
+  });
+
+  test("U-39-1: employeeDisplayRoleFromClaims — hanya exact admin+HSE → admin", () => {
+    expect(employeeDisplayRoleFromClaims({ role: "admin", scope: "HSE" })).toBe("admin");
+    for (const input of [
+      { role: "admin", scope: "UMUM" },
+      { role: "user", scope: "HSE" },
+      { role: "", scope: "HSE" },
+      { role: "ADMIN", scope: "HSE" },
+      { role: "admin", scope: "hse" },
+      { role: "admin", scope: "HSEX" },
+      { role: "superuser", scope: "HSE" },
+    ]) {
+      expect(employeeDisplayRoleFromClaims(input)).toBe("member");
+    }
+  });
+
+  test("U-39-2: display_role menang atas semua sumber lama; NULL → rantai lama utuh", () => {
+    expect(
+      resolveEmployeeRole({
+        displayRole: "member",
+        assignedRole: "admin",
+        isSuperAdmin: true,
+      }),
+    ).toBe("member");
+    expect(
+      resolveEmployeeRole({
+        displayRole: "admin",
+        assignedRole: "member",
+        isSuperAdmin: false,
+      }),
+    ).toBe("admin");
+    expect(
+      resolveEmployeeRole({ displayRole: null, assignedRole: "admin", isSuperAdmin: false }),
+    ).toBe("admin");
+    expect(
+      resolveEmployeeRole({ displayRole: null, assignedRole: null, isSuperAdmin: true }),
+    ).toBe("admin");
+    expect(
+      resolveEmployeeRole({ displayRole: null, assignedRole: null, isSuperAdmin: false }),
+    ).toBeNull();
   });
 });

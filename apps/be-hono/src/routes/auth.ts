@@ -20,6 +20,7 @@ import {
   SsoEmailLinkRequiredError,
   provisionGeneralUser,
   provisionUser,
+  syncEmployeeDisplayRole,
 } from "../lib/provision";
 import { claimState, isClaimed } from "../lib/replay";
 import {
@@ -151,6 +152,14 @@ export async function runSsoExchange(c: Context, code: string, state: string) {
       role: claims.role,
       scope: claims.scope,
     });
+    // SA-HSE-0039: sync DISPLAY-ONLY peran dari klaim terverifikasi — UPDATE
+    // tenant_users milik userId ini. DILARANG INSERT (SA-0031 manual-only).
+    // Fail-soft: gagal sync TIDAK menggagalkan login; log tersanitasi tanpa PII.
+    try {
+      await syncEmployeeDisplayRole(provisioned.userId, claims);
+    } catch {
+      auditReject("employee-role-sync", { reason: "update-failed" });
+    }
     // SA-HSE-0031 (keputusan human) — keanggotaan HSE MANUAL-ONLY:
     // login/exchange TIDAK PERNAH membuat/mengaktifkan `tenant_users`.
     // Akun SSO tetap diprovision di `users` (tampil di Karyawan); admin

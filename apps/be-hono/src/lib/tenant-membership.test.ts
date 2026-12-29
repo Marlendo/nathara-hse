@@ -66,6 +66,8 @@ function nextUuid(): string {
 }
 
 function resetState() {
+  failDisplayRoleSync = false;
+  tenantUsersInsertCalls = 0;
   state.tenants = [
     { id: TENANT_ACME, slug: "acme", name: "Acme Uji", status: "active" },
   ];
@@ -106,8 +108,32 @@ function cleanParams(where: unknown): unknown[] {
   );
 }
 
-function selectRows(table: unknown, where: unknown): Row[] {
+function selectRows(table: unknown, where: unknown, selection?: any): Row[] {
   const params = cleanParams(where);
+  // Proyeksi E1 karyawan (GET /v1/admin/employees): LEFT JOIN user → tenant_users
+  // pada tenant tunggal (TENANT_ACME) dengan field `tu*` + `tuDisplayRole`.
+  if (table === users && selection && "tuId" in selection) {
+    return state.users.map((u) => {
+      const tu = state.tenantUsers.find(
+        (t) => t.userId === u.id && t.tenantId === TENANT_ACME,
+      );
+      return {
+        userId: u.id,
+        name: u.name,
+        email: u.email,
+        isSuperAdmin: u.isSuperAdmin ?? false,
+        firstSeenAt: u.createdAt,
+        tuId: tu?.id ?? null,
+        tuTenantId: tu?.tenantId ?? null,
+        tuStatus: tu?.status ?? null,
+        displayName: tu?.displayName ?? null,
+        tuDisplayRole: tu?.displayRole ?? null,
+        joinedAt: tu?.joinedAt ?? null,
+        invitedAt: tu?.invitedAt ?? null,
+        removedAt: tu?.removedAt ?? null,
+      };
+    });
+  }
   if (table === users) {
     return state.users
       .filter(
@@ -144,7 +170,7 @@ function selectRows(table: unknown, where: unknown): Row[] {
   return [];
 }
 
-function makeQuery() {
+function makeQuery(selection?: any) {
   let currentTable: unknown;
   let where: unknown;
   let limitN: number | undefined;
@@ -167,14 +193,15 @@ function makeQuery() {
     offset: () => q,
     for: () => q,
     then: (res: any, rej: any) =>
-      Promise.resolve(selectRows(currentTable, where).slice(0, limitN ?? 50)).then(res, rej),
+      Promise.resolve(selectRows(currentTable, where, selection).slice(0, limitN ?? 50)).then(res, rej),
     catch: (rej: any) =>
-      Promise.resolve(selectRows(currentTable, where).slice(0, limitN ?? 50)).catch(rej),
+      Promise.resolve(selectRows(currentTable, where, selection).slice(0, limitN ?? 50)).catch(rej),
   };
   return q;
 }
 
 function makeInsert(table: unknown) {
+  if (table === tenantUsers) tenantUsersInsertCalls += 1;
   let pending: Row[] = [];
   let executed = false;
   let result: Row[] = [];
@@ -220,10 +247,31 @@ function makeInsert(table: unknown) {
   return ins;
 }
 
+/** Teks SQL dari kondisi drizzle (untuk memeriksa predikat `removed_at is null`). */
+function sqlTextOf(cond: unknown): string {
+  const chunks: string[] = [];
+  const walk = (node: any) => {
+    if (!node || typeof node !== "object") return;
+    if (Array.isArray(node.queryChunks)) node.queryChunks.forEach(walk);
+    else if (Array.isArray(node.value)) chunks.push(node.value.join(""));
+    else if (node.name && node.table) chunks.push(String(node.name));
+  };
+  walk(cond);
+  return chunks.join("");
+}
+
+// SA-0039 N-39-6: simulasi kegagalan UPDATE sync (DB down) pada exchange.
+let failDisplayRoleSync = false;
+// SA-0039: bukti NOL INSERT ke tenant_users saat exchange (manual-only SA-0031).
+let tenantUsersInsertCalls = 0;
+
 function makeUpdate(table: unknown) {
   let values: Row = {};
   let where: unknown;
   const apply = (): Row[] => {
+    if (table === tenantUsers && failDisplayRoleSync) {
+      throw new Error("simulasi kegagalan UPDATE display_role");
+    }
     const params = cleanParams(where);
     if (table === users) {
       const row = state.users.find((u) => params.includes(u.id));
@@ -232,12 +280,16 @@ function makeUpdate(table: unknown) {
       return [{ ...row }];
     }
     if (table === tenantUsers) {
-      const row = state.tenantUsers.find(
-        (r) => params.includes(r.id) || params.includes(r.userId),
+      // SA-0039: UPDATE mengenai SEMUA baris milik user_id dan menghormati
+      // predikat `removed_at IS NULL` (bukan baris pertama saja).
+      const requireAlive = /removed_at\s+is\s+null/i.test(sqlTextOf(where));
+      const matched = state.tenantUsers.filter(
+        (r) =>
+          (params.includes(r.id) || params.includes(r.userId)) &&
+          (!requireAlive || r.removedAt == null),
       );
-      if (!row) return [];
-      Object.assign(row, values);
-      return [{ ...row }];
+      for (const row of matched) Object.assign(row, values);
+      return matched.map((r) => ({ ...r }));
     }
     return [];
   };
@@ -258,7 +310,7 @@ function makeUpdate(table: unknown) {
 }
 
 const fakeDb: any = {
-  select: () => makeQuery(),
+  select: (selection?: any) => makeQuery(selection),
   update: (t: unknown) => makeUpdate(t),
   insert: (t: unknown) => makeInsert(t),
   transaction: async (fn: (tx: unknown) => unknown) => fn(fakeDb),
@@ -436,8 +488,17 @@ describe("SA-0031 manual-only — exchange/login tidak membuat tenant_users", ()
       "susp@example.test",
     );
     expect(ex.status).toBe(200);
-    // Baris suspended persis sama — login tidak insert/update/reactivate.
-    expect(JSON.stringify(state.tenantUsers)).toBe(before);
+    // SA-0039: hanya label display_role tersync; status suspended TIDAK berubah,
+    // tidak ada baris baru/diaktifkan (SA-0031 utuh).
+    expect(state.tenantUsers).toHaveLength(1);
+    expect(state.tenantUsers[0]!.status).toBe("suspended");
+    expect(state.tenantUsers[0]!.displayRole).toBe("member");
+    const stripDisplay = (rows: Row[]) =>
+      JSON.stringify(
+        rows.map(({ displayRole: _ignored, updatedAt: _updated, ...rest }) => rest),
+      );
+    const beforeWithoutDisplay = stripDisplay(JSON.parse(before));
+    expect(stripDisplay(state.tenantUsers)).toBe(beforeWithoutDisplay);
     expect(state.audits).toHaveLength(0);
 
     const mapping = await mappingFor(ex.sessionCookie as string);
@@ -465,7 +526,15 @@ describe("SA-0031 manual-only — exchange/login tidak membuat tenant_users", ()
     );
     expect(ex.status).toBe(200);
     expect(JSON.stringify(state.users)).toBe(usersBefore);
-    expect(JSON.stringify(state.tenantUsers)).toBe(tuBefore);
+    // SA-0039: hanya display_role berubah menjadi 'admin'; status/baris lain utuh.
+    expect(state.tenantUsers).toHaveLength(1);
+    expect(state.tenantUsers[0]!.status).toBe("active");
+    expect(state.tenantUsers[0]!.displayRole).toBe("admin");
+    const stripDisplay = (rows: Row[]) =>
+      JSON.stringify(
+        rows.map(({ displayRole: _ignored, updatedAt: _updated, ...rest }) => rest),
+      );
+    expect(stripDisplay(state.tenantUsers)).toBe(stripDisplay(JSON.parse(tuBefore)));
     expect(state.audits).toHaveLength(0);
 
     resetState();
@@ -560,6 +629,7 @@ describe("SA-0031 manual-only — exchange/login tidak membuat tenant_users", ()
     expect(rows[0]!.status).toBe("active");
     expect(rows[0]!.role).toBeUndefined();
     expect(rows[0]!.scope).toBeUndefined();
+    expect(rows[0]!.displayRole).toBeUndefined(); // NULL sampai login pertama orangnya
     expect(state.audits.map((a) => a.action)).toContain("tenant.member.added");
 
     const mapping = await mappingFor(ex.sessionCookie as string);
@@ -575,5 +645,204 @@ describe("SA-0031 manual-only — exchange/login tidak membuat tenant_users", ()
       headers: { origin: "http://localhost:4000" },
     });
     expect(res.status).toBe(401);
+  });
+});
+
+describe("SA-0039 — sync DISPLAY-ONLY display_role dari klaim SSO saat login", () => {
+  async function employeesFor(cookie: string) {
+    const res = await app.request("/v1/admin/employees", {
+      headers: { cookie, origin: "http://localhost:4000" },
+    });
+    return { status: res.status, json: (await res.json().catch(() => null)) as any };
+  }
+
+  async function adminTenantsFor(cookie: string) {
+    const res = await app.request("/v1/admin/tenants", {
+      headers: { cookie, origin: "http://localhost:4000" },
+    });
+    return { status: res.status, json: (await res.json().catch(() => null)) as any };
+  }
+
+  function seedMember(userId: string, displayRole?: string | null, extra: Row = {}) {
+    const user: Row = {
+      id: userId,
+      email: `${userId}@example.test`,
+      supabaseSub: `sub-${userId}`,
+      isSuperAdmin: false,
+      name: "User 39 Uji",
+    };
+    state.users.push(user);
+    const row: Row = {
+      id: `tu-${userId}`,
+      tenantId: TENANT_ACME,
+      userId,
+      status: "active",
+      joinedAt: null,
+      invitedAt: null,
+      removedAt: null,
+      ...extra,
+    };
+    if (displayRole !== undefined) row.displayRole = displayRole;
+    state.tenantUsers.push(row);
+    return { user, row };
+  }
+
+  test("P-39-1/P-39-2/P-39-3/P-39-4: admin→'admin', non-admin→'member', downgrade & upgrade overwrite", async () => {
+    resetState();
+    const { row: member } = seedMember("user-39", null);
+    expect(tenantUsersInsertCalls).toBe(0);
+
+    // Upgrade: NULL → admin (klaim exact admin+HSE).
+    const exAdmin = await doExchange(
+      { sub: "sub-user-39", name: "User 39", role: "admin", scope: "HSE" },
+      "user-39@example.test",
+    );
+    expect(exAdmin.status).toBe(200);
+    expect(exAdmin.sessionCookie).toBeTruthy();
+    expect(member.displayRole).toBe("admin");
+    expect(member.status).toBe("active");
+    expect(tenantUsersInsertCalls).toBe(0); // NOL INSERT
+
+    // Downgrade: admin → member (klaim non-admin terbaru).
+    const exMember = await doExchange(
+      { sub: "sub-user-39", name: "User 39", role: "user", scope: "UMUM" },
+      "user-39@example.test",
+    );
+    expect(exMember.status).toBe(200);
+    expect(member.displayRole).toBe("member");
+    expect(member.status).toBe("active");
+    expect(tenantUsersInsertCalls).toBe(0);
+
+    // Upgrade lagi lewat jalur detect/general (klaim admin+HSE, bukan cabang).
+    const exAdminAgain = await doExchange(
+      { sub: "sub-user-39", name: "User 39", role: "admin", scope: "HSE" },
+      "user-39@example.test",
+    );
+    expect(exAdminAgain.status).toBe(200);
+    expect(member.displayRole).toBe("admin");
+    expect(tenantUsersInsertCalls).toBe(0);
+
+    // Proyeksi Karyawan mengikuti display_role (bukan isSuperAdmin / role_assignments).
+    const employees = await employeesFor(ADMIN_COOKIE);
+    expect(employees.status).toBe(200);
+    const row = employees.json.data.find((r: any) => r.userId === "user-39");
+    expect(row.role).toBe("admin");
+    expect(row.name).toBe("User 39 Uji"); // regresi nama bersih 44578095
+    expect(JSON.stringify(employees.json)).not.toContain("isSuperAdmin");
+    expect(JSON.stringify(employees.json)).not.toContain("displayRole");
+  });
+
+  test("P-39-5: baris NULL interim → fallback lama; login berikutnya mengisi kanonis", async () => {
+    resetState();
+    const { row: member } = seedMember("user-39-interim", undefined);
+    const interim = await employeesFor(ADMIN_COOKIE);
+    expect(interim.json.data.find((r: any) => r.userId === "user-39-interim").role).toBeNull();
+
+    const ex = await doExchange(
+      { sub: "sub-user-39-interim", name: "Interim", role: "admin", scope: "HSE" },
+      "user-39-interim@example.test",
+    );
+    expect(ex.status).toBe(200);
+    expect(member.displayRole).toBe("admin");
+    const after = await employeesFor(ADMIN_COOKIE);
+    expect(after.json.data.find((r: any) => r.userId === "user-39-interim").role).toBe("admin");
+  });
+
+  test("N-39-1/N-39-2: display_role BUKAN otorisasi (dua arah)", async () => {
+    resetState();
+    const fakeAdmin = seedMember("user-fake-admin", "admin").user;
+    const realAdmin = seedMember("user-real-admin", "member").user;
+
+    // Arah 1: tersimpan 'admin' tapi klaim sesi non-admin → A1 403.
+    const nonAdminCookie = createSsoSessionCookie({
+      userId: fakeAdmin.id,
+      supabaseSub: fakeAdmin.supabaseSub,
+      email: fakeAdmin.email,
+      name: "Fake Admin",
+      role: "user",
+      scope: "UMUM",
+    }).split(";")[0] as string;
+    expect((await adminTenantsFor(nonAdminCookie)).status).toBe(403);
+    expect((await employeesFor(nonAdminCookie)).status).toBe(403);
+
+    // Arah 2: tersimpan 'member' tapi klaim sesi admin+HSE → A1 200.
+    const adminCookie = createSsoSessionCookie({
+      userId: realAdmin.id,
+      supabaseSub: realAdmin.supabaseSub,
+      email: realAdmin.email,
+      name: "Real Admin",
+      role: "admin",
+      scope: "HSE",
+    }).split(";")[0] as string;
+    expect((await adminTenantsFor(adminCookie)).status).toBe(200);
+    expect((await employeesFor(adminCookie)).status).toBe(200);
+  });
+
+  test("N-39-3: login tanpa baris tenant_users → 200 + cookie, 0 baris baru", async () => {
+    resetState();
+    const ex = await doExchange(
+      { sub: "sub-tanpa-tu", name: "Tanpa TU", role: "admin", scope: "HSE" },
+      "tanpa-tu@example.test",
+    );
+    expect(ex.status).toBe(200);
+    expect(ex.sessionCookie).toBeTruthy();
+    expect(state.tenantUsers).toHaveLength(0);
+    expect(tenantUsersInsertCalls).toBe(0);
+  });
+
+  test("N-39-5: baris removed_at terisi TIDAK ter-update", async () => {
+    resetState();
+    const { row: removed } = seedMember("user-removed", "admin", {
+      removedAt: new Date("2026-01-01T00:00:00.000Z"),
+    });
+    const before = JSON.stringify(removed);
+    const ex = await doExchange(
+      { sub: "sub-user-removed", name: "Removed", role: "user", scope: "UMUM" },
+      "user-removed@example.test",
+    );
+    expect(ex.status).toBe(200);
+    expect(JSON.stringify(removed)).toBe(before);
+    expect(tenantUsersInsertCalls).toBe(0);
+  });
+
+  test("N-39-6: sync gagal (UPDATE throw) → exchange tetap 200 + cookie; log tersanitasi tanpa PII", async () => {
+    resetState();
+    const { row: member } = seedMember("user-failsync", "admin");
+    failDisplayRoleSync = true;
+    const warns: string[] = [];
+    const origWarn = console.warn;
+    console.warn = (...args: unknown[]) => {
+      warns.push(args.join(" "));
+    };
+    try {
+      const ex = await doExchange(
+        { sub: "sub-user-failsync", name: "Fail Sync", role: "user", scope: "UMUM" },
+        "failsync@example.test",
+      );
+      expect(ex.status).toBe(200);
+      expect(ex.sessionCookie).toBeTruthy();
+      expect(member.displayRole).toBe("admin"); // UPDATE tidak terjadi
+    } finally {
+      console.warn = origWarn;
+    }
+    expect(warns.join("\n")).toContain("employee-role-sync");
+    expect(warns.join("\n")).toContain("update-failed");
+    const joined = warns.join("\n");
+    expect(joined).not.toContain("failsync@example.test");
+    expect(joined).not.toContain("sub-user-failsync");
+    expect(joined).not.toContain("user-failsync");
+    expect(joined).not.toContain("Fail Sync");
+    expect(joined).not.toContain("simulasi kegagalan");
+  });
+
+  test("N-39-7: anonim → 401; tidak ada tulis apa pun", async () => {
+    resetState();
+    const res = await app.request("/v1/admin/employees", {
+      headers: { origin: "http://localhost:4000" },
+    });
+    expect(res.status).toBe(401);
+    expect(state.tenantUsers).toHaveLength(0);
+    expect(state.users).toHaveLength(0);
+    expect(tenantUsersInsertCalls).toBe(0);
   });
 });

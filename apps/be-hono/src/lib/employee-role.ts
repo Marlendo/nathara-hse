@@ -1,20 +1,19 @@
 /**
  * Resolver peran DISPLAY untuk `/v1/admin/employees` (TANPA efek otorisasi).
  *
- * Inventaris sumber di kode aktif + skema `hse` (2026-12-29):
- *  1. `tenant_users.role` — TIDAK ADA (kolom tidak ada di `core.ts` maupun
- *     information_schema `tenant_users`; admin-org.ts:10 menegaskan hal ini).
- *  2. `role_assignments` → `roles.key` — SATU-SATUNYA peran keanggotaan tenant
- *     yang tersimpan di DB; dipakai bila baris penugasan ada.
- *  3. `users.isSuperAdmin` — flag global (bukan per-tenant), fallback bila
- *     tidak ada penugasan.
+ * Inventaris sumber di kode aktif + skema `hse` (2026-12-29, SA-HSE-0039):
+ *  1. `tenant_users.display_role` — label DISPLAY-ONLY yang disync dari klaim
+ *     SSO terverifikasi saat login (`syncEmployeeDisplayRole` di `provision.ts`);
+ *     menang atas semua sumber lama bila terisi.
+ *  2. `role_assignments` → `roles.key` — peran keanggotaan tenant warisan;
+ *     dipakai bila `display_role` NULL (baris lama belum login ulang).
+ *  3. `users.isSuperAdmin` — flag global (bukan per-tenant), fallback lama.
  *  4. `null` → FE `employeeRoleLabel` memberi fallback "Anggota".
  *
  * Guard admin/HSE TIDAK memakai tabel lokal: `requireSso`/`requirePrincipal`
  * membaca klaim JWT (`role == 'admin' AND scope == 'HSE'`) dari cookie sesi
  * HMAC (`apps/be-hono/src/lib/session.ts`), yang tidak dipersistenkan per-user
- * di DB. Karena itu proyeksi ini tidak dapat mengetahui admin HSE dari klaim
- * sesi pengguna lain tanpa sumber tersimpan.
+ * di DB. Nilai `display_role` DILARANG dibaca file guard mana pun.
  */
 export type RoleAssignmentRow = {
   tenantUserId: unknown;
@@ -37,11 +36,29 @@ export function indexRoleAssignments(rows: readonly RoleAssignmentRow[]): Map<st
   return index;
 }
 
-/** Prioritas: penugasan peran tenant → flag superadmin → null (FE: "Anggota"). */
+/**
+ * SA-0039 §2.2 — mapping kanonis klaim terverifikasi → label display.
+ * Predikat exact sejajar guard (`provision.ts`, `middlewares/auth.ts`):
+ * TIDAK tokenisasi ulang, TIDAK case-insensitive, TIDAK substring.
+ */
+export function employeeDisplayRoleFromClaims(input: {
+  role: string;
+  scope: string;
+}): "admin" | "member" {
+  return input.role === "admin" && input.scope === "HSE" ? "admin" : "member";
+}
+
+/**
+ * Prioritas SA-0039 §2.5: display_role (klaim login terakhir) → penugasan
+ * peran tenant → flag superadmin → null (FE: "Anggota").
+ */
 export function resolveEmployeeRole(input: {
+  displayRole?: string | null;
   assignedRole?: string | null;
   isSuperAdmin?: unknown;
 }): string | null {
+  const display = String(input.displayRole ?? "").trim();
+  if (display) return display;
   const assigned = String(input.assignedRole ?? "").trim();
   if (assigned) return assigned;
   return input.isSuperAdmin ? "admin" : null;

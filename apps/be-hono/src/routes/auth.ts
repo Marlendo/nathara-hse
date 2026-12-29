@@ -231,8 +231,8 @@ authRoutes.post(
   },
 );
 
-/** GET /v1/auth/sso/logout — hapus sesi + redirect (IdP bila terkonfigurasi). */
-authRoutes.get("/logout", (c) => {
+/** GET logout — hapus sesi + redirect (IdP bila terkonfigurasi); idempoten tanpa sesi. */
+export function ssoLogoutResponse(c: Context): Response {
   const config = getSsoConfig();
   let location = "/login";
   if (config.logoutUrl) {
@@ -252,16 +252,30 @@ authRoutes.get("/logout", (c) => {
   res.headers.append("set-cookie", clearSsoSessionCookie());
   for (const cookie of clearSsoFlowCookies()) res.headers.append("set-cookie", cookie);
   return res;
-});
+}
 
-/** POST /v1/auth/sso/logout — hapus sesi aplikasi (CSRF dijaga). */
-authRoutes.post("/logout", csrfGuard, (c) => {
+/** POST logout — hapus sesi aplikasi (CSRF dijaga); idempoten tanpa sesi. */
+export function ssoLogoutPostResponse(c: Context): Response {
   const res = c.json({ ok: true });
   res.headers.append("set-cookie", clearSsoSessionCookie());
   for (const cookie of clearSsoFlowCookies()) res.headers.append("set-cookie", cookie);
   res.headers.set("cache-control", "no-store");
   return res;
-});
+}
+
+authRoutes.get("/logout", ssoLogoutResponse);
+authRoutes.post("/logout", csrfGuard, ssoLogoutPostResponse);
+
+/**
+ * Alias STATIS `/v1/auth/logout` yang dipakai menu FE (`pages.tsx`,
+ * `batch2-b27.tsx`). Wajib didaftarkan SEBELUM generik `/:entity/:id`
+ * (`app.ts`) — tanpa alias ini, GET logout jatuh ke `entityRecordParam`
+ * (`schemas/v1.ts`) dan membalas 400 "Record id must be a uuid".
+ * Satu handler dengan `/v1/auth/sso/logout`, NOL operasi DB/sesi server.
+ */
+export const logoutCompatRoutes = new Hono();
+logoutCompatRoutes.get("/logout", ssoLogoutResponse);
+logoutCompatRoutes.post("/logout", csrfGuard, ssoLogoutPostResponse);
 
 /** /sso/link — OTP-linking warisan DIMATIKAN (SA V3 stub fail-closed). */
 authRoutes.all("/link", (c) =>

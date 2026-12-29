@@ -22,7 +22,7 @@ import { verifyRoutes } from "./routes/verify";
 import { wopiRoutes, wopiSessionRoutes } from "./routes/wopi";
 import { errorResponse, type ErrorStatus } from "./lib/errors";
 import { requestContext } from "./middlewares/request";
-import { authRoutes } from "./routes/auth";
+import { authRoutes, logoutCompatRoutes } from "./routes/auth";
 import { callbackRoutes } from "./routes/callback";
 import { healthRoutes } from "./routes/health";
 import { meRoutes } from "./routes/me";
@@ -78,6 +78,8 @@ app.get("/v1", (c) => {
 });
 
 app.route("/v1/auth/sso", authRoutes);
+// Alias logout menu FE — STATIS SEBELUM generik `/:entity/:id` (app.ts:123).
+app.route("/v1/auth", logoutCompatRoutes);
 // Kompat redirect_uri produksi (allowlist exact): IdP → GET /api/auth/sso/callback.
 app.route("/api/auth/sso", callbackRoutes);
 app.route("/v1/auth", meRoutes);

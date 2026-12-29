@@ -42,7 +42,7 @@ describe("Karyawan — resolver nama bersih", () => {
 });
 
 describe("Karyawan — label peran", () => {
-  test("kamus dikenal → Bahasa Indonesia", () => {
+  test("tenant admin → Admin/Administrator; member → Anggota", () => {
     expect(employeeRoleLabel("admin")).toBe("Admin");
     expect(employeeRoleLabel("tenant_admin")).toBe("Administrator");
     expect(employeeRoleLabel("member")).toBe("Anggota");
@@ -50,13 +50,14 @@ describe("Karyawan — label peran", () => {
     expect(labelOf("admin", "employeeRole")).toBe("Admin");
   });
 
-  test("kosong → Anggota; tak dikenal → humanisasi aman (tanpa UUID/enum mentah)", () => {
+  test("kosong → Anggota; tak dikenal/opak → humanisasi aman (tanpa UUID/enum mentah)", () => {
     expect(employeeRoleLabel(null)).toBe("Anggota");
     expect(employeeRoleLabel("")).toBe("Anggota");
     expect(employeeRoleLabel(undefined)).toBe("Anggota");
     const uuid = "550e8400-e29b-41d4-a716-446655440000";
     expect(employeeRoleLabel(uuid)).toBe("Anggota");
-    expect(employeeRoleLabel("safety_officer_2")).toBe("Safety Officer 2");
     expect(employeeRoleLabel(uuid)).not.toContain(uuid);
+    expect(employeeRoleLabel("safety_officer_2")).toBe("Safety Officer 2");
+    expect(employeeRoleLabel("opaque-token-123")).not.toContain("opaque-token-123");
   });
 });

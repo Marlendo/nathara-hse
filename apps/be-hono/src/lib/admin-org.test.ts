@@ -19,6 +19,8 @@ import { drizzle } from "drizzle-orm/postgres-js";
 import {
   auditLog,
   people,
+  roleAssignments,
+  roles,
   tenantUsers,
   tenants,
   users,
@@ -49,7 +51,17 @@ const state: {
   users: Row[];
   people: Row[];
   audits: Row[];
-} = { tenants: [], tenantUsers: [], users: [], people: [], audits: [] };
+  roles: Row[];
+  roleAssignments: Row[];
+} = {
+  tenants: [],
+  tenantUsers: [],
+  users: [],
+  people: [],
+  audits: [],
+  roles: [],
+  roleAssignments: [],
+};
 
 const D1 = new Date("2026-01-01T01:00:00.000Z");
 const D2 = new Date("2026-01-02T01:00:00.000Z");
@@ -59,6 +71,8 @@ function resetState() {
   state.tenants = [];
   state.tenantUsers = [];
   state.audits = [];
+  state.roles = [];
+  state.roleAssignments = [];
   state.users = [
     { id: ADMIN_USER, name: "Admin Uji", email: "admin@example.test", supabaseSub: "sub-secret-admin", isSuperAdmin: true, createdAt: D3, updatedAt: D3 },
     { id: BUDI_USER, name: "Budi Uji", email: "budi@example.test", supabaseSub: "sub-secret-budi", isSuperAdmin: false, createdAt: D2, updatedAt: D2 },
@@ -107,6 +121,8 @@ function sourceRows(table: unknown): Row[] {
   if (table === users) return state.users;
   if (table === people) return state.people;
   if (table === auditLog) return state.audits;
+  if (table === roles) return state.roles;
+  if (table === roleAssignments) return state.roleAssignments;
   return [];
 }
 
@@ -342,10 +358,12 @@ function executeSelect(
         userId: u.id,
         name: u.name,
         email: u.email,
+        isSuperAdmin: u.isSuperAdmin ?? false,
         firstSeenAt: u.createdAt,
         tuId: tu?.id ?? null,
         tuTenantId: tu?.tenantId ?? null,
         tuStatus: tu?.status ?? null,
+        displayName: tu?.displayName ?? null,
         joinedAt: tu?.joinedAt ?? null,
         invitedAt: tu?.invitedAt ?? null,
         removedAt: tu?.removedAt ?? null,
@@ -895,5 +913,55 @@ describe("E1 regresi LEFT JOIN: belum anggota tetap muncul (SA-0029 §5.1/§6.2)
     expect(suspended.json.data[0].membership?.status).toBe("suspended");
     expect((await req("GET", "/v1/admin/employees?status=none")).json.total).toBe(0);
     expect((await req("GET", "/v1/admin/employees")).json.total).toBe(2);
+  });
+});
+
+describe("E1 — proyeksi peran karyawan (display-only, tanpa migrasi)", () => {
+  test("role_assignments → roles.key dipakai; tanpa penugasan → null; nama bersih utuh", async () => {
+    resetState();
+    const created = await req("POST", "/v1/admin/tenants", {
+      name: "Nathara",
+      slug: "nathara",
+      addSelf: true,
+    });
+    const tenantId = String(created.json.data.id);
+    const addedBudi = await req("POST", `/v1/admin/tenants/${tenantId}/members`, {
+      userId: BUDI_USER,
+    });
+    expect(addedBudi.status).toBe(201);
+
+    const adminTu = state.tenantUsers.find((t) => t.userId === ADMIN_USER)!;
+    const budiTu = state.tenantUsers.find((t) => t.userId === BUDI_USER)!;
+    state.roles = [
+      { id: "role-admin", key: "admin" },
+      { id: "role-member", key: "member" },
+    ];
+    state.roleAssignments = [
+      { tenantId, tenantUserId: adminTu.id, roleKey: "admin" },
+      { tenantId, tenantUserId: budiTu.id, roleKey: "member" },
+    ];
+
+    const res = await req("GET", "/v1/admin/employees");
+    expect(res.status).toBe(200);
+    const byId = (id: string) => res.json.data.find((r: any) => r.userId === id);
+    expect(byId(ADMIN_USER).role).toBe("admin");
+    expect(byId(BUDI_USER).role).toBe("member");
+    expect(byId(SARI_USER).role).toBeNull();
+    expect(byId(ADMIN_USER).name).toBe("Admin Uji");
+    expect(JSON.stringify(res.json)).not.toContain("isSuperAdmin");
+  });
+
+  test("tanpa baris role_assignments: superadmin → admin, lainnya → null", async () => {
+    resetState();
+    const created = await req("POST", "/v1/admin/tenants", {
+      name: "Nathara",
+      slug: "nathara",
+      addSelf: true,
+    });
+    expect(created.status).toBe(201);
+    const res = await req("GET", "/v1/admin/employees");
+    const byId = (id: string) => res.json.data.find((r: any) => r.userId === id);
+    expect(byId(ADMIN_USER).role).toBe("admin");
+    expect(byId(BUDI_USER).role).toBeNull();
   });
 });

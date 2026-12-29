@@ -39,6 +39,7 @@ import {
 } from "@beaconhs/db/schema";
 import { auditReject } from "./audit";
 import { resolveEmployeeName } from "./employee-display";
+import { indexRoleAssignments, resolveEmployeeRole } from "./employee-role";
 import { SLUG_RE, type DerivedStatus, type MemberStatus, type PatchTenantBody } from "../schemas/admin-org";
 
 // Jembatan tipe (pola `principal.ts`): schema workspace
@@ -358,9 +359,10 @@ export async function listEmployees(
     .where(filters.length ? and(...filters) : undefined)
     .orderBy(desc(users.createdAt), asc(users.id));
 
-  // Peran DISPLAY dari penugasan peran keanggotaan yang sudah ada
-  // (`role_assignments` → `roles.key`); TANPA kolom baru/migrasi dan TANPA
-  // implikasi otorisasi (hak A1 tetap 100% klaim JWT SSO).
+  // Peran DISPLAY (employee-role.ts): `tenant_users.role` tidak ada di skema;
+  // satu-satunya peran keanggotaan tersimpan = `role_assignments` → `roles.key`,
+  // lalu fallback `users.isSuperAdmin`, lalu null (FE → "Anggota").
+  // TANPA kolom baru/migrasi dan TANPA implikasi otorisasi (hak A1 = JWT SSO).
   const roleRows = tenantId
     ? ((await db
         .select({ tenantUserId: roleAssignments.tenantUserId, roleKey: roles.key })
@@ -368,16 +370,7 @@ export async function listEmployees(
         .innerJoin(roles, eq(roles.id, roleAssignments.roleId))
         .where(eq(roleAssignments.tenantId, tenantId))) as any[])
     : [];
-  const roleByTenantUser = new Map<string, string>();
-  for (const item of roleRows.sort((a, b) => {
-    const aAdmin = /admin/i.test(String(a.roleKey ?? "")) ? 0 : 1;
-    const bAdmin = /admin/i.test(String(b.roleKey ?? "")) ? 0 : 1;
-    return aAdmin - bAdmin || String(a.roleKey ?? "").localeCompare(String(b.roleKey ?? ""));
-  })) {
-    const id = String(item.tenantUserId);
-    const key = String(item.roleKey ?? "").trim();
-    if (key && !roleByTenantUser.has(id)) roleByTenantUser.set(id, key);
-  }
+  const roleByTenantUser = indexRoleAssignments(roleRows);
 
   // Filter turunan + pencarian diterapkan ulang di JS dengan predikat
   // eksplisit (idempoten terhadap filter SQL) agar semantik label §5.1 persis.
@@ -401,7 +394,7 @@ export async function listEmployees(
         userId: String(row.userId),
         name: resolveEmployeeName(row.name, row.email, row.displayName),
         email: String(row.email ?? ""),
-        role: assignedRole ?? (row.isSuperAdmin ? "admin" : null),
+        role: resolveEmployeeRole({ assignedRole, isSuperAdmin: row.isSuperAdmin }),
         firstSeenAt: row.firstSeenAt ?? null,
         membership: hasMember
           ? {

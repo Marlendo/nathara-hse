@@ -1,14 +1,17 @@
 /**
- * Regresi logout FE (`href="/v1/auth/logout"` di `pages.tsx` / `batch2-b27.tsx`).
+ * Logout LOKAL aplikasi (keputusan human 2026-12-29, selaras Siakad/LMS/SPMB)
+ * + regresi menu FE `href="/v1/auth/logout"` (`pages.tsx` / `batch2-b27.tsx`).
  *
- * Sebelum fix, GET `/v1/auth/logout` jatuh ke generik `/:entity/:id`
+ * Sebelum fix alias, GET `/v1/auth/logout` jatuh ke generik `/:entity/:id`
  * (`app.ts` → `routes/v1/entity.ts:176-177` → `entityRecordParam` z.uuid)
  * dan membalas `400 {"error":{"code":"invalid_request","message":
  * "Record id must be a uuid"}}` untuk sesi admin/HSE atau API-key.
  *
- * Test memakai `app` ASLI dari `../app` (urutan route produksi) TANPA mock DB:
- * jalur logout memang tidak melakukan operasi DB apa pun — termasuk tidak
- * pernah memanggil sync `display_role` (SA-0039 hanya di jalur login).
+ * Logout TIDAK redirect ke IdP: 4 cookie aplikasi dibersihkan + 302 ke
+ * `${APP_URL}/login`; sesi IdP sengaja dibiarkan hidup agar Masuk berikutnya
+ * satu-klik. Test memakai `app` ASLI dari `../app` (urutan route produksi)
+ * TANPA mock DB: jalur logout tidak melakukan operasi DB apa pun — termasuk
+ * tidak pernah memanggil sync `display_role` (SA-0039 hanya di jalur login).
  * Jalankan: `bun test apps/be-hono/src/lib/logout.test.ts`
  */
 import { describe, expect, test } from "bun:test";
@@ -24,6 +27,13 @@ process.env.SUPABASE_ANON_KEY = "test-anon-key-bukan-asli";
 delete process.env.SSO_LOGOUT_URL;
 
 const ORIGIN = "http://localhost:4000";
+const LOCAL_LOGIN = `${ORIGIN}/login`;
+const CLEARED_COOKIE_NAMES = [
+  "hse-session",
+  "hse-sso-state",
+  "hse-sso-verifier",
+  "hse-sso-next",
+];
 
 function cookieFor(userId: string, role = "admin", scope = "HSE"): string {
   return createSsoSessionCookie({
@@ -47,46 +57,65 @@ function cookiesOf(res: Response): string[] {
     : [res.headers.get("set-cookie") ?? ""];
 }
 
-describe("logout Nathara HSE — alias /v1/auth/logout & /v1/auth/sso/logout", () => {
-  test("GET /v1/auth/logout dengan principal non-UUID → 302 /login + cookie dibersihkan", async () => {
+function expectFourCookiesCleared(res: Response): void {
+  const setCookies = cookiesOf(res);
+  for (const name of CLEARED_COOKIE_NAMES) {
+    const found = setCookies.find((s) => s.startsWith(`${name}=;`));
+    expect(found !== undefined).toBe(true);
+    expect(found).toContain("Path=/");
+    expect(found).toContain("Max-Age=0");
+    expect(found).toContain("HttpOnly");
+    expect(found).toContain("SameSite=Lax");
+  }
+}
+
+describe("logout Nathara HSE LOKAL — /v1/auth/logout & /v1/auth/sso/logout", () => {
+  test("(d) GET principal non-UUID (admin + umum, kedua path) → 302 /login lokal + 4 cookie bersih", async () => {
     for (const path of ["/v1/auth/logout", "/v1/auth/sso/logout"]) {
-      const res = await app.request(path, {
-        headers: { cookie: NON_UUID_COOKIE, origin: ORIGIN },
-      });
-      expect(res.status).toBe(302);
-      expect(res.headers.get("location")).toBe("/login");
-      expect(res.headers.get("cache-control")).toBe("no-store");
-      expect(cookiesOf(res).some((s) => s.startsWith("hse-session=;"))).toBe(true);
-      expect(await res.text()).toBe(""); // TANPA JSON error mentah
+      for (const cookie of [NON_UUID_COOKIE, GENERAL_NON_UUID_COOKIE]) {
+        const res = await app.request(path, {
+          headers: { cookie, origin: ORIGIN },
+        });
+        expect(res.status).toBe(302);
+        expect(res.headers.get("location")).toBe(LOCAL_LOGIN);
+        expect(res.headers.get("cache-control")).toBe("no-store");
+        expectFourCookiesCleared(res);
+        expect(await res.text()).toBe(""); // TANPA JSON error mentah
+      }
     }
   });
 
-  test("GET /v1/auth/logout sesi umum non-UUID → 302 /login + cookie dibersihkan", async () => {
-    const res = await app.request("/v1/auth/logout", {
-      headers: { cookie: GENERAL_NON_UUID_COOKIE, origin: ORIGIN },
-    });
-    expect(res.status).toBe(302);
-    expect(res.headers.get("location")).toBe("/login");
-    expect(cookiesOf(res).some((s) => s.startsWith("hse-session=;"))).toBe(true);
-  });
-
-  test("GET /v1/auth/logout tanpa sesi tetap idempoten (302, bukan 400/500)", async () => {
+  test("(b) GET tanpa sesi tetap idempoten 302 /login lokal + 4 cookie bersih (bukan 400/500)", async () => {
     const res = await app.request("/v1/auth/logout", {
       headers: { origin: ORIGIN },
     });
     expect(res.status).toBe(302);
-    expect(res.headers.get("location")).toBe("/login");
-    expect(cookiesOf(res).some((s) => s.startsWith("hse-session=;"))).toBe(true);
+    expect(res.headers.get("location")).toBe(LOCAL_LOGIN);
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    expectFourCookiesCleared(res);
+    expect(await res.text()).toBe("");
   });
 
-  test("POST /v1/auth/logout non-UUID → 200 {ok:true} + cookie dibersihkan; CSRF asing tetap 403", async () => {
-    const res = await app.request("/v1/auth/logout", {
+  test("(c) POST non-UUID → 200 {ok:true} + 4 cookie bersih, TANPA redirect IdP; CSRF asing 403", async () => {
+    for (const path of ["/v1/auth/logout", "/v1/auth/sso/logout"]) {
+      const res = await app.request(path, {
+        method: "POST",
+        headers: { cookie: NON_UUID_COOKIE, origin: ORIGIN },
+      });
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ ok: true });
+      expect(res.headers.get("location")).toBeNull();
+      expect(res.headers.get("cache-control")).toBe("no-store");
+      expectFourCookiesCleared(res);
+    }
+
+    const noSession = await app.request("/v1/auth/logout", {
       method: "POST",
-      headers: { cookie: NON_UUID_COOKIE, origin: ORIGIN },
+      headers: { origin: ORIGIN },
     });
-    expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ ok: true });
-    expect(cookiesOf(res).some((s) => s.startsWith("hse-session=;"))).toBe(true);
+    expect(noSession.status).toBe(200);
+    expect(await noSession.json()).toEqual({ ok: true });
+    expectFourCookiesCleared(noSession);
 
     const csrf = await app.request("/v1/auth/logout", {
       method: "POST",
@@ -96,17 +125,20 @@ describe("logout Nathara HSE — alias /v1/auth/logout & /v1/auth/sso/logout", (
     expect(cookiesOf(csrf).some((s) => s.startsWith("hse-session=;"))).toBe(false);
   });
 
-  test("redirect IdP logout tetap dipakai bila SSO_LOGOUT_URL terkonfigurasi", async () => {
+  test("(a) SSO_LOGOUT_URL terkonfigurasi pun → GET 302 /login lokal, 4 cookie bersih, body 0", async () => {
     const saved = process.env.SSO_LOGOUT_URL;
     process.env.SSO_LOGOUT_URL = "https://sso.example.test/logout";
     try {
-      const res = await app.request("/v1/auth/logout", {
-        headers: { cookie: NON_UUID_COOKIE, origin: ORIGIN },
-      });
-      expect(res.status).toBe(302);
-      expect(res.headers.get("location")).toContain("https://sso.example.test/logout");
-      expect(res.headers.get("location")).toContain("post_logout_redirect_uri=");
-      expect(cookiesOf(res).some((s) => s.startsWith("hse-session=;"))).toBe(true);
+      for (const path of ["/v1/auth/logout", "/v1/auth/sso/logout"]) {
+        const res = await app.request(path, {
+          headers: { cookie: NON_UUID_COOKIE, origin: ORIGIN },
+        });
+        expect(res.status).toBe(302);
+        expect(res.headers.get("location")).toBe(LOCAL_LOGIN);
+        expect(res.headers.get("location")).not.toContain("sso.example.test");
+        expectFourCookiesCleared(res);
+        expect(await res.text()).toBe("");
+      }
     } finally {
       if (saved === undefined) delete process.env.SSO_LOGOUT_URL;
       else process.env.SSO_LOGOUT_URL = saved;

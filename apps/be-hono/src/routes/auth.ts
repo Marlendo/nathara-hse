@@ -6,7 +6,7 @@
 import { Hono, type Context } from "hono";
 import { zValidator } from "@hono/zod-validator";
 import { auditReject } from "../lib/audit";
-import { getSsoConfig, requireSsoConfig } from "../lib/config";
+import { appBase, getSsoConfig, requireSsoConfig } from "../lib/config";
 import { errorResponse } from "../lib/errors";
 import {
   buildAuthorizeUrl,
@@ -231,30 +231,24 @@ authRoutes.post(
   },
 );
 
-/** GET logout — hapus sesi + redirect (IdP bila terkonfigurasi); idempoten tanpa sesi. */
-export function ssoLogoutResponse(c: Context): Response {
-  const config = getSsoConfig();
-  let location = "/login";
-  if (config.logoutUrl) {
-    try {
-      const url = new URL(config.logoutUrl);
-      url.searchParams.set("client_id", config.clientId);
-      url.searchParams.set("post_logout_redirect_uri", `${config.appUrl}/login`);
-      location = url.toString();
-    } catch {
-      location = "/login";
-    }
-  }
+/**
+ * GET logout LOKAL aplikasi (keputusan human 2026-12-29, selaras Siakad/LMS/
+ * SPMB): HAPUS redirect ke IdP logout — sesi IdP sengaja dibiarkan hidup
+ * supaya Masuk berikutnya satu-klik (tanpa password). Selalu bersihkan 4
+ * cookie aplikasi + 302 ke `${APP_URL}/login` (konstanta internal, BUKAN input
+ * user). Idempoten tanpa sesi. `SSO_LOGOUT_URL` tidak lagi dipakai handler ini.
+ */
+export function ssoLogoutResponse(_c: Context): Response {
   const res = new Response(null, {
     status: 302,
-    headers: { location, "cache-control": "no-store" },
+    headers: { location: `${appBase()}/login`, "cache-control": "no-store" },
   });
   res.headers.append("set-cookie", clearSsoSessionCookie());
   for (const cookie of clearSsoFlowCookies()) res.headers.append("set-cookie", cookie);
   return res;
 }
 
-/** POST logout — hapus sesi aplikasi (CSRF dijaga); idempoten tanpa sesi. */
+/** POST logout LOKAL — hapus 4 cookie aplikasi (CSRF dijaga); tanpa redirect IdP; idempoten tanpa sesi. */
 export function ssoLogoutPostResponse(c: Context): Response {
   const res = c.json({ ok: true });
   res.headers.append("set-cookie", clearSsoSessionCookie());
